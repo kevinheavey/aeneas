@@ -701,4 +701,324 @@ def transpose_cases : Result Unit := do
 /- Unit test for [iterator_callbacks::transpose_cases] -/
 #guard (transpose_cases).reducesTo ()
 
+/-- [iterator_callbacks::short_circuit_search::{closure#3}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 158:24-158:36 -/
+@[reducible]
+def short_circuit_search.closure_3 := Unit
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure#3}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 158:24-158:36 -/
+def
+  short_circuit_search.closure_3.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+  (c : short_circuit_search.closure_3) (tupled_args : Std.U64) :
+  Result ((Option Std.U64) × short_circuit_search.closure_3)
+  := do
+  ok (some tupled_args, ())
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure#3}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 158:24-158:36 -/
+def
+  short_circuit_search.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64.call_once
+  (c : short_circuit_search.closure_3) (i : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let (o, _) ←
+    short_circuit_search.closure_3.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+      () i
+  ok o
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure#3}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 158:24-158:36 -/
+@[reducible]
+def
+  short_circuit_search.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64
+  : core.ops.function.FnOnce short_circuit_search.closure_3 Std.U64 (Option
+  Std.U64) := {
+  call_once :=
+    short_circuit_search.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure#3}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 158:24-158:36 -/
+@[reducible]
+def
+  short_circuit_search.closure_3.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64
+  : core.ops.function.FnMut short_circuit_search.closure_3 Std.U64 (Option
+  Std.U64) := {
+  FnOnceInst :=
+    short_circuit_search.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64
+  call_mut :=
+    short_circuit_search.closure_3.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+}
+
+/-- [iterator_callbacks::short_circuit_search::{closure#2}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 157:20-157:28 -/
+@[reducible]
+def short_circuit_search.closure_2 := Unit
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#2}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 157:20-157:28 -/
+def
+  short_circuit_search.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+  (c : short_circuit_search.closure_2) (tupled_args : Std.U64) :
+  Result (Bool × short_circuit_search.closure_2)
+  := do
+  ok (true, ())
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#2}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 157:20-157:28 -/
+def
+  short_circuit_search.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+  (c : short_circuit_search.closure_2) (i : Std.U64) : Result Bool := do
+  let (b, _) ←
+    short_circuit_search.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#2}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 157:20-157:28 -/
+@[reducible]
+def
+  short_circuit_search.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool
+  : core.ops.function.FnOnce short_circuit_search.closure_2 Std.U64 Bool := {
+  call_once :=
+    short_circuit_search.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#2}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 157:20-157:28 -/
+@[reducible]
+def
+  short_circuit_search.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool
+  : core.ops.function.FnMut short_circuit_search.closure_2 Std.U64 Bool := {
+  FnOnceInst :=
+    short_circuit_search.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool
+  call_mut :=
+    short_circuit_search.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+}
+
+/-- [iterator_callbacks::short_circuit_search::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 154:28-154:53 -/
+@[reducible]
+def short_circuit_search.closure := Unit
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 154:28-154:53 -/
+def
+  short_circuit_search.closure.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+  (c : short_circuit_search.closure) (tupled_args : Std.U64) :
+  Result ((Option Std.U64) × short_circuit_search.closure)
+  := do
+  let o ← core.bool.Bool.then_some (tupled_args > 2#u64) tupled_args
+  ok (o, ())
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 154:28-154:53 -/
+def
+  short_circuit_search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64.call_once
+  (c : short_circuit_search.closure) (i : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let (o, _) ←
+    short_circuit_search.closure.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+      () i
+  ok o
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 154:28-154:53 -/
+@[reducible]
+def
+  short_circuit_search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64
+  : core.ops.function.FnOnce short_circuit_search.closure Std.U64 (Option
+  Std.U64) := {
+  call_once :=
+    short_circuit_search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), core::option::Option<u64>> for iterator_callbacks::short_circuit_search::{closure}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 154:28-154:53 -/
+@[reducible]
+def
+  short_circuit_search.closure.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64
+  : core.ops.function.FnMut short_circuit_search.closure Std.U64 (Option
+  Std.U64) := {
+  FnOnceInst :=
+    short_circuit_search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64OptionU64
+  call_mut :=
+    short_circuit_search.closure.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64.call_mut
+}
+
+/-- [iterator_callbacks::short_circuit_search::{closure#1}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 153:19-153:30 -/
+@[reducible]
+def short_circuit_search.closure_1 := Unit
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#1}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 153:19-153:30 -/
+def
+  short_circuit_search.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+  (c : short_circuit_search.closure_1) (tupled_args : Std.U64) :
+  Result (Bool × short_circuit_search.closure_1)
+  := do
+  ok (tupled_args = 2#u64, ())
+
+/-- [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#1}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 153:19-153:30 -/
+def
+  short_circuit_search.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+  (c : short_circuit_search.closure_1) (i : Std.U64) : Result Bool := do
+  let (b, _) ←
+    short_circuit_search.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 153:19-153:30 -/
+@[reducible]
+def
+  short_circuit_search.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool
+  : core.ops.function.FnOnce short_circuit_search.closure_1 Std.U64 Bool := {
+  call_once :=
+    short_circuit_search.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::short_circuit_search::{impl core::ops::function::FnMut<(&'_0 u64,), bool> for iterator_callbacks::short_circuit_search::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 153:19-153:30 -/
+@[reducible]
+def
+  short_circuit_search.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool
+  : core.ops.function.FnMut short_circuit_search.closure_1 Std.U64 Bool := {
+  FnOnceInst :=
+    short_circuit_search.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool
+  call_mut :=
+    short_circuit_search.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool.call_mut
+}
+
+/-- [iterator_callbacks::short_circuit_search]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 150:0-159:1
+    Visibility: public -/
+def short_circuit_search : Result Unit := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 5#u64, 2#u64, 1#u64, 7#u64, 4#u64 ]))
+  let it ← core.slice.Slice.iter s
+  let (b, it1) ←
+    core.slice.iter.IteratorSliceIter.any
+      short_circuit_search.closure_1.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool
+      it ()
+  massert b
+  let (found, it2) ←
+    core.slice.iter.IteratorSliceIter.find_map
+      short_circuit_search.closure.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64
+      it1 ()
+  let b1 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 found (some 7#u64)
+  massert b1
+  let (o, it3) ← core.slice.iter.IteratorSliceIter.next it2
+  let o1 ← core.option.Option.copied core.marker.CopyU64 o
+  let b2 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o1 (some 4#u64)
+  massert b2
+  let (b3, it4) ←
+    core.slice.iter.IteratorSliceIter.any
+      short_circuit_search.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U64Bool
+      it3 ()
+  massert (¬ b3)
+  let (o2, _) ←
+    core.slice.iter.IteratorSliceIter.find_map
+      short_circuit_search.closure_3.Insts.CoreOpsFunctionFnMutTupleShared0U64OptionU64
+      it4 ()
+  let b4 := core.option.Option.is_none o2
+  massert b4
+
+/- Unit test for [iterator_callbacks::short_circuit_search] -/
+#guard (short_circuit_search).reducesTo ()
+
+/-- [iterator_callbacks::fallback::{closure#1}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:39-165:5 -/
+@[reducible]
+def fallback.closure_1 := Std.U64
+
+/-- [iterator_callbacks::fallback::{impl core::ops::function::FnOnce<(), core::option::Option<u64>> for iterator_callbacks::fallback::{closure#1}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:39-165:5 -/
+def fallback.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionU64.call_once
+  (c : fallback.closure_1) (_ : Unit) : Result (Option Std.U64) := do
+  massert (c >= 4#u64)
+  ok (some 9#u64)
+
+/-- Trait implementation: [iterator_callbacks::fallback::{impl core::ops::function::FnOnce<(), core::option::Option<u64>> for iterator_callbacks::fallback::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:39-165:5 -/
+@[reducible]
+def fallback.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionU64 :
+  core.ops.function.FnOnce fallback.closure_1 Unit (Option Std.U64) := {
+  call_once :=
+    fallback.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionU64.call_once
+}
+
+/-- [iterator_callbacks::fallback::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:19-162:29 -/
+@[reducible]
+def fallback.closure := Unit
+
+/-- [iterator_callbacks::fallback::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::fallback::{closure}}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:19-162:29 -/
+def fallback.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+  (c : fallback.closure) (tupled_args : Std.U64) : Result Bool := do
+  ok (tupled_args < 4#u64)
+
+/-- Trait implementation: [iterator_callbacks::fallback::{impl core::ops::function::FnOnce<(&'_0 u64,), bool> for iterator_callbacks::fallback::{closure}}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 162:19-162:29 -/
+@[reducible]
+def fallback.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool :
+  core.ops.function.FnOnce fallback.closure Std.U64 Bool := {
+  call_once :=
+    fallback.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool.call_once
+}
+
+/-- [iterator_callbacks::fallback]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 161:0-166:1 -/
+def fallback (n : Std.U64) : Result (Option Std.U64) := do
+  let o ←
+    core.option.Option.filter
+      fallback.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U64Bool (some n)
+      ()
+  core.option.Option.or_else
+    fallback.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionU64 o n
+
+/-- [iterator_callbacks::lazy_fallback]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 169:0-172:1
+    Visibility: public -/
+def lazy_fallback : Result Unit := do
+  let o ← fallback 3#u64
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU64 o (some 3#u64)
+  massert b
+  let o1 ← fallback 4#u64
+  let b1 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o1 (some 9#u64)
+  massert b1
+
+/- Unit test for [iterator_callbacks::lazy_fallback] -/
+#guard (lazy_fallback).reducesTo ()
+
+/-- [iterator_callbacks::truncate_prefix]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 175:0-184:1
+    Visibility: public -/
+def truncate_prefix : Result Unit := do
+  let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) 42#u64
+  let v1 ← alloc.vec.Vec.push v 99#u64
+  let v2 ← alloc.vec.Vec.truncate v1 1#usize
+  let v3 ← alloc.vec.Vec.truncate v2 5#usize
+  let i := alloc.vec.Vec.len v3
+  massert (i = 1#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) v3
+      0#usize
+  massert (i1 = 42#u64)
+  let v4 ← alloc.vec.Vec.truncate v3 0#usize
+  let b ← alloc.vec.Vec.is_empty v4
+  massert b
+
+/- Unit test for [iterator_callbacks::truncate_prefix] -/
+#guard (truncate_prefix).reducesTo ()
+
 end iterator_callbacks

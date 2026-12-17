@@ -46,9 +46,12 @@ option. As with the existing debug model, hexadecimal formatting assumes
 success and ignores the text of diagnostics.
 
 The [iterator and option models](backends/lean/Aeneas/Std/IteratorAdapters.lean)
-cover slice iterator `find`, `map`, `filter_map`, `Option::and_then`, `flatten`,
-`transpose` and `unwrap_or_default`. They preserve callback state across
-skipped items. Collecting into `Option<Vec<T>>` stops at the first `None`.
+cover slice iterator `find`, `any`, `find_map`, `map` and `filter_map`. Searches
+stop at the first match and return the remaining iterator. The option
+models include `and_then`, `filter`, `or_else`, `flatten`, `transpose` and
+`unwrap_or_default`. They call the fallback in `or_else` only on `None`.
+Iterator adapters preserve callback state across skipped items.
+Collecting into `Option<Vec<T>>` stops at the first `None`.
 Other optional collectors are unsupported and can fail Lean type checking.
 
 Closures returning `Option<&[T]>` can capture a single slice alongside
@@ -59,6 +62,10 @@ It leaves ambiguous captures alone.
 When a crate also implements `Iterator`, pass `-filter-trait-methods` to
 Aeneas. This keeps generated implementations compatible with the smaller Lean
 `Iterator` structure. The default methods above are modeled as separate functions.
+
+The Lean model of `Vec::truncate` keeps the requested prefix, including
+the whole vector when the requested length exceeds its current length.
+It ignores allocation capacity and destructor effects.
 
 For `[u64]::sort_unstable` with Rust's built-in order, the Lean backend
 uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).

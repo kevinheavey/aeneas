@@ -145,3 +145,40 @@ pub fn transpose_cases() {
     assert!(matches!(transpose(Some(Ok(5))), Ok(Some(5))));
     assert!(matches!(transpose(Some(Err(7))), Err(7)));
 }
+
+#[verify::test]
+pub fn short_circuit_search() {
+    let xs = [5_u64, 2, 1, 7, 4];
+    let mut it = xs.iter();
+    assert!(it.any(|&v| v == 2));
+    let found = it.find_map(|&v| (v > 2).then_some(v));
+    assert!(found == Some(7));
+    assert!(it.next().copied() == Some(4));
+    assert!(!it.any(|_| true));
+    assert!(it.find_map(|&v| Some(v)).is_none());
+}
+
+fn fallback(n: u64) -> Option<u64> {
+    Some(n).filter(|&x| x < 4).or_else(|| {
+        assert!(n >= 4);
+        Some(9)
+    })
+}
+
+#[verify::test]
+pub fn lazy_fallback() {
+    assert!(fallback(3) == Some(3));
+    assert!(fallback(4) == Some(9));
+}
+
+#[verify::test]
+pub fn truncate_prefix() {
+    let mut v = Vec::new();
+    v.push(42_u64);
+    v.push(99);
+    v.truncate(1);
+    v.truncate(5);
+    assert!(v.len() == 1 && v[0] == 42);
+    v.truncate(0);
+    assert!(v.is_empty());
+}
