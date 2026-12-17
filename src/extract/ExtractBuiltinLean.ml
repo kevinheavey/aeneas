@@ -24,6 +24,10 @@ let lean_builtin_types =
       ~kind:
         (KEnum
            [ ("Less", Some "lt"); ("Equal", Some "eq"); ("Greater", Some "gt") ]);
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 14 *)
+    mk_type "core::core_arch::x86::__m128i" "core.core_arch.x86.__m128i";
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 19 *)
+    mk_type "core::core_arch::x86::__m256i" "core.core_arch.x86.__m256i";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 49 *)
     mk_type "core::fmt::Arguments" "core.fmt.Arguments";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 10 *)
@@ -542,6 +546,297 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 43 *)
     mk_fun "core::convert::{core::convert::TryInto<@T, @U, @Error>}::try_into"
       "core.convert.TryInto.Blanket.try_into";
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 384 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_add_epi16"
+      "core.core_arch.x86.avx2._mm256_add_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 388 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_add_epi32"
+      "core.core_arch.x86.avx2._mm256_add_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 392 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_add_epi64"
+      "core.core_arch.x86.avx2._mm256_add_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 380 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_add_epi8"
+      "core.core_arch.x86.avx2._mm256_add_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 534 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_alignr_epi8"
+      "core.core_arch.x86.avx2._mm256_alignr_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 364 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_and_si256"
+      "core.core_arch.x86.avx2._mm256_and_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 376 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_andnot_si256"
+      "core.core_arch.x86.avx2._mm256_andnot_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 538 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_blend_epi16"
+      "core.core_arch.x86.avx2._mm256_blend_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 425 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpeq_epi16"
+      "core.core_arch.x86.avx2._mm256_cmpeq_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 430 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpeq_epi32"
+      "core.core_arch.x86.avx2._mm256_cmpeq_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 435 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpeq_epi64"
+      "core.core_arch.x86.avx2._mm256_cmpeq_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 420 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpeq_epi8"
+      "core.core_arch.x86.avx2._mm256_cmpeq_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 445 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpgt_epi16"
+      "core.core_arch.x86.avx2._mm256_cmpgt_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 450 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpgt_epi32"
+      "core.core_arch.x86.avx2._mm256_cmpgt_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 455 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpgt_epi64"
+      "core.core_arch.x86.avx2._mm256_cmpgt_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 440 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cmpgt_epi8"
+      "core.core_arch.x86.avx2._mm256_cmpgt_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 481 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_cvtepu8_epi32"
+      "core.core_arch.x86.avx2._mm256_cvtepu8_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 476 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_extracti128_si256"
+      "core.core_arch.x86.avx2._mm256_extracti128_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 460 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_movemask_epi8"
+      "core.core_arch.x86.avx2._mm256_movemask_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 412 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_mullo_epi16"
+      "core.core_arch.x86.avx2._mm256_mullo_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 416 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_mullo_epi32"
+      "core.core_arch.x86.avx2._mm256_mullo_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 368 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_or_si256"
+      "core.core_arch.x86.avx2._mm256_or_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 468 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_shuffle_epi32"
+      "core.core_arch.x86.avx2._mm256_shuffle_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 464 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_shuffle_epi8"
+      "core.core_arch.x86.avx2._mm256_shuffle_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 486 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_slli_epi16"
+      "core.core_arch.x86.avx2._mm256_slli_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 491 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_slli_epi32"
+      "core.core_arch.x86.avx2._mm256_slli_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 496 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_slli_epi64"
+      "core.core_arch.x86.avx2._mm256_slli_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 501 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_slli_si256"
+      "core.core_arch.x86.avx2._mm256_slli_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 506 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_srli_epi16"
+      "core.core_arch.x86.avx2._mm256_srli_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 511 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_srli_epi32"
+      "core.core_arch.x86.avx2._mm256_srli_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 516 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_srli_epi64"
+      "core.core_arch.x86.avx2._mm256_srli_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 521 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_srli_si256"
+      "core.core_arch.x86.avx2._mm256_srli_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 400 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_sub_epi16"
+      "core.core_arch.x86.avx2._mm256_sub_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 404 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_sub_epi32"
+      "core.core_arch.x86.avx2._mm256_sub_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 408 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_sub_epi64"
+      "core.core_arch.x86.avx2._mm256_sub_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 396 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_sub_epi8"
+      "core.core_arch.x86.avx2._mm256_sub_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 530 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_unpackhi_epi64"
+      "core.core_arch.x86.avx2._mm256_unpackhi_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 526 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_unpacklo_epi64"
+      "core.core_arch.x86.avx2._mm256_unpacklo_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 372 *)
+    mk_fun "core::core_arch::x86::avx2::_mm256_xor_si256"
+      "core.core_arch.x86.avx2._mm256_xor_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 472 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_castsi256_si128"
+      "core.core_arch.x86.avx._mm256_castsi256_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 338 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set1_epi16"
+      "core.core_arch.x86.avx._mm256_set1_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 342 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set1_epi32"
+      "core.core_arch.x86.avx._mm256_set1_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 346 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set1_epi64x"
+      "core.core_arch.x86.avx._mm256_set1_epi64x" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 334 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set1_epi8"
+      "core.core_arch.x86.avx._mm256_set1_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 350 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set_epi32"
+      "core.core_arch.x86.avx._mm256_set_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 360 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_set_epi64x"
+      "core.core_arch.x86.avx._mm256_set_epi64x" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 355 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_setr_epi32"
+      "core.core_arch.x86.avx._mm256_setr_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 330 *)
+    mk_fun "core::core_arch::x86::avx::_mm256_setzero_si256"
+      "core.core_arch.x86.avx._mm256_setzero_si256" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 172 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_add_epi16"
+      "core.core_arch.x86.sse2._mm_add_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 176 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_add_epi32"
+      "core.core_arch.x86.sse2._mm_add_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 180 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_add_epi64"
+      "core.core_arch.x86.sse2._mm_add_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 168 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_add_epi8"
+      "core.core_arch.x86.sse2._mm_add_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 152 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_and_si128"
+      "core.core_arch.x86.sse2._mm_and_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 164 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_andnot_si128"
+      "core.core_arch.x86.sse2._mm_andnot_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 212 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpeq_epi16"
+      "core.core_arch.x86.sse2._mm_cmpeq_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 217 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpeq_epi32"
+      "core.core_arch.x86.sse2._mm_cmpeq_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 208 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpeq_epi8"
+      "core.core_arch.x86.sse2._mm_cmpeq_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 231 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpgt_epi16"
+      "core.core_arch.x86.sse2._mm_cmpgt_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 236 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpgt_epi32"
+      "core.core_arch.x86.sse2._mm_cmpgt_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 227 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cmpgt_epi8"
+      "core.core_arch.x86.sse2._mm_cmpgt_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 262 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cvtsi128_si32"
+      "core.core_arch.x86.sse2._mm_cvtsi128_si32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 258 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_cvtsi32_si128"
+      "core.core_arch.x86.sse2._mm_cvtsi32_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 246 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_movemask_epi8"
+      "core.core_arch.x86.sse2._mm_movemask_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 200 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_mullo_epi16"
+      "core.core_arch.x86.sse2._mm_mullo_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 156 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_or_si128"
+      "core.core_arch.x86.sse2._mm_or_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 128 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set1_epi16"
+      "core.core_arch.x86.sse2._mm_set1_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 132 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set1_epi32"
+      "core.core_arch.x86.sse2._mm_set1_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 136 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set1_epi64x"
+      "core.core_arch.x86.sse2._mm_set1_epi64x" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 124 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set1_epi8"
+      "core.core_arch.x86.sse2._mm_set1_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 140 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set_epi32"
+      "core.core_arch.x86.sse2._mm_set_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 148 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_set_epi64x"
+      "core.core_arch.x86.sse2._mm_set_epi64x" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 144 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_setr_epi32"
+      "core.core_arch.x86.sse2._mm_setr_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 120 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_setzero_si128"
+      "core.core_arch.x86.sse2._mm_setzero_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 254 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_shuffle_epi32"
+      "core.core_arch.x86.sse2._mm_shuffle_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 274 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_slli_epi16"
+      "core.core_arch.x86.sse2._mm_slli_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 279 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_slli_epi32"
+      "core.core_arch.x86.sse2._mm_slli_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 284 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_slli_epi64"
+      "core.core_arch.x86.sse2._mm_slli_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 289 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_slli_si128"
+      "core.core_arch.x86.sse2._mm_slli_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 294 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_srli_epi16"
+      "core.core_arch.x86.sse2._mm_srli_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 299 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_srli_epi32"
+      "core.core_arch.x86.sse2._mm_srli_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 304 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_srli_epi64"
+      "core.core_arch.x86.sse2._mm_srli_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 309 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_srli_si128"
+      "core.core_arch.x86.sse2._mm_srli_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 188 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_sub_epi16"
+      "core.core_arch.x86.sse2._mm_sub_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 192 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_sub_epi32"
+      "core.core_arch.x86.sse2._mm_sub_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 196 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_sub_epi64"
+      "core.core_arch.x86.sse2._mm_sub_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 184 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_sub_epi8"
+      "core.core_arch.x86.sse2._mm_sub_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 318 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_unpackhi_epi64"
+      "core.core_arch.x86.sse2._mm_unpackhi_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 314 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_unpacklo_epi64"
+      "core.core_arch.x86.sse2._mm_unpacklo_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 160 *)
+    mk_fun "core::core_arch::x86::sse2::_mm_xor_si128"
+      "core.core_arch.x86.sse2._mm_xor_si128" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 326 *)
+    mk_fun "core::core_arch::x86::sse41::_mm_blend_epi16"
+      "core.core_arch.x86.sse41._mm_blend_epi16" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 222 *)
+    mk_fun "core::core_arch::x86::sse41::_mm_cmpeq_epi64"
+      "core.core_arch.x86.sse41._mm_cmpeq_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 204 *)
+    mk_fun "core::core_arch::x86::sse41::_mm_mullo_epi32"
+      "core.core_arch.x86.sse41._mm_mullo_epi32" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 241 *)
+    mk_fun "core::core_arch::x86::sse42::_mm_cmpgt_epi64"
+      "core.core_arch.x86.sse42._mm_cmpgt_epi64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 322 *)
+    mk_fun "core::core_arch::x86::ssse3::_mm_alignr_epi8"
+      "core.core_arch.x86.ssse3._mm_alignr_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 250 *)
+    mk_fun "core::core_arch::x86::ssse3::_mm_shuffle_epi8"
+      "core.core_arch.x86.ssse3._mm_shuffle_epi8" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 270 *)
+    mk_fun "core::core_arch::x86_64::sse2::_mm_cvtsi128_si64"
+      "core.core_arch.x86_64.sse2._mm_cvtsi128_si64" ~can_fail:false;
+    (* file: "Aeneas/Std/Core/Arch.lean", line: 266 *)
+    mk_fun "core::core_arch::x86_64::sse2::_mm_cvtsi64_si128"
+      "core.core_arch.x86_64.sse2._mm_cvtsi64_si128" ~can_fail:false;
     (* file: "Aeneas/Std/Core/Default.lean", line: 12 *)
     mk_fun "core::default::{core::default::Default<bool>}::default"
       "core.default.DefaultBool.default";

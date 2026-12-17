@@ -225,6 +225,22 @@ Scalar literals use the `#type` suffix notation: `1#i32`, `0#u64`, etc.
 Each scalar value `s` has a `.val` field that extracts the underlying natural number
 (or integer), and arithmetic operations return `Result` to account for overflow.
 
+#### x86 integer SIMD
+
+The Lean backend models Rust's `__m128i` and `__m256i` as `BitVec 128` and
+`BitVec 256`. Lane zero occupies the least significant bits. For example,
+`_mm_add_epi32` wraps independently in each of four 32-bit lanes.
+`_mm256_shuffle_epi8` selects bytes within each 128-bit half.
+
+[The models](../backends/lean/Aeneas/Std/Core/Arch.lean) cover selected
+register constructors, arithmetic, logic, comparisons, shifts, shuffles,
+conversions and mask extraction. The caller must ensure the CPU supports
+the requested features. Pointer loads and stores are outside this model.
+
+See the [Rust byte search](../tests/src/simd.rs) and its
+[Lean proofs](../tests/lean/Simd/Properties.lean) for how to relate each
+bit of a comparison mask to the corresponding byte.
+
 ### 3.3 Collections and Containers
 
 | Rust                         | Lean                          |
