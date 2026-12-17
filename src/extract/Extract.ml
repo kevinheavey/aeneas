@@ -998,6 +998,22 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
           F.pp_print_string fmt ("." ^ add_brackets fun_name)
       | _ ->
           let fun_name = ctx_get_function span fun_id ctx in
+          (* Only specialize the built-in unsigned order. In particular,
+             an Ord implementation for a record may ignore some fields. *)
+          let fun_name =
+            match (backend (), fun_id, generics.types, generics.trait_refs) with
+            | ( Lean,
+                FromLlbc (FunId id, None),
+                [ TLiteral (TUInt U64) ],
+                [ { trait_id = TraitImpl (ord, _); _ } ] )
+              when fun_name = "core.slice.Slice.sort_unstable"
+                   && ctx_get_trait_impl span ord ctx = "core.cmp.OrdU64"
+                   && Option.is_some
+                        (Option.bind (ctx_lookup_fun_decl_info ctx id)
+                           (fun decl -> decl.f.builtin_info)) ->
+                "core.slice.Slice.sort_unstable_u64"
+            | _ -> fun_name
+          in
           F.pp_print_string fmt fun_name);
 
       (* Sanity check: HOL4 doesn't support const generics *)

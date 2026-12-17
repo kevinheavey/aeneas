@@ -120,21 +120,52 @@ def twice
     Source: 'tests/src/std_adapters.rs', lines 24:0-26:1
     Visibility: public -/
 def sort (xs : Slice Std.U64) : Result (Slice Std.U64) := do
-  core.slice.Slice.sort_unstable core.cmp.OrdU64 xs
+  core.slice.Slice.sort_unstable_u64 core.cmp.OrdU64 xs
+
+/-- [std_adapters::sort_generic]:
+    Source: 'tests/src/std_adapters.rs', lines 29:0-31:1
+    Visibility: public -/
+def sort_generic
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (xs : Slice T) :
+  Result (Slice T)
+  := do
+  core.slice.Slice.sort_unstable corecmpOrdInst xs
+
+/-- [std_adapters::sort_numbers]:
+    Source: 'tests/src/std_adapters.rs', lines 34:0-38:1
+    Visibility: public -/
+def sort_numbers : Result Unit := do
+  let (s, to_slice_mut_back) ←
+    lift (Array.to_slice_mut
+      (Array.make 4#usize [ 7#u64, 1#u64, 7#u64, 0#u64 ]))
+  let s1 ← sort s
+  let xs := to_slice_mut_back s1
+  let i ← Array.index_usize xs 0#usize
+  massert (i = 0#u64)
+  let i1 ← Array.index_usize xs 1#usize
+  massert (i1 = 1#u64)
+  let i2 ← Array.index_usize xs 2#usize
+  massert (i2 = 7#u64)
+  let i3 ← Array.index_usize xs 3#usize
+  massert (i3 = 7#u64)
+  ok ()
+
+/- Unit test for [std_adapters::sort_numbers] -/
+#guard (sort_numbers).reducesTo ()
 
 /-- [std_adapters::adapters::{closure}]
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 @[reducible]
 def adapters.closure := Std.U64
 
 /-- [std_adapters::adapters::{impl core::ops::function::Fn<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call]:
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
   (c : adapters.closure) (tupled_args : Std.U64) : Result Std.U64 := do
   tupled_args + c
 
 /-- [std_adapters::adapters::{impl core::ops::function::FnMut<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call_mut]:
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
   (state : adapters.closure) (args : Std.U64) :
   Result (Std.U64 × adapters.closure)
@@ -143,7 +174,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
   ok (i, state)
 
 /-- [std_adapters::adapters::{impl core::ops::function::FnOnce<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
   (c : adapters.closure) (i : Std.U64) : Result Std.U64 := do
   let (i1, _) ←
@@ -151,7 +182,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
   ok i1
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::FnOnce<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64 :
   core.ops.function.FnOnce adapters.closure Std.U64 Std.U64 := {
@@ -160,7 +191,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64 :
 }
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::FnMut<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64 :
   core.ops.function.FnMut adapters.closure Std.U64 Std.U64 := {
@@ -169,7 +200,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64 :
 }
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::Fn<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 42:18-42:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64 : core.ops.function.Fn
   adapters.closure Std.U64 Std.U64 := {
@@ -178,7 +209,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64 : core.ops.function.Fn
 }
 
 /-- [std_adapters::adapters]:
-    Source: 'tests/src/std_adapters.rs', lines 29:0-43:1
+    Source: 'tests/src/std_adapters.rs', lines 41:0-55:1
     Visibility: public -/
 def adapters : Result Unit := do
   let o ← read none

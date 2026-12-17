@@ -38,12 +38,12 @@ a shared `&F` through `FnOnce`. Integer `trailing_zeros` uses the Rust
 operand width, and `NonZero::new` and `get` use an inner value with a
 proof that it is nonzero.
 
-The [sort contract](backends/lean/Aeneas/Std/SliceSort.lean) keeps
-`sort_unstable` opaque. A proof that calls it can take
-`core.slice.Slice.SortUnstableSpec core.cmp.OrdU64` as a hypothesis
-and apply `core.slice.Slice.sort_unstable.u64_spec` to obtain a sorted
-permutation. This assumes successful sorting for that ordering and
-leaves the order of equal elements unspecified.
+For `[u64]::sort_unstable` with Rust's built-in order, the Lean backend
+uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
+Lean proves that its result is a sorted permutation and that every sorted
+permutation gives the same values, including duplicates. We trust Rust's
+standard library to meet that contract. Generic calls remain opaque because
+a custom order may compare distinct values as equal.
 
 After building Aeneas and the pinned Charon as described below, run these
 checks from the repository root with [elan](https://github.com/leanprover/elan)

@@ -25,6 +25,18 @@ pub fn sort(xs: &mut [u64]) {
     xs.sort_unstable();
 }
 
+// Keep the generic call opaque, since distinct records can compare equal.
+pub fn sort_generic<T: Ord>(xs: &mut [T]) {
+    xs.sort_unstable();
+}
+
+#[verify::test]
+pub fn sort_numbers() {
+    let mut xs = [7_u64, 1, 7, 0];
+    sort(&mut xs);
+    assert!(xs[0] == 0 && xs[1] == 1 && xs[2] == 7 && xs[3] == 7);
+}
+
 #[verify::test]
 pub fn adapters() {
     assert!(read(None) == None);
@@ -47,8 +59,6 @@ mod tests {
     #[test]
     fn check_adapters() {
         super::adapters();
-        let mut xs = [7, 1, 7, 0];
-        super::sort(&mut xs);
-        assert_eq!(xs, [0, 1, 7, 7]);
+        super::sort_numbers();
     }
 }

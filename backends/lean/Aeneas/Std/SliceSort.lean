@@ -22,4 +22,32 @@ theorem sort_unstable.u64_spec (h : SortUnstableSpec core.cmp.OrdU64) (s : Slice
   simpa [core.cmp.OrdU64, core.cmp.PartialOrdU64, core.cmp.impls.PartialOrdU64.le, liftFun2, lift]
     using h s
 
+/-- A concrete library model for Rust's built-in u64 order. Equal keys
+are identical values, so any sorted permutation has the same result.
+This models the library contract, not the implementation of ipnsort. -/
+@[expose] def sort_unstable_u64 (_ : core.cmp.Ord U64) (s : Slice U64) : Result (Slice U64) :=
+  .ok (Slice.from (s.val.mergeSort fun a b => decide (a.val ≤ b.val)) (by simp))
+
+@[step]
+theorem sort_unstable_u64.spec (s : Slice U64) :
+    sort_unstable_u64 core.cmp.OrdU64 s ⦃ out =>
+      out.val.Perm s.val ∧ out.val.Pairwise (fun a b => a.val ≤ b.val) ⦄ := by
+  simp only [sort_unstable_u64, WP.spec_ok, Slice.from_val]
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  simpa using List.pairwise_mergeSort (le := fun a b : U64 => decide (a.val ≤ b.val))
+    (by simp; exact fun _ _ _ => Nat.le_trans) (by simp; exact fun _ _ => Nat.le_total _ _) s.val
+
+/-- Any implementation returning a sorted permutation must agree exactly,
+including the multiplicities of repeated values. -/
+theorem sort_unstable_u64.unique (s t : Slice U64) (perm : t.val.Perm s.val)
+    (sorted : t.val.Pairwise (fun a b => a.val ≤ b.val)) :
+    sort_unstable_u64 core.cmp.OrdU64 s = .ok t := by
+  have h := sort_unstable_u64.spec s
+  simp only [sort_unstable_u64, WP.spec_ok] at h ⊢
+  congr 1
+  apply (Slice.eq_iff _ _).mpr
+  exact List.Perm.eq_of_pairwise
+    (fun _ _ _ _ ab ba => UScalar.eq_of_val_eq (Nat.le_antisymm ab ba))
+    h.2 sorted (h.1.trans perm.symm)
+
 end Aeneas.Std.core.slice.Slice
