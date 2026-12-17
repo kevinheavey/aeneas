@@ -69,6 +69,8 @@ let () =
 
   (* Print the imported llbc *)
   let print_llbc = ref false in
+  let lean_control = ref false in
+  let control_functions = ref [] in
 
   let set_max_heartbeats = ref false in
   let set_max_recdepth = ref false in
@@ -144,6 +146,14 @@ let () =
       ( "-emit-json",
         Arg.Set emit_json,
         " Emit a translation.json file alongside the Lean files (Lean only)" );
+      ( "-lean-control",
+        Arg.Set lean_control,
+        " Extract normal control-flow programs from Charon --ullbc (Lean only)"
+      );
+      ( "-control-function",
+        Arg.String (fun s -> control_functions := s :: !control_functions),
+        " [alias=]path Select a unique path suffix for -lean-control (* \
+         matches any text, repeatable)" );
       ("-print-llbc", Arg.Set print_llbc, " Print the imported LLBC");
       ( "-abort-on-error",
         Arg.Set fail_hard,
@@ -563,7 +573,11 @@ let () =
     match !filenames with
     | [ f ] ->
         (* TODO: update the extension *)
-        if not (Filename.check_suffix f ".llbc") then (
+        if
+          not
+            (Filename.check_suffix f ".llbc"
+            || (!lean_control && Filename.check_suffix f ".ullbc"))
+        then (
           print_string ("Unrecognized file extension: " ^ f ^ "\n");
           fail true)
         else if not (Sys.file_exists f) then (
@@ -579,6 +593,14 @@ let () =
   let dest_dir =
     if !dest_dir = "" then Filename.dirname filename else !dest_dir
   in
+
+  if !lean_control then (
+    if !opt_backend <> Some Lean || !borrow_check then (
+      log#error "-lean-control requires -backend lean";
+      exit 1))
+  else if !control_functions <> [] then (
+    log#error "-control-function requires -lean-control";
+    exit 1);
 
   (* Load the module *)
   match crate_of_json_file filename with
@@ -600,6 +622,13 @@ let () =
          without the `--preset=aeneas` option. Please regenerate the crate by \
          calling Charon with `--preset=aeneas`.\n";
 
+      if !lean_control then (
+        try
+          ExtractControlLean.extract m dest_dir (List.rev !control_functions);
+          exit 0
+        with ExtractControlLean.Unsupported msg ->
+          log#error "%s" msg;
+          exit 1);
       let m =
         if !opt_backend = Some Lean then (
           try FearlessSimd.apply m

@@ -119,6 +119,39 @@ a checksum-pinned crate or uses the archive named by `FEARLESS_SIMD_ARCHIVE`.
 It checks the generated Lean against scalar specifications and exercises both
 scanner entry points.
 
+### Normal control flow in Lean
+
+For protocols that call the OS or other opaque services, Aeneas can
+extract the normal-return graph before structured control-flow recovery.
+This keeps shared successors and loop back edges. For example, after
+building `Aeneas.Control` in `backends/lean`, run
+
+```sh
+charon rustc --preset=aeneas --sysroot default --ullbc --dest-file flow.ullbc -- \
+  --crate-type lib --edition 2024 tests/lean_control/flow.rs
+bin/aeneas -backend lean -lean-control -control-function dispatch=choose flow.ullbc
+```
+
+This emits `Control_flow.lean` with `Control_flow.fn_dispatch`. Repeat
+`-control-function [alias=]path` to select multiple functions by path
+suffix. A star matches any text, which is useful for trait arguments.
+Each selection must have exactly one match. Omitting the selectors
+extracts all local functions with ULLBC bodies.
+
+The [Lean library](backends/lean/Aeneas/Control.lean) defines paths over
+the emitted graph. A view labels operations and edges and may specify
+entry, exit, iteration and branch restrictions. `traces_exact` proves
+that a successful search returns exactly the finite normal-return traces
+under that view. A search that misses a reachable state fails its closure
+check. See [the examples](tests/lean_control/Proofs.lean) and run
+`tests/lean_control/check.sh` to exercise the extraction and proofs.
+
+This abstraction includes every switch outcome unless the view restricts
+it. It observes assignments, calls, checks and drops as labels. It does
+not evaluate operands, prove the feasibility of a trace, or analyze
+unwinding. It rejects inline assembly on regular paths. Use the regular
+functional translation for value, borrowing and failure semantics.
+
 ## Project Structure
 
 - `src`: the OCaml sources. Note that we rely on [Dune](https://github.com/ocaml/dune)

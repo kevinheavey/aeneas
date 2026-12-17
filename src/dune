@@ -57,6 +57,7 @@
   ExtractBuiltin
   ExtractBuiltinCore
   ExtractBuiltinLean
+  ExtractControlLean
   ExtractErrors
   ExtractName
   ExtractTypes
