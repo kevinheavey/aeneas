@@ -16,11 +16,12 @@ depends: [
   "menhir"
   "ocamlgraph"
   "ppx_deriving"
+  "ppx_deriving_hash" {>= "0.1.5"}
   "ppx_deriving_yojson"
   "ppxlib"
   "progress"
   "unionFind"
-  "visitors"
+  "visitors" {>= "20260520"}
   "yojson"
   "zarith"
   "ocamlformat" {with-test}
