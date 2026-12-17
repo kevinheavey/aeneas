@@ -32,4 +32,15 @@ def cshadow.f (x : Std.Usize) : Result Std.Usize := do
 def cshadow.g (cshadow1 : Std.Usize) : Result Std.Usize := do
   cshadow.f cshadow1
 
+/-- [namespace_shadow::qualified]:
+    Source: 'tests/src/namespace-shadow.rs', lines 21:0-23:1
+    Visibility: public -/
+def qualified
+  {Std1 : Type _} (value : Std1) (cshadow1 : Std.Usize) (cshadow2 : Std.Usize)
+  :
+  Result (Std1 × Std.Usize × Std.Usize)
+  := do
+  let i ← cshadow.f cshadow2
+  ok (value, cshadow1, i)
+
 end namespace_shadow

@@ -15,3 +15,9 @@ pub mod cshadow {
         f(cshadow)
     }
 }
+
+// Both a builtin namespace (Std.Usize) and a module path (cshadow.f)
+// must remain visible, even when the first suffix is also taken.
+pub fn qualified<Std>(value: Std, cshadow1: usize, cshadow: usize) -> (Std, usize, usize) {
+    (value, cshadow1, cshadow::f(cshadow))
+}
