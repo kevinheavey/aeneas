@@ -123,3 +123,4 @@ package «tests» {}
 @[default_target] lean_lib Vec
 @[default_target] lean_lib VecIter
 @[default_target] lean_lib VecMethods
+@[default_target] lean_lib WrappingShifts

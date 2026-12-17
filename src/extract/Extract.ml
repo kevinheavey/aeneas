@@ -646,8 +646,8 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
       | Mul (OWrap, _)
       | Div (OWrap, _)
       | Shl (OWrap, _, _)
-      | Shr (OWrap, _, _) ) ) ->
-      let binop =
+      | Shr (OWrap, _, _) ) ) -> (
+      let op =
         match binop with
         | Add _ -> "add"
         | Sub _ -> "sub"
@@ -659,16 +659,23 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
             [%add_loc] admit_string span "Internal error: please file an issue"
       in
       let ty = ty_as_integer span arg0.ty in
-      let binop =
+      let name =
         "Std."
         ^ StringUtils.capitalize_first_letter (int_name ty)
-        ^ ".wrapping_" ^ binop
+        ^ ".wrapping_" ^ op
       in
-      F.pp_print_string fmt binop;
+      F.pp_print_string fmt name;
       F.pp_print_space fmt ();
       extract_expr ~inside:true arg0;
       F.pp_print_space fmt ();
-      extract_expr ~inside:true arg1
+      (* Rust shift operators accept any integer count. Lean's wrapping
+         helpers take u32. Casting preserves the low bits used by the
+         modulo-width mask, including for negative signed counts. *)
+      match binop with
+      | (Shl (_, _, rhs) | Shr (_, _, rhs)) when rhs <> Unsigned U32 ->
+          let cast = CastLit (ty_as_literal span arg1.ty, TUInt U32) in
+          extract_cast_kind span extract_expr fmt ~inside:true cast arg1
+      | _ -> extract_expr ~inside:true arg1)
   | _ ->
       let binop_is_shift =
         match binop with
