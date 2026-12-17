@@ -32,6 +32,7 @@ let simd_type (m : item_meta) =
           | "u8x32"
           | "u16x8"
           | "u32x4"
+          | "u64x2"
           | "u32x8"
           | "mask8x16"
           | "mask8x32" ) ) -> Some name
@@ -310,6 +311,15 @@ let lower (crate : crate) =
             "bytes32"
         | "simd_types", "from_slice", [ ("Avx2" | "Sse2"); "&[u32]" ], "u32x8"
           -> "words"
+        | "simd_types", "simd_eq", [ "u8x16"; "u8x16" ], "mask8x16" ->
+            "equalBytes"
+        | "simd_types", "splat", [ ("Avx2" | "Sse2"); "u32" ], "u32x4" ->
+            "splat32"
+        | "simd_types", "splat", [ ("Avx2" | "Sse2"); "u64" ], "u64x2" ->
+            "splat64"
+        | "simd_types", "to_bytes", [ "u32x4" ], "u8x16" -> "wordBytes"
+        | "simd_types", "to_bytes", [ "u64x2" ], "u8x16" -> "doubleWordBytes"
+        | "ops", "bitor", [ "mask8x16"; "mask8x16" ], "mask8x16" -> "eitherMask"
         | "simd_types", "simd_eq", [ "u8x16"; "u8" ], "mask8x16" -> "eq16"
         | "simd_types", "simd_eq", [ "u8x32"; "u8" ], "mask8x32" -> "eq32"
         | "simd_types", "to_bitmask", [ "mask8x16" ], "u64" -> "bits16"
@@ -358,7 +368,23 @@ let lower (crate : crate) =
   let fun_decls, type_decls, trait_decls, trait_impls, global_decls =
     (ref [], ref [], ref [], ref [], ref [])
   in
-  let builtins = Hashtbl.create 20 in
+  (* A single generic method (e.g. simd_eq) can be instantiated with
+     both scalar and vector operands. Give each lowered signature its own
+     declaration, independent of which call is visited first. *)
+  let builtins = Hashtbl.create 20 and ids = Hashtbl.create 20 in
+  let next = ref 0 in
+  let builtin_id key =
+    match Hashtbl.find_opt ids key with
+    | Some id -> id
+    | None ->
+        while FunDeclId.Map.mem (FunDeclId.of_int !next) crate.fun_decls do
+          incr next
+        done;
+        let id = FunDeclId.of_int !next in
+        incr next;
+        Hashtbl.add ids key id;
+        id
+  in
   let visitor =
     object (self)
       inherit [_] map_crate as super
@@ -432,10 +458,11 @@ let lower (crate : crate) =
                     (fun n -> PeIdent (n, Disambiguator.zero))
                     [ "fearless_simd"; "aeneas"; tag ]
                 in
+                let id = builtin_id (id, tag) in
                 let signature = { d.signature with inputs; output = dest.ty } in
                 let d =
                   {
-                    d with
+                    def_id = id;
                     item_meta = { d.item_meta with name };
                     src = NormalFun;
                     generics = params;
@@ -453,18 +480,14 @@ let lower (crate : crate) =
   while not (Queue.is_empty pending) do
     match Queue.pop pending with
     | IdFun id ->
-        Option.iter
-          (fun (d : fun_decl) ->
-            let d =
-              match Hashtbl.find_opt builtins id with
-              | Some d -> d
-              | None ->
-                  if external_simd d.item_meta then
-                    reject d.item_meta.span "indirect call";
-                  visitor#visit_fun_decl d.item_meta.span d
-            in
-            fun_decls := (id, Ok d) :: !fun_decls)
-          (FunDecls.find_opt id crate.fun_decls)
+        if not (Hashtbl.mem builtins id) then
+          Option.iter
+            (fun (d : fun_decl) ->
+              if external_simd d.item_meta then
+                reject d.item_meta.span "indirect call";
+              let d = visitor#visit_fun_decl d.item_meta.span d in
+              fun_decls := (id, Ok d) :: !fun_decls)
+            (FunDecls.find_opt id crate.fun_decls)
     | IdType id ->
         Option.iter
           (fun (d : type_decl) ->
@@ -530,9 +553,17 @@ let lower (crate : crate) =
         Option.map (fun _ -> TypeGroup (NonRecGroup id)) (name id))
       !type_decls
   in
+  let operations =
+    Hashtbl.to_seq builtins |> List.of_seq
+    |> List.sort (fun (a, _) (b, _) -> FunDeclId.compare_id a b)
+    |> List.map (fun (id, d) ->
+           fun_decls := (id, Ok d) :: !fun_decls;
+           FunGroup (NonRecGroup id))
+  in
   let declarations =
     Option.map
-      (fun groups -> types @ filter#visit_declaration_groups () groups)
+      (fun groups ->
+        types @ operations @ filter#visit_declaration_groups () groups)
       crate.declarations
   in
   {

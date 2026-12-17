@@ -207,18 +207,21 @@ let lean_builtin_types =
     mk_type "core::sync::atomic::AtomicU32" "core.sync.atomic.AtomicU32";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 12 *)
     mk_type "fearless_simd::generated::avx2::Avx2" "FearlessSimd.Avx2";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 39 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 42 *)
     mk_type "fearless_simd::generated::simd_types::mask8x16"
       "FearlessSimd.Mask16";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 42 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 45 *)
     mk_type "fearless_simd::generated::simd_types::mask8x32"
       "FearlessSimd.Mask32";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 30 *)
     mk_type "fearless_simd::generated::simd_types::u16x8" "FearlessSimd.Halves";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 33 *)
     mk_type "fearless_simd::generated::simd_types::u32x4" "FearlessSimd.Words4";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 36 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 39 *)
     mk_type "fearless_simd::generated::simd_types::u32x8" "FearlessSimd.Words8";
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 36 *)
+    mk_type "fearless_simd::generated::simd_types::u64x2"
+      "FearlessSimd.DoubleWords";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 24 *)
     mk_type "fearless_simd::generated::simd_types::u8x16" "FearlessSimd.Bytes16";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 27 *)
@@ -1932,45 +1935,63 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
     mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
       "core.tuple.PartialEqPair.eq";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 108 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 111 *)
     mk_fun "fearless_simd::aeneas::add" "FearlessSimd.add" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 18 *)
     mk_fun "fearless_simd::aeneas::avx2" "FearlessSimd.avx2" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 70 *)
-    mk_fun "fearless_simd::aeneas::bits16" "FearlessSimd.bits16" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 73 *)
-    mk_fun "fearless_simd::aeneas::bits32" "FearlessSimd.bits32" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 82 *)
-    mk_fun "fearless_simd::aeneas::both" "FearlessSimd.both" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 45 *)
-    mk_fun "fearless_simd::aeneas::bytes16" "FearlessSimd.bytes16";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 50 *)
-    mk_fun "fearless_simd::aeneas::bytes32" "FearlessSimd.bytes32";
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 64 *)
-    mk_fun "fearless_simd::aeneas::eq16" "FearlessSimd.eq16" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 67 *)
-    mk_fun "fearless_simd::aeneas::eq32" "FearlessSimd.eq32" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 96 *)
-    mk_fun "fearless_simd::aeneas::extend" "FearlessSimd.extend" ~can_fail:false;
+    mk_fun "fearless_simd::aeneas::bits16" "FearlessSimd.bits16" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 76 *)
-    mk_fun "fearless_simd::aeneas::gt" "FearlessSimd.gt" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 101 *)
-    mk_fun "fearless_simd::aeneas::join" "FearlessSimd.join" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 79 *)
-    mk_fun "fearless_simd::aeneas::lt" "FearlessSimd.lt" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 105 *)
-    mk_fun "fearless_simd::aeneas::mul" "FearlessSimd.mul" ~can_fail:false;
+    mk_fun "fearless_simd::aeneas::bits32" "FearlessSimd.bits32" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 85 *)
-    mk_fun "fearless_simd::aeneas::orByte" "FearlessSimd.orByte" ~can_fail:false;
+    mk_fun "fearless_simd::aeneas::both" "FearlessSimd.both" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 48 *)
+    mk_fun "fearless_simd::aeneas::bytes16" "FearlessSimd.bytes16";
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 53 *)
+    mk_fun "fearless_simd::aeneas::bytes32" "FearlessSimd.bytes32";
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 135 *)
+    mk_fun "fearless_simd::aeneas::doubleWordBytes"
+      "FearlessSimd.doubleWordBytes" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 118 *)
+    mk_fun "fearless_simd::aeneas::eitherMask" "FearlessSimd.eitherMask"
+      ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 67 *)
+    mk_fun "fearless_simd::aeneas::eq16" "FearlessSimd.eq16" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 70 *)
+    mk_fun "fearless_simd::aeneas::eq32" "FearlessSimd.eq32" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 121 *)
+    mk_fun "fearless_simd::aeneas::equalBytes" "FearlessSimd.equalBytes"
+      ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 99 *)
+    mk_fun "fearless_simd::aeneas::extend" "FearlessSimd.extend" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 79 *)
+    mk_fun "fearless_simd::aeneas::gt" "FearlessSimd.gt" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 104 *)
+    mk_fun "fearless_simd::aeneas::join" "FearlessSimd.join" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 82 *)
+    mk_fun "fearless_simd::aeneas::lt" "FearlessSimd.lt" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 108 *)
+    mk_fun "fearless_simd::aeneas::mul" "FearlessSimd.mul" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 88 *)
+    mk_fun "fearless_simd::aeneas::orByte" "FearlessSimd.orByte" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 91 *)
     mk_fun "fearless_simd::aeneas::select" "FearlessSimd.select" ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 124 *)
+    mk_fun "fearless_simd::aeneas::splat32" "FearlessSimd.splat32"
+      ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 127 *)
+    mk_fun "fearless_simd::aeneas::splat64" "FearlessSimd.splat64"
+      ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 21 *)
     mk_fun "fearless_simd::aeneas::sse2" "FearlessSimd.sse2" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 111 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 114 *)
     mk_fun "fearless_simd::aeneas::sum" "FearlessSimd.sum" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 91 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 94 *)
     mk_fun "fearless_simd::aeneas::widen" "FearlessSimd.widen" ~can_fail:false;
-    (* file: "Aeneas/Std/FearlessSimd.lean", line: 55 *)
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 131 *)
+    mk_fun "fearless_simd::aeneas::wordBytes" "FearlessSimd.wordBytes"
+      ~can_fail:false;
+    (* file: "Aeneas/Std/FearlessSimd.lean", line: 58 *)
     mk_fun "fearless_simd::aeneas::words" "FearlessSimd.words";
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";

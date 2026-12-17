@@ -2,7 +2,9 @@ include!("kernels.rs");
 fn main() {
     let level = fearless_simd::Level::new();
     let avx2 = level.as_avx2();
-    assert!(level.as_sse2().is_some());
+    let s = level.as_sse2().unwrap();
+    let data = [1, 2, 3, 4, 0, 7, 9, 9, 1, 2, 3, 4, 5, 6, 7, 8];
+    assert_eq!(offsets::matches(s, &data, 0x04030201, 0x0807060504030201), 0xff1f);
     for n in 0..=128 {
         for i in 0..=n {
             let mut xs = vec![1; n];

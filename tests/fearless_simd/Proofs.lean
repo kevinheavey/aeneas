@@ -63,3 +63,11 @@ def scanTest (n : Nat) (h : n ≤ Usize.max) : Bool :=
 #guard scanTest 33 (by scalar_tac)
 #guard scanTest 49 (by scalar_tac)
 #guard scanTest 67 (by scalar_tac)
+
+-- Same mask as the native mixed-width, mixed-overload regression.
+#guard
+  let data := Slice.from [1#u8, 2#u8, 3#u8, 4#u8, 0#u8, 7#u8, 9#u8, 9#u8,
+    1#u8, 2#u8, 3#u8, 4#u8, 5#u8, 6#u8, 7#u8, 8#u8] (by scalar_tac)
+  match (kernels.offsets.«matches» () data 0x04030201#u32 0x0807060504030201#u64).match with
+  | .ok x => x.val == 0xff1f
+  | _ => false

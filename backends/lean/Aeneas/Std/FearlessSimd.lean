@@ -33,6 +33,9 @@ abbrev Halves := Fin 8 → BitVec 16
 @[rust_type "fearless_simd::generated::simd_types::u32x4"]
 abbrev Words4 := Fin 4 → BitVec 32
 
+@[rust_type "fearless_simd::generated::simd_types::u64x2"]
+abbrev DoubleWords := Fin 2 → BitVec 64
+
 @[rust_type "fearless_simd::generated::simd_types::u32x8"]
 abbrev Words8 := Fin 8 → BitVec 32
 
@@ -111,5 +114,26 @@ def add (a b : Words8) : Words8 := fun i => a i + b i
 @[step_pure_def, rust_fun "fearless_simd::aeneas::sum" -canFail]
 def sum (v : Words8) : U32 :=
   ⟨((v 0 + v 4) + (v 2 + v 6)) + ((v 1 + v 5) + (v 3 + v 7))⟩
+
+@[step_pure_def, rust_fun "fearless_simd::aeneas::eitherMask" -canFail]
+def eitherMask (a b : Mask16) : Mask16 := fun i => a i || b i
+
+@[step_pure_def, rust_fun "fearless_simd::aeneas::equalBytes" -canFail]
+def equalBytes (a b : Bytes16) : Mask16 := fun i => a i == b i
+
+@[step_pure_def, rust_fun "fearless_simd::aeneas::splat32" -canFail]
+def splat32 {S : Type} (_ : S) (x : U32) : Words4 := fun _ => x.bv
+
+@[step_pure_def, rust_fun "fearless_simd::aeneas::splat64" -canFail]
+def splat64 {S : Type} (_ : S) (x : U64) : DoubleWords := fun _ => x.bv
+
+-- Both supported x86 backends use little-endian native byte order.
+@[step_pure_def, rust_fun "fearless_simd::aeneas::wordBytes" -canFail]
+def wordBytes (v : Words4) : Bytes16 :=
+  fun i => (v ⟨i.val / 4, by omega⟩).extractLsb' (8 * (i.val % 4)) 8
+
+@[step_pure_def, rust_fun "fearless_simd::aeneas::doubleWordBytes" -canFail]
+def doubleWordBytes (v : DoubleWords) : Bytes16 :=
+  fun i => (v ⟨i.val / 8, by omega⟩).extractLsb' (8 * (i.val % 8)) 8
 
 end Aeneas.Std.FearlessSimd

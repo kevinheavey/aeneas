@@ -1,5 +1,6 @@
 pub mod fhash;
 pub mod fscan;
+pub mod offsets;
 
 #[target_feature(enable = "fxsr,avx2,bmi1,bmi2,cmpxchg16b,f16c,fma,lzcnt,movbe,popcnt,xsave")]
 pub fn nul_len_avx2(rest: &[u8]) -> usize {
