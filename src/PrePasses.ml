@@ -2134,6 +2134,29 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
           decl.item_meta.name
     | None -> false
   in
+  (* Deref can force a closure to capture &Wrapper<'a> instead of
+     &'a [T]. Follow the unique region-bearing field through shared
+     structs. Do not guess across recursive, opaque or ambiguous inputs,
+     or use the (shorter) lifetime of the outer reference. *)
+  let rec slice_source slice seen = function
+    | TRef (RVar (Free _), ty, RShared) as source when ty = slice -> Some source
+    | TRef (RVar (Free _), (TAdt _ as ty), RShared) ->
+        slice_source slice seen ty
+    | TAdt { id; generics; builtin = None } when not (List.mem id seen) -> (
+        match TypeDecls.find_opt id crate.type_decls with
+        | Some ({ kind = Struct _; _ } as decl) -> (
+            let fields =
+              Substitute.type_decl_get_instantiated_variants_fields_types
+                f.item_meta.span decl generics
+              |> List.concat_map snd
+              |> List.filter (fun ty -> not (ty_no_regions ty))
+            in
+            match fields with
+            | [ ty ] -> slice_source slice (id :: seen) ty
+            | _ -> None)
+        | _ -> None)
+    | _ -> None
+  in
   let repair fields args output =
     match output with
     | TRef (RVar _, ref_ty, kind) ->
@@ -2153,9 +2176,12 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
         in
         match (g.types, sources) with
         | ( [ TRef (RVar (Free _), (TSlice _ as slice), RShared) ],
-            [ (TRef (RVar (Free _), ty, RShared) as source) ] )
-          when ty = slice && ty_no_regions slice ->
-            Some (TAdt { opt with generics = { g with types = [ source ] } })
+            [ (TRef (_, _, RShared) as capture) ] )
+          when ty_no_regions slice ->
+            Option.map
+              (fun source ->
+                TAdt { opt with generics = { g with types = [ source ] } })
+              (slice_source slice [] capture)
         | _ -> None)
     | _ -> None
   in

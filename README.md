@@ -46,12 +46,15 @@ option. As with the existing debug model, hexadecimal formatting assumes
 success and ignores the text of diagnostics.
 
 The [iterator and option models](backends/lean/Aeneas/Std/IteratorAdapters.lean)
-cover slice iterator `find`, `filter_map`, `Option::and_then`, `flatten`, and
-`unwrap_or_default`. The iterator models preserve callback state across
-skipped items. The fork also handles named callbacks with only bound lifetime
-arguments and closures returning `Option<&[T]>` from a single captured slice
-alongside scalar captures. It does not infer which of several captured slices
-a callback returns.
+cover slice iterator `find`, `map`, `filter_map`, `Option::and_then`, `flatten`,
+`transpose` and `unwrap_or_default`. They preserve callback state across
+skipped items. Collecting into `Option<Vec<T>>` stops at the first `None`.
+Other optional collectors are unsupported and can fail Lean type checking.
+
+Closures returning `Option<&[T]>` can capture a single slice alongside
+scalars. When `Deref` causes a shared wrapper to be captured instead,
+Aeneas follows the unique lifetime-bearing field through nested structs.
+It leaves ambiguous captures alone.
 
 When a crate also implements `Iterator`, pass `-filter-trait-methods` to
 Aeneas. This keeps generated implementations compatible with the smaller Lean

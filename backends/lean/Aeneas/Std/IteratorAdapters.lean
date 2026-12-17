@@ -94,4 +94,71 @@ def core.iter.traits.iterator.IteratorFilterMap {B I F Item : Type _}
     core.iter.traits.iterator.Iterator (core.iter.adapters.filter_map.FilterMap I F) B where
   next := core.iter.adapters.filter_map.FilterMap.next it fnMut
 
+@[expose, rust_fun
+  "core::option::{core::option::Option<core::result::Result<@T, @E>>}::transpose"]
+def core.option.OptionResult.transpose {T E : Type _} :
+    Option (core.result.Result T E) → Result (core.result.Result (Option T) E)
+  | none => ok (.Ok none)
+  | some (.Ok x) => ok (.Ok (some x))
+  | some (.Err e) => ok (.Err e)
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::map"]
+def core.iter.traits.iterator.Iterator.map.default {I B F A : Type _}
+    (_it : core.iter.traits.iterator.Iterator I A)
+    (_fnMut : core.ops.function.FnMut F A B) (i : I) (f : F) :
+    Result (core.iter.adapters.map.Map I F) :=
+  ok ⟨i, f⟩
+
+@[expose, rust_fun
+  "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, @F>, @B>}::next"]
+def core.iter.adapters.map.Map.next {B I F A : Type _}
+    (it : core.iter.traits.iterator.Iterator I A)
+    (fnMut : core.ops.function.FnMut F A B)
+    (s : core.iter.adapters.map.Map I F) :
+    Result (Option B × core.iter.adapters.map.Map I F) := do
+  let (x, i) ← it.next s.iter
+  match x with
+  | none => ok (none, ⟨i, s.f⟩)
+  | some a =>
+    let (b, f) ← fnMut.call_mut s.f a
+    ok (some b, ⟨i, f⟩)
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, @F>, @B>"]
+def core.iter.traits.iterator.IteratorMap {B I F A : Type _}
+    (it : core.iter.traits.iterator.Iterator I A)
+    (fnMut : core.ops.function.FnMut F A B) :
+    core.iter.traits.iterator.Iterator (core.iter.adapters.map.Map I F) B where
+  next := core.iter.adapters.map.Map.next it fnMut
+
+/-- Stop at the first missing item. A later callback can panic or diverge.
+Only specialize to Vec, as a custom collector may stop even earlier. -/
+def core.option.collectVec {T I : Type}
+    (it : core.iter.traits.iterator.Iterator I (Option T))
+    (i : I) (acc : List T) : Result (Option (alloc.vec.Vec T)) := do
+  let (x, i) ← it.next i
+  match x with
+  | none =>
+    if h : acc.reverse.length ≤ Usize.max then ok (some (.from acc.reverse h))
+    else fail .panic
+  | some none => ok none
+  | some (some a) => core.option.collectVec it i (a :: acc)
+partial_fixpoint
+
+@[expose, rust_fun
+  "core::option::{core::iter::traits::collect::FromIterator<core::option::Option<@V>, core::option::Option<@T>>}::from_iter"]
+def core.option.FromIteratorOptionVec.from_iter {T I J : Type}
+    (_vec : core.iter.traits.collect.FromIterator (alloc.vec.Vec T) T)
+    (into : core.iter.traits.collect.IntoIterator I (Option T) J) (x : I) :
+    Result (Option (alloc.vec.Vec T)) := do
+  let i ← into.into_iter x
+  core.option.collectVec into.iteratorInst i []
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::collect::FromIterator<core::option::Option<@V>, core::option::Option<@T>>"]
+def core.iter.traits.collect.FromIteratorOptionVec {T : Type}
+    (vec : core.iter.traits.collect.FromIterator (alloc.vec.Vec T) T) :
+    core.iter.traits.collect.FromIterator (Option (alloc.vec.Vec T)) (Option T) where
+  from_iter := core.option.FromIteratorOptionVec.from_iter vec
+
 end Aeneas.Std

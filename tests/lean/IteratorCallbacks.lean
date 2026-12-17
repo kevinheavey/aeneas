@@ -485,4 +485,220 @@ def stateful : Result Unit := do
 /- Unit test for [iterator_callbacks::stateful] -/
 #guard (stateful).reducesTo ()
 
+/-- [iterator_callbacks::View]
+    Source: 'tests/src/iterator_callbacks.rs', lines 94:0-96:1 -/
+structure View where
+  data : Slice Std.U8
+
+/-- [iterator_callbacks::Wrapped]
+    Source: 'tests/src/iterator_callbacks.rs', lines 98:0-100:1 -/
+structure Wrapped where
+  view : View
+
+/-- [iterator_callbacks::{impl core::ops::deref::Deref<iterator_callbacks::View<'a>> for iterator_callbacks::Wrapped<'a>}::deref]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 105:4-107:5
+    Visibility: public -/
+def Wrapped.Insts.CoreOpsDerefDerefView.deref
+  (self : Wrapped) : Result View := do
+  ok self.view
+
+/-- Trait implementation: [iterator_callbacks::{impl core::ops::deref::Deref<iterator_callbacks::View<'a>> for iterator_callbacks::Wrapped<'a>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 102:0-108:1 -/
+@[reducible]
+def Wrapped.Insts.CoreOpsDerefDerefView : core.ops.deref.Deref Wrapped View
+  := {
+  deref := Wrapped.Insts.CoreOpsDerefDerefView.deref
+}
+
+/-- [iterator_callbacks::window::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 111:19-111:45 -/
+def window.closure := Wrapped × Std.Usize
+
+/-- [iterator_callbacks::window::{impl core::ops::function::FnOnce<(usize,), core::option::Option<&'_2 [u8]>> for iterator_callbacks::window::{closure}<'a, '_1, '_2, '_3, '_4, '_5>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 111:19-111:45 -/
+def
+  window.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionShared1SliceU8.call_once
+  (c : window.closure) (tupled_args : Std.Usize) :
+  Result (Option (Slice Std.U8))
+  := do
+  let (w, i) := c
+  let v ← Wrapped.Insts.CoreOpsDerefDerefView.deref w
+  let i1 ← tupled_args + i
+  core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
+    v.data { start := tupled_args, «end» := i1 }
+
+/-- Trait implementation: [iterator_callbacks::window::{impl core::ops::function::FnOnce<(usize,), core::option::Option<&'_2 [u8]>> for iterator_callbacks::window::{closure}<'a, '_1, '_2, '_3, '_4, '_5>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 111:19-111:45 -/
+@[reducible]
+def window.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionShared1SliceU8 :
+  core.ops.function.FnOnce window.closure Std.Usize (Option (Slice Std.U8))
+  := {
+  call_once :=
+    window.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionShared1SliceU8.call_once
+}
+
+/-- [iterator_callbacks::window]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 110:0-112:1 -/
+def window
+  (w : Wrapped) (start : Option Std.Usize) (len : Std.Usize) :
+  Result (Option (Slice Std.U8))
+  := do
+  core.option.Option.and_then
+    window.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionShared1SliceU8
+    start (w, len)
+
+/-- [iterator_callbacks::borrowed_field]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 115:0-120:1
+    Visibility: public -/
+def borrowed_field : Result Unit := do
+  let s ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 7#u8, 9#u8 ]))
+  let o ← window { view := { data := s } } (some 1#usize) 2#usize
+  let o1 ←
+    core.option.Option.and_then
+      P.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8OptionU8 o (first)
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o1 (some 7#u8)
+  massert b
+  let o2 ← window { view := { data := s } } (some 2#usize) 2#usize
+  let b1 := core.option.Option.is_none o2
+  massert b1
+
+/- Unit test for [iterator_callbacks::borrowed_field] -/
+#guard (borrowed_field).reducesTo ()
+
+/-- [iterator_callbacks::collect_prefix::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 124:13-127:9 -/
+@[reducible]
+def collect_prefix.closure := Unit
+
+/-- [iterator_callbacks::collect_prefix::{impl core::ops::function::FnMut<(usize,), core::option::Option<usize>> for iterator_callbacks::collect_prefix::{closure}}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 124:13-127:9 -/
+def
+  collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize.call_mut
+  (c : collect_prefix.closure) (tupled_args : Std.Usize) :
+  Result ((Option Std.Usize) × collect_prefix.closure)
+  := do
+  massert (tupled_args <= 2#usize)
+  if tupled_args = 2#usize
+  then ok (none, c)
+  else ok (some tupled_args, c)
+
+/-- [iterator_callbacks::collect_prefix::{impl core::ops::function::FnOnce<(usize,), core::option::Option<usize>> for iterator_callbacks::collect_prefix::{closure}}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 124:13-127:9 -/
+def
+  collect_prefix.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize.call_once
+  (c : collect_prefix.closure) (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let (o, _) ←
+    collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize.call_mut
+      c i
+  ok o
+
+/-- Trait implementation: [iterator_callbacks::collect_prefix::{impl core::ops::function::FnOnce<(usize,), core::option::Option<usize>> for iterator_callbacks::collect_prefix::{closure}}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 124:13-127:9 -/
+@[reducible]
+def collect_prefix.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize :
+  core.ops.function.FnOnce collect_prefix.closure Std.Usize (Option Std.Usize)
+  := {
+  call_once :=
+    collect_prefix.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::collect_prefix::{impl core::ops::function::FnMut<(usize,), core::option::Option<usize>> for iterator_callbacks::collect_prefix::{closure}}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 124:13-127:9 -/
+@[reducible]
+def collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize :
+  core.ops.function.FnMut collect_prefix.closure Std.Usize (Option Std.Usize)
+  := {
+  FnOnceInst :=
+    collect_prefix.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize
+  call_mut :=
+    collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize.call_mut
+}
+
+/-- [iterator_callbacks::collect_prefix]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 122:0-129:1 -/
+def collect_prefix
+  (n : Std.Usize) : Result (Option (alloc.vec.Vec Std.Usize)) := do
+  let m ←
+    core.iter.traits.iterator.Iterator.map.default
+      (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
+      collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize
+      { start := 0#usize, «end» := n } ()
+  core.iter.traits.iterator.Iterator.collect.default
+    (core.iter.traits.iterator.IteratorMap
+    (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
+    collect_prefix.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionUsize)
+    (core.iter.traits.collect.FromIteratorOptionVec
+    (core.iter.traits.collect.FromIteratorVec Std.Usize)) m
+
+/-- [iterator_callbacks::stop_on_none]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 132:0-136:1
+    Visibility: public -/
+def stop_on_none : Result Unit := do
+  let o ← collect_prefix 2#usize
+  let xs ← core.option.Option.unwrap o
+  let i := alloc.vec.Vec.len xs
+  massert (i = 2#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
+      0#usize
+  massert (i1 = 0#usize)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
+      1#usize
+  massert (i2 = 1#usize)
+  let o1 ← collect_prefix 4#usize
+  let b := core.option.Option.is_none o1
+  massert b
+  ok ()
+
+/- Unit test for [iterator_callbacks::stop_on_none] -/
+#guard (stop_on_none).reducesTo ()
+
+/-- [iterator_callbacks::transpose]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 138:0-140:1 -/
+def transpose
+  (x : Option (core.result.Result Std.U8 Std.U8)) :
+  Result (core.result.Result (Option Std.U8) Std.U8)
+  := do
+  core.option.OptionResult.transpose x
+
+/-- [iterator_callbacks::transpose_cases]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 143:0-147:1
+    Visibility: public -/
+def transpose_cases : Result Unit := do
+  let r ← transpose none
+  let b ←
+    match r with
+    | core.result.Result.Ok o =>
+      match o with
+      | none => ok true
+      | some _ => ok false
+    | core.result.Result.Err _ => ok false
+  massert b
+  let r1 ← transpose (some (core.result.Result.Ok 5#u8))
+  let b1 ←
+    match r1 with
+    | core.result.Result.Ok o =>
+      match o with
+      | none => ok false
+      | some i => match i with
+                  | 5#uscalar => ok true
+                  | _ => ok false
+    | core.result.Result.Err _ => ok false
+  massert b1
+  let r2 ← transpose (some (core.result.Result.Err 7#u8))
+  let b2 ←
+    match r2 with
+    | core.result.Result.Ok _ => ok false
+    | core.result.Result.Err i =>
+      match i with
+      | 7#uscalar => ok true
+      | _ => ok false
+  massert b2
+
+/- Unit test for [iterator_callbacks::transpose_cases] -/
+#guard (transpose_cases).reducesTo ()
+
 end iterator_callbacks

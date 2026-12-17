@@ -2879,13 +2879,24 @@ let extract_trait_decl_method_names (ctx : extraction_ctx)
           (fun meth ->
             match StringMap.find_opt meth.item_name funs_map with
             | None ->
-                [%warn] trait_decl.item_meta.span
-                  ("When retrieving the builtin information for trait decl '"
-                 ^ trait_decl.name
-                 ^ "', could not find the information for item '"
-                 ^ meth.item_name ^ "'. The model defined in the "
-                 ^ Config.backend_name ()
-                 ^ " library seems to be missing the corresponding field.");
+                (* Some defaults are modeled by standalone functions, not
+                   fields of the backend record. *)
+                let modeled_default =
+                  match meth.default.binder_value with
+                  | None -> false
+                  | Some default -> (
+                      match ctx_lookup_fun_decl_info ctx default.fun_id with
+                      | Some fn -> Option.is_some fn.f.builtin_info
+                      | None -> false)
+                in
+                if not (!filter_trait_impl_methods && modeled_default) then
+                  [%warn] trait_decl.item_meta.span
+                    ("When retrieving the builtin information for trait decl '"
+                   ^ trait_decl.name
+                   ^ "', could not find the information for item '"
+                   ^ meth.item_name ^ "'. The model defined in the "
+                   ^ Config.backend_name ()
+                   ^ " library seems to be missing the corresponding field.");
                 (* Use the LLBC definition to compute the name *)
                 let default_id, fun_name = compute_item_name meth in
                 (meth.method_id, default_id, fun_name)
