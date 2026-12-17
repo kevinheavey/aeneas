@@ -24,6 +24,29 @@ the code or implementing non trivial features, as these require in-depth design
 discussions and careful reviews. If you want to contribute a new feature you should either
 discuss it on the Zulip or open the corresponding issue on github.
 
+## Lean fixes in this fork
+
+Use the `lean-fixes` branch. It casts wrapping shift counts to `U32` when
+needed and includes two upstream changes with regenerated tests for Lean 4.36.
+
+* [#1142](https://github.com/AeneasVerif/aeneas/pull/1142) gives repeated parent trait bounds distinct field names.
+* [#1326](https://github.com/AeneasVerif/aeneas/pull/1326) keeps local bindings from hiding Lean namespaces.
+
+After building Aeneas and the pinned Charon as described below, run these
+checks from the repository root with [elan](https://github.com/leanprover/elan)
+installed.
+
+```sh
+make test-wrapping_shifts.rs test-namespace-shadow.rs test-issue-1051-duplicate-parent-clause-names.rs
+(
+  cd backends/lean
+  lake exe cache get && lake build Aeneas
+  for name in WrappingShifts NamespaceShadow Issue1051DuplicateParentClauseNames; do
+    lake env lean -DwarningAsError=true "../../tests/lean/$name.lean" || exit 1
+  done
+)
+```
+
 ## Project Structure
 
 - `src`: the OCaml sources. Note that we rely on [Dune](https://github.com/ocaml/dune)
