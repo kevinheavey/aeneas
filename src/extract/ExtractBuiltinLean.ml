@@ -1469,6 +1469,16 @@ let lean_builtin_funs =
       "SharedUsize.Insts.CoreOpsArithAddUsizeUsize.add";
     (* file: "Aeneas/Std/Core/Ops.lean", line: 39 *)
     mk_fun "core::ops::drop::Drop::drop" "core.ops.drop.Drop.drop.default";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 104 *)
+    mk_fun
+      "core::ops::function::impls::{core::ops::function::Fn<&'a @F, @A, \
+       @O>}::call"
+      "core.ops.function.FnShared.call";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 91 *)
+    mk_fun
+      "core::ops::function::impls::{core::ops::function::FnMut<&'a @F, @A, \
+       @O>}::call_mut"
+      "core.ops.function.FnMutShared.call_mut";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 80 *)
     mk_fun
       "core::ops::function::impls::{core::ops::function::FnOnce<&'a @F, @A, \
@@ -2356,6 +2366,12 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::deref::DerefMut<alloc::vec::Vec<@T>, [@T]>"
       "core.ops.deref.DerefMutVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 110 *)
+    mk_trait_impl "core::ops::function::Fn<&'a @F, @A, @O>"
+      "core.ops.function.FnShared";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 98 *)
+    mk_trait_impl "core::ops::function::FnMut<&'a @F, @A, @O>"
+      "core.ops.function.FnMutShared";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 86 *)
     mk_trait_impl "core::ops::function::FnOnce<&'a @F, @A, @O>"
       "core.ops.function.FnOnceShared";

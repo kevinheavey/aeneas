@@ -197,3 +197,22 @@ pub fn header_checks() {
     assert!(!Some(3_usize).is_none_or(|n| n > 3));
     assert!(matches!(false.cmp(&true), std::cmp::Ordering::Less));
 }
+
+fn twice(f: impl Fn(u64) -> u64) -> u64 {
+    f(f(1))
+}
+
+fn again(mut f: impl FnMut(u64) -> u64) -> u64 {
+    f(2)
+}
+
+fn shared(f: &(impl Fn(u64) -> u64 + ?Sized)) -> (u64, u64) {
+    (twice(f), again(f))
+}
+
+#[verify::test]
+pub fn shared_callbacks() {
+    let delta = 3;
+    let (a, b) = shared(&|x| x + delta);
+    assert!(a == 7 && b == 5);
+}

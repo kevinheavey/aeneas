@@ -88,4 +88,29 @@ def core.ops.function.FnOnceShared {A F O : Type _} (inst : core.ops.function.Fn
     core.ops.function.FnOnce F A O where
   call_once := core.ops.function.FnOnceShared.call_once inst
 
+@[expose, simp, rust_fun
+  "core::ops::function::impls::{core::ops::function::FnMut<&'a @F, @A, @O>}::call_mut"]
+def core.ops.function.FnMutShared.call_mut {A F O : Type _}
+    (inst : core.ops.function.Fn F A O) (f : F) (x : A) : Result (O × F) := do
+  let y ← inst.call f x
+  ok (y, f)
+
+@[expose, reducible, rust_trait_impl "core::ops::function::FnMut<&'a @F, @A, @O>"]
+def core.ops.function.FnMutShared {A F O : Type _} (inst : core.ops.function.Fn F A O) :
+    core.ops.function.FnMut F A O where
+  FnOnceInst := core.ops.function.FnOnceShared inst
+  call_mut := core.ops.function.FnMutShared.call_mut inst
+
+@[expose, simp, rust_fun
+  "core::ops::function::impls::{core::ops::function::Fn<&'a @F, @A, @O>}::call"]
+def core.ops.function.FnShared.call {A F O : Type _}
+    (inst : core.ops.function.Fn F A O) (f : F) (x : A) : Result O :=
+  inst.call f x
+
+@[expose, reducible, rust_trait_impl "core::ops::function::Fn<&'a @F, @A, @O>"]
+def core.ops.function.FnShared {A F O : Type _} (inst : core.ops.function.Fn F A O) :
+    core.ops.function.Fn F A O where
+  FnMutInst := core.ops.function.FnMutShared inst
+  call := core.ops.function.FnShared.call inst
+
 end Aeneas.Std

@@ -1119,4 +1119,107 @@ def header_checks : Result Unit := do
 /- Unit test for [iterator_callbacks::header_checks] -/
 #guard (header_checks).reducesTo ()
 
+/-- [iterator_callbacks::twice]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 201:0-203:1 -/
+def twice
+  {T0 : Type _} (coreopsfunctionFnT0TupleU64U64Inst : core.ops.function.Fn T0
+  Std.U64 Std.U64) (f : T0) :
+  Result Std.U64
+  := do
+  let i ← coreopsfunctionFnT0TupleU64U64Inst.call f 1#u64
+  coreopsfunctionFnT0TupleU64U64Inst.call f i
+
+/-- [iterator_callbacks::again]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 205:0-207:1 -/
+def again
+  {T0 : Type _} (coreopsfunctionFnMutT0TupleU64U64Inst :
+  core.ops.function.FnMut T0 Std.U64 Std.U64) (f : T0) :
+  Result Std.U64
+  := do
+  let (i, _) ← coreopsfunctionFnMutT0TupleU64U64Inst.call_mut f 2#u64
+  ok i
+
+/-- [iterator_callbacks::shared]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 209:0-211:1 -/
+def shared
+  {T0 : Type _} (coreopsfunctionFnT0TupleU64U64Inst : core.ops.function.Fn T0
+  Std.U64 Std.U64) (f : T0) :
+  Result (Std.U64 × Std.U64)
+  := do
+  let i ←
+    twice (core.ops.function.FnShared coreopsfunctionFnT0TupleU64U64Inst) f
+  let i1 ←
+    again (core.ops.function.FnMutShared coreopsfunctionFnT0TupleU64U64Inst) f
+  ok (i, i1)
+
+/-- [iterator_callbacks::shared_callbacks::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+@[reducible]
+def shared_callbacks.closure := Std.U64
+
+/-- [iterator_callbacks::shared_callbacks::{impl core::ops::function::Fn<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}::call]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+  (c : shared_callbacks.closure) (tupled_args : Std.U64) : Result Std.U64 := do
+  tupled_args + c
+
+/-- [iterator_callbacks::shared_callbacks::{impl core::ops::function::FnMut<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
+  (state : shared_callbacks.closure) (args : Std.U64) :
+  Result (Std.U64 × shared_callbacks.closure)
+  := do
+  let i ←
+    shared_callbacks.closure.Insts.CoreOpsFunctionFnTupleU64U64.call state args
+  ok (i, state)
+
+/-- [iterator_callbacks::shared_callbacks::{impl core::ops::function::FnOnce<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
+  (c : shared_callbacks.closure) (i : Std.U64) : Result Std.U64 := do
+  let (i1, _) ←
+    shared_callbacks.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut c i
+  ok i1
+
+/-- Trait implementation: [iterator_callbacks::shared_callbacks::{impl core::ops::function::FnOnce<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+@[reducible]
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64 :
+  core.ops.function.FnOnce shared_callbacks.closure Std.U64 Std.U64 := {
+  call_once :=
+    shared_callbacks.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
+}
+
+/-- Trait implementation: [iterator_callbacks::shared_callbacks::{impl core::ops::function::FnMut<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+@[reducible]
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnMutTupleU64U64 :
+  core.ops.function.FnMut shared_callbacks.closure Std.U64 Std.U64 := {
+  FnOnceInst := shared_callbacks.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64
+  call_mut :=
+    shared_callbacks.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
+}
+
+/-- Trait implementation: [iterator_callbacks::shared_callbacks::{impl core::ops::function::Fn<(u64,), u64> for iterator_callbacks::shared_callbacks::{closure}<'_0>}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 216:25-216:38 -/
+@[reducible]
+def shared_callbacks.closure.Insts.CoreOpsFunctionFnTupleU64U64 :
+  core.ops.function.Fn shared_callbacks.closure Std.U64 Std.U64 := {
+  FnMutInst := shared_callbacks.closure.Insts.CoreOpsFunctionFnMutTupleU64U64
+  call := shared_callbacks.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+}
+
+/-- [iterator_callbacks::shared_callbacks]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 214:0-218:1
+    Visibility: public -/
+def shared_callbacks : Result Unit := do
+  let (a, b) ←
+    shared shared_callbacks.closure.Insts.CoreOpsFunctionFnTupleU64U64 3#u64
+  massert (a = 7#u64)
+  massert (b = 5#u64)
+  ok ()
+
+/- Unit test for [iterator_callbacks::shared_callbacks] -/
+#guard (shared_callbacks).reducesTo ()
+
 end iterator_callbacks
