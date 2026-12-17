@@ -171,6 +171,16 @@ let builtin_types () : Pure.builtin_type_info list =
          };
        ])
   @ mk_lean_only lean_builtin_types
+  @ mk_lean_only
+      (List.map
+         (fun ty ->
+           let inner =
+             "NonZero" ^ StringUtils.capitalize_first_letter ty ^ "Inner"
+           in
+           mk_type
+             ("core::num::niche_types::" ^ inner)
+             ("core.num.niche_types." ^ inner))
+         all_int_names)
 
 let mk_builtin_types_map () =
   NameMatcherMap.of_list
@@ -409,6 +419,15 @@ let builtin_trait_impls_info () : (pattern * Pure.builtin_trait_impl_info) list
         ~extract_name:(Some "core::clone::CloneBool") ();
     ]
   @ mk_lean_only lean_builtin_trait_impls
+  @ mk_lean_only
+      (List.map
+         (fun ty ->
+           let name = StringUtils.capitalize_first_letter ty in
+           mk_trait_impl
+             ("core::num::nonzero::ZeroablePrimitive<" ^ ty
+            ^ ", core::num::niche_types::NonZero" ^ name ^ "Inner>")
+             ("core.num.nonzero.ZeroablePrimitive" ^ name))
+         all_int_names)
   (* From<INT, bool> *)
   @ List.map
       (fun ty ->
@@ -804,16 +823,33 @@ let mk_builtin_funs () : (pattern * Pure.builtin_fun_info) list =
       ]
   (* Lean-only definitions *)
   @ mk_lean_only
-      ((* PartialEq, Eq, PartialOrd, Ord *)
-       mk_scalar_funs
-         (fun ty fun_name ->
-           "core::cmp::impls::{core::cmp::PartialEq<" ^ ty ^ "," ^ ty ^ ">}::"
-           ^ fun_name)
-         (fun ty fun_name ->
-           "core.cmp.impls.PartialEq"
+      (mk_scalar_fun
+         (fun ty ->
+           "core::num::niche_types::{core::clone::Clone<core::num::niche_types::NonZero"
            ^ StringUtils.capitalize_first_letter ty
-           ^ "." ^ fun_name)
-         [ (false, "eq"); (false, "ne") ]
+           ^ "Inner>}::clone")
+         (fun ty ->
+           "core.num.niche_types.NonZero"
+           ^ StringUtils.capitalize_first_letter ty
+           ^ "Inner.clone")
+         ()
+      @ mk_scalar_fun
+          (fun ty -> "core::num::{" ^ ty ^ "}::trailing_zeros")
+          (fun ty ->
+            "core.num."
+            ^ StringUtils.capitalize_first_letter ty
+            ^ ".trailing_zeros")
+          ~can_fail:false ()
+      (* PartialEq, Eq, PartialOrd, Ord *)
+      @ mk_scalar_funs
+          (fun ty fun_name ->
+            "core::cmp::impls::{core::cmp::PartialEq<" ^ ty ^ "," ^ ty ^ ">}::"
+            ^ fun_name)
+          (fun ty fun_name ->
+            "core.cmp.impls.PartialEq"
+            ^ StringUtils.capitalize_first_letter ty
+            ^ "." ^ fun_name)
+          [ (false, "eq"); (false, "ne") ]
       (* Eq: no methods *)
       (* PartialOrd *)
       @ mk_scalar_funs

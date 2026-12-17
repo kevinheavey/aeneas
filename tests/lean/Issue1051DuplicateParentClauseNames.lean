@@ -18,28 +18,7 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
-/- You can remove the following line by using the CLI option `-all-computable`: -/
-noncomputable section
-
 namespace issue_1051_duplicate_parent_clause_names
-
-/-- [core::num::niche_types::NonZeroU8Inner]
-    Source: '/rustc/library/core/src/num/niche_types.rs', lines 21:8-21:55; this code is generated from a macro invocation at: '/rustc/library/core/src/num/niche_types.rs', lines 117:0-142:1
-    Name pattern: [core::num::niche_types::NonZeroU8Inner]
-    Visibility: public -/
-@[rust_type "core::num::niche_types::NonZeroU8Inner"]
-axiom core.num.niche_types.NonZeroU8Inner : Type
-
-/-- [core::num::niche_types::{impl core::clone::Clone for core::num::niche_types::NonZeroU8Inner}::clone]:
-    Source: '/rustc/library/core/src/num/niche_types.rs', lines 18:17-18:22; this code is generated from a macro invocation at: '/rustc/library/core/src/num/niche_types.rs', lines 117:0-142:1
-    Name pattern: [core::num::niche_types::{core::clone::Clone<core::num::niche_types::NonZeroU8Inner>}::clone]
-    Visibility: public -/
-@[rust_fun
-  "core::num::niche_types::{core::clone::Clone<core::num::niche_types::NonZeroU8Inner>}::clone"]
-axiom core.num.niche_types.NonZeroU8Inner.Insts.CoreCloneClone.clone
-  :
-  core.num.niche_types.NonZeroU8Inner → Result
-    core.num.niche_types.NonZeroU8Inner
 
 /-- Trait implementation: [core::num::niche_types::{impl core::clone::Clone for core::num::niche_types::NonZeroU8Inner}]
     Source: '/rustc/library/core/src/num/niche_types.rs', lines 18:17-18:22; this code is generated from a macro invocation at: '/rustc/library/core/src/num/niche_types.rs', lines 117:0-142:1
@@ -48,7 +27,7 @@ axiom core.num.niche_types.NonZeroU8Inner.Insts.CoreCloneClone.clone
   "core::clone::Clone<core::num::niche_types::NonZeroU8Inner>"]
 def core.num.niche_types.NonZeroU8Inner.Insts.CoreCloneClone : core.clone.Clone
   core.num.niche_types.NonZeroU8Inner := {
-  clone := core.num.niche_types.NonZeroU8Inner.Insts.CoreCloneClone.clone
+  clone := core.num.niche_types.NonZeroU8Inner.clone
 }
 
 /-- Trait implementation: [core::num::niche_types::{impl core::marker::Copy for core::num::niche_types::NonZeroU8Inner}]
@@ -60,49 +39,6 @@ def core.num.niche_types.NonZeroU8Inner.Insts.CoreMarkerCopy : core.marker.Copy
   core.num.niche_types.NonZeroU8Inner := {
   cloneInst := core.num.niche_types.NonZeroU8Inner.Insts.CoreCloneClone
 }
-
-/-- Trait declaration: [core::num::nonzero::ZeroablePrimitive]
-    Source: '/rustc/library/core/src/num/nonzero.rs', lines 34:0-34:59
-    Name pattern: [core::num::nonzero::ZeroablePrimitive]
-    Visibility: public -/
-@[rust_trait "core::num::nonzero::ZeroablePrimitive"
-  (parentClauses := ["markerCopyInst", "markerCopySelfNonZeroInnerInst"])]
-structure core.num.nonzero.ZeroablePrimitive (Self : Type _) (Self_NonZeroInner
-  : Type _) where
-  markerCopyInst : core.marker.Copy Self
-  markerCopySelfNonZeroInnerInst : core.marker.Copy Self_NonZeroInner
-
-/-- Trait implementation: [core::num::nonzero::{impl core::num::nonzero::ZeroablePrimitive<core::num::niche_types::NonZeroU8Inner> for u8}]
-    Source: '/rustc/library/core/src/num/nonzero.rs', lines 47:12-47:56; this code is generated from a macro invocation at: '/rustc/library/core/src/num/nonzero.rs', lines 54:0-68:1
-    Name pattern: [core::num::nonzero::ZeroablePrimitive<u8, core::num::niche_types::NonZeroU8Inner>] -/
-@[reducible, rust_trait_impl
-  "core::num::nonzero::ZeroablePrimitive<u8, core::num::niche_types::NonZeroU8Inner>"]
-def U8.Insts.CoreNumNonzeroZeroablePrimitiveNonZeroU8Inner :
-  core.num.nonzero.ZeroablePrimitive Std.U8 core.num.niche_types.NonZeroU8Inner
-  := {
-  markerCopyInst := core.marker.CopyU8
-  markerCopySelfNonZeroInnerInst :=
-    core.num.niche_types.NonZeroU8Inner.Insts.CoreMarkerCopy
-}
-
-/-- [core::num::nonzero::NonZero]
-    Source: '/rustc/library/core/src/num/nonzero.rs', lines 112:0-112:40
-    Name pattern: [core::num::nonzero::NonZero]
-    Visibility: public -/
-@[rust_type "core::num::nonzero::NonZero"]
-axiom core.num.nonzero.NonZero (T : Type _) (Clause0_NonZeroInner : Type _) :
-  Type
-
-/-- [core::num::nonzero::{core::num::nonzero::NonZero<T, Clause0_NonZeroInner>}::get]:
-    Source: '/rustc/library/core/src/num/nonzero.rs', lines 614:4-614:31
-    Name pattern: [core::num::nonzero::{core::num::nonzero::NonZero<@T, @Clause0_NonZeroInner>}::get]
-    Visibility: public -/
-@[rust_fun
-  "core::num::nonzero::{core::num::nonzero::NonZero<@T, @Clause0_NonZeroInner>}::get"]
-axiom core.num.nonzero.NonZero.get
-  {T : Type _} {Clause0_NonZeroInner : Type _} (ZeroablePrimitiveInst :
-  core.num.nonzero.ZeroablePrimitive T Clause0_NonZeroInner) :
-  core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T
 
 /-- Trait declaration: [issue_1051_duplicate_parent_clause_names::TraitA]
     Source: 'tests/src/issue-1051-duplicate-parent-clause-names.rs', lines 8:0-8:19
@@ -135,8 +71,7 @@ def get_inner
   (x : core.num.nonzero.NonZero Std.U8 core.num.niche_types.NonZeroU8Inner) :
   Result Std.U8
   := do
-  core.num.nonzero.NonZero.get
-    U8.Insts.CoreNumNonzeroZeroablePrimitiveNonZeroU8Inner x
+  core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU8 x
 
 /-- Trait declaration: [issue_1051_duplicate_parent_clause_names::Gen]
     Source: 'tests/src/issue-1051-duplicate-parent-clause-names.rs', lines 32:0-34:1

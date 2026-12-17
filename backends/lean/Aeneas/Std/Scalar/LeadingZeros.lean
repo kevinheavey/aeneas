@@ -26,4 +26,7 @@ def BitVec.leadingZeros {w : Nat} (x : BitVec w) : Nat :=
 scalar @[expose, step_pure_def] def core.num.«%S».leading_zeros (x : «%S») : U32 :=
   ⟨ BitVec.leadingZeros x.bv ⟩
 
+scalar @[expose, step_pure_def] def core.num.«%S».trailing_zeros (x : «%S») : U32 :=
+  ⟨x.bv.ctz.setWidth 32⟩
+
 end Aeneas.Std

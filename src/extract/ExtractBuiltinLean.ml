@@ -63,6 +63,8 @@ let lean_builtin_types =
       ~kind:(KStruct [ ("fst", Some "fst"); ("snd", Some "snd") ]);
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 805 *)
     mk_type "core::num::error::TryFromIntError" "core.num.error.TryFromIntError";
+    (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 34 *)
+    mk_type "core::num::nonzero::NonZero" "core.num.nonzero.NonZero";
     (* file: "Aeneas/Std/Core/Ops.lean", line: 78 *)
     mk_type "core::ops::control_flow::ControlFlow"
       "core.ops.control_flow.ControlFlow"
@@ -507,6 +509,11 @@ let lean_builtin_funs =
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<u32, \
        usize, core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 59 *)
+    mk_fun
+      "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
+       u64, core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 31 *)
     mk_fun "core::convert::{core::convert::From<@T, @T>}::from"
       "core.convert.FromSame.from" ~can_fail:false;
@@ -932,6 +939,12 @@ let lean_builtin_funs =
     mk_fun "core::mem::replace" "core.mem.replace" ~can_fail:false ~lift:false;
     (* file: "Aeneas/Std/Core/Core.lean", line: 60 *)
     mk_fun "core::mem::swap" "core.mem.swap" ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 44 *)
+    mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::get"
+      "core.num.nonzero.NonZero.get";
+    (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 38 *)
+    mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::new"
+      "core.num.nonzero.NonZero.new";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 696 *)
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 46 *)
@@ -1087,6 +1100,11 @@ let lean_builtin_funs =
       "SharedUsize.Insts.CoreOpsArithAddUsizeUsize.add";
     (* file: "Aeneas/Std/Core/Ops.lean", line: 39 *)
     mk_fun "core::ops::drop::Drop::drop" "core.ops.drop.Drop.drop.default";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 80 *)
+    mk_fun
+      "core::ops::function::impls::{core::ops::function::FnOnce<&'a @F, @A, \
+       @O>}::call_once"
+      "core.ops.function.FnOnceShared.call_once";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 660 *)
     mk_fun
       "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::is_empty"
@@ -1094,6 +1112,26 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 655 *)
     mk_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::new"
       "core.ops.range.RangeInclusive.new";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 21 *)
+    mk_fun
+      "core::option::{core::cmp::PartialEq<core::option::Option<@T>, \
+       core::option::Option<@T>>}::eq"
+      "core.option.PartialEqOption.eq";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 44 *)
+    mk_fun
+      "core::option::{core::ops::try_trait::FromResidual<core::option::Option<@T>, \
+       core::option::Option<!>>}::from_residual"
+      "core.option.FromResidual.from_residual";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 36 *)
+    mk_fun
+      "core::option::{core::ops::try_trait::Try<core::option::Option<@T>>}::branch"
+      "core.option.Try.branch";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 16 *)
+    mk_fun "core::option::{core::option::Option<&'a @T>}::copied"
+      "core.option.Option.copied";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 12 *)
+    mk_fun "core::option::{core::option::Option<@T>}::as_ref"
+      "core.option.Option.as_ref";
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 14 *)
     mk_fun "core::option::{core::option::Option<@T>}::expect"
       "core.option.Option.expect";
@@ -1164,6 +1202,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/CoreResult.lean", line: 72 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::map_err"
       "core.result.Result.map_err";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 52 *)
+    mk_fun "core::result::{core::result::Result<@T, @E>}::ok"
+      "core.result.Result.ok";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 22 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::unwrap"
       "core.result.Result.unwrap";
@@ -1389,6 +1430,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Slice.lean", line: 342 *)
     mk_fun "core::slice::{[@T]}::reverse" "core.slice.Slice.reverse"
       ~can_fail:false;
+    (* file: "Aeneas/Std/SliceSort.lean", line: 10 *)
+    mk_fun "core::slice::{[@T]}::sort_unstable" "core.slice.Slice.sort_unstable";
     (* file: "Aeneas/Std/Slice.lean", line: 728 *)
     mk_fun "core::slice::{[@T]}::split_at" "core.slice.Slice.split_at";
     (* file: "Aeneas/Std/Slice.lean", line: 739 *)
@@ -1557,6 +1600,11 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/Core/Marker.lean", line: 7 *)
     mk_trait_decl "core::marker::StructuralPartialEq"
       "core.marker.StructuralPartialEq";
+    (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 11 *)
+    mk_trait_decl "core::num::nonzero::ZeroablePrimitive"
+      "core.num.nonzero.ZeroablePrimitive"
+      ~parent_clauses:[ "markerCopyInst"; "markerCopySelfNonZeroInnerInst" ]
+      ~methods:[ ("toInner", "toInner"); ("fromInner", "fromInner") ];
     (* file: "Aeneas/Std/Core/Ops.lean", line: 31 *)
     mk_trait_decl "core::ops::bit::BitAnd" "core.ops.bit.BitAnd"
       ~methods:[ ("bitand", "bitand") ];
@@ -1665,6 +1713,10 @@ let lean_builtin_trait_impls =
       ~keep_params:(Some [ true; true; false; false ]);
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 240 *)
     mk_trait_impl "core::cmp::PartialEq<bool, bool>" "core.cmp.PartialEqBool";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 30 *)
+    mk_trait_impl
+      "core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>"
+      "core.cmp.PartialEqOption";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 287 *)
     mk_trait_impl "core::cmp::PartialOrd<&'a @A, &'b @B>"
       "core.cmp.PartialOrdShared";
@@ -1857,6 +1909,9 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::deref::DerefMut<alloc::vec::Vec<@T>, [@T]>"
       "core.ops.deref.DerefMutVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 86 *)
+    mk_trait_impl "core::ops::function::FnOnce<&'a @F, @A, @O>"
+      "core.ops.function.FnOnceShared";
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 111 *)
     mk_trait_impl "core::ops::index::Index<[@T; @N], @I, @O>"
       "core.ops.index.IndexArray";

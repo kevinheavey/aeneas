@@ -32,16 +32,29 @@ needed and includes two upstream changes with regenerated tests for Lean 4.36.
 * [#1142](https://github.com/AeneasVerif/aeneas/pull/1142) gives repeated parent trait bounds distinct field names.
 * [#1326](https://github.com/AeneasVerif/aeneas/pull/1326) keeps local bindings from hiding Lean namespaces.
 
+The Lean backend also models `Option::as_ref`, `Option<&T>::copied`,
+option equality and `?`, `Result::ok`, `usize::try_from(u64)`, and calling
+a shared `&F` through `FnOnce`. Integer `trailing_zeros` uses the Rust
+operand width, and `NonZero::new` and `get` use an inner value with a
+proof that it is nonzero.
+
+The [sort contract](backends/lean/Aeneas/Std/SliceSort.lean) keeps
+`sort_unstable` opaque. A proof that calls it can take
+`core.slice.Slice.SortUnstableSpec core.cmp.OrdU64` as a hypothesis
+and apply `core.slice.Slice.sort_unstable.u64_spec` to obtain a sorted
+permutation. This assumes successful sorting for that ordering and
+leaves the order of equal elements unspecified.
+
 After building Aeneas and the pinned Charon as described below, run these
 checks from the repository root with [elan](https://github.com/leanprover/elan)
 installed.
 
 ```sh
-make test-wrapping_shifts.rs test-namespace-shadow.rs test-issue-1051-duplicate-parent-clause-names.rs
+make test-std_adapters.rs test-wrapping_shifts.rs test-namespace-shadow.rs test-issue-1051-duplicate-parent-clause-names.rs
 (
   cd backends/lean
   lake exe cache get && lake build Aeneas
-  for name in WrappingShifts NamespaceShadow Issue1051DuplicateParentClauseNames; do
+  for name in StdAdapters WrappingShifts NamespaceShadow Issue1051DuplicateParentClauseNames; do
     lake env lean -DwarningAsError=true "../../tests/lean/$name.lean" || exit 1
   done
 )
