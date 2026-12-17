@@ -216,3 +216,22 @@ pub fn shared_callbacks() {
     let (a, b) = shared(&|x| x + delta);
     assert!(a == 7 && b == 5);
 }
+
+fn pair_eq(a: (u64, u32), b: (u64, u32)) -> bool {
+    a == b
+}
+
+fn lower(a: bool, b: bool) -> bool {
+    a.min(b)
+}
+
+#[verify::test]
+pub fn pair_and_bool() {
+    assert!(pair_eq((1, 2), (1, 2)));
+    assert!(!pair_eq((1, 2), (3, 2)));
+    assert!(!pair_eq((1, 2), (1, 3)));
+    assert!(lower(true, true));
+    assert!(!lower(true, false));
+    assert!(!lower(false, true));
+    assert!(!lower(false, false));
+}

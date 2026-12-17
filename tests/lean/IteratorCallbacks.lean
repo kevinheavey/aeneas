@@ -1222,4 +1222,37 @@ def shared_callbacks : Result Unit := do
 /- Unit test for [iterator_callbacks::shared_callbacks] -/
 #guard (shared_callbacks).reducesTo ()
 
+/-- [iterator_callbacks::pair_eq]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 220:0-222:1 -/
+def pair_eq
+  (a : (Std.U64 × Std.U32)) (b : (Std.U64 × Std.U32)) : Result Bool := do
+  core.tuple.PartialEqPair.eq core.cmp.PartialEqU64 core.cmp.PartialEqU32 a b
+
+/-- [iterator_callbacks::lower]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 224:0-226:1 -/
+def lower (a : Bool) (b : Bool) : Result Bool := do
+  core.cmp.impls.OrdBool.min a b
+
+/-- [iterator_callbacks::pair_and_bool]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 229:0-237:1
+    Visibility: public -/
+def pair_and_bool : Result Unit := do
+  let b ← pair_eq (1#u64, 2#u32) (1#u64, 2#u32)
+  massert b
+  let b1 ← pair_eq (1#u64, 2#u32) (3#u64, 2#u32)
+  massert (¬ b1)
+  let b2 ← pair_eq (1#u64, 2#u32) (1#u64, 3#u32)
+  massert (¬ b2)
+  let b3 ← lower true true
+  massert b3
+  let b4 ← lower true false
+  massert (¬ b4)
+  let b5 ← lower false true
+  massert (¬ b5)
+  let b6 ← lower false false
+  massert (¬ b6)
+
+/- Unit test for [iterator_callbacks::pair_and_bool] -/
+#guard (pair_and_bool).reducesTo ()
+
 end iterator_callbacks

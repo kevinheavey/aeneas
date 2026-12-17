@@ -305,4 +305,14 @@ def core.cmp.impls.OrdBool.cmp (a b : Bool) : Result Ordering := .ok (compare a 
 def core.cmp.impls.PartialOrdBool.partial_cmp (a b : Bool) : Result (Option Ordering) :=
   .ok (some (compare a b))
 
+@[expose, rust_fun "core::cmp::impls::{core::cmp::Ord<bool>}::min"]
+def core.cmp.impls.OrdBool.min (a b : Bool) : Result Bool := .ok (a && b)
+
+@[expose, rust_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"]
+def core.tuple.PartialEqPair.eq {U T : Type _}
+    (fst : core.cmp.PartialEq U U) (snd : core.cmp.PartialEq T T)
+    (a b : U × T) : Result Bool := do
+  let same ← fst.eq a.1 b.1
+  if same then snd.eq a.2 b.2 else ok false
+
 end Aeneas.Std

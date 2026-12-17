@@ -510,6 +510,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 301 *)
     mk_fun "core::cmp::impls::{core::cmp::Ord<bool>}::cmp"
       "core.cmp.impls.OrdBool.cmp";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 308 *)
+    mk_fun "core::cmp::impls::{core::cmp::Ord<bool>}::min"
+      "core.cmp.impls.OrdBool.min";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 245 *)
     mk_fun "core::cmp::impls::{core::cmp::PartialEq<&'a @A, &'b @B>}::eq"
       "core.cmp.impls.PartialEqShared.eq";
@@ -1884,6 +1887,9 @@ let lean_builtin_funs =
       "core.str.iter.IteratorChars.next";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
+    mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
+      "core.tuple.PartialEqPair.eq";
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
