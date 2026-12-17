@@ -35,7 +35,12 @@ reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/fl
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
 extract -control-function choose=choose -control-function 'classify=class*' \
     -control-function cycle=cycle -control-function other=other::check "$tmp/flow.ullbc"
-cp Proofs.lean "$tmp/out/"
+# Also run the ordinary functional backend on Charon's compact LLBC.
+"$charon" rustc --preset=aeneas --sysroot default --no-code-duplication \
+    --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
+    -dest "$tmp/out" "$tmp/forward.llbc"
+cp ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -44,3 +49,5 @@ cd "$tmp/out"
 export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true -o Control_flow.olean Control_flow.lean
 "$lean" -DwarningAsError=true Proofs.lean
+"$lean" -DwarningAsError=true -o Forward.olean Forward.lean
+"$lean" -DwarningAsError=true ForwardProofs.lean

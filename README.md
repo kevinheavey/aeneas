@@ -152,6 +152,17 @@ not evaluate operands, prove the feasibility of a trace, or analyze
 unwinding. It rejects inline assembly on regular paths. Use the regular
 functional translation for value, borrowing and failure semantics.
 
+For **functional** extraction of branch-heavy, acyclic code, try Charon's
+`--no-code-duplication` instead of `--ullbc`, and run the normal Aeneas
+backend without `-lean-control`. Charon can encode shared tails as nested
+loops with only forward breaks. Aeneas resolves those breaks, joining
+paths with the same target before translating the function. As with the
+standard interpreter, this follows normal execution and propagates failure
+without running unwind handlers. If a function has backedges, unsupported
+control flow or excessive expansion, the ordinary loop checks still apply.
+[ForwardProofs.lean](tests/lean_control/ForwardProofs.lean) checks the
+result on arbitrary inputs and callbacks.
+
 ## Project Structure
 
 - `src`: the OCaml sources. Note that we rely on [Dune](https://github.com/ocaml/dune)

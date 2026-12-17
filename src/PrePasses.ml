@@ -420,6 +420,152 @@ let update_array_default (crate : crate) : crate =
     in
     visitor#visit_crate None crate
 
+(** Charon's [--no-code-duplication] uses nested [loop]s as labels, even in
+    completely acyclic functions. Resolve forward edges from the inside out. A
+    switch whose live arms all leave through the same label can join *before*
+    that label. Otherwise only append a continuation to arms which actually
+    reach it. Never turn an implicit loop backedge or a [continue] into a
+    forward jump.
+
+    [Next 0] falls through the current block, [Next d] breaks out of the loop at
+    absolute depth d. [Stop] ends this path. *)
+type forward =
+  | Next of int
+  | Stop
+  | Fork of statement * switch_data * (block * forward) list
+
+let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
+  let exception Backedge in
+  let exception Too_large in
+  let budget = ref 50000 in
+  let charge () =
+    decr budget;
+    if !budget < 0 then raise Too_large
+  in
+  let prepend (ss : statement list) ((b, exit) : block * forward) =
+    ({ b with statements = ss @ b.statements }, exit)
+  in
+  let branch st data branches =
+    { st with kind = Switch (data, List.map fst branches) }
+  in
+  let join (st : statement) data (branches : (block * forward) list) =
+    charge ();
+    let merge acc (_b, exit) =
+      match (acc, exit) with
+      | Some (Next i), Next j when i = j -> acc
+      | Some Stop, Next _ -> Some exit
+      | _, Stop -> acc
+      | _ -> None
+    in
+    match List.fold_left merge (Some Stop) branches with
+    | Some target -> ([ branch st data branches ], target)
+    | None -> ([], Fork (st, data, branches))
+  in
+  let rec plug label k ((b, exit) as flow : block * forward) =
+    charge ();
+    match exit with
+    | Stop -> flow
+    | Next l when l = label -> prepend b.statements k
+    | Next _ -> flow
+    | Fork (st, data, bs) ->
+        let ss, exit = join st data (List.map (plug label k) bs) in
+        ({ b with statements = b.statements @ ss }, exit)
+  in
+  let rec can_fall_through (_b, exit) =
+    match exit with
+    | Stop -> false
+    | Next l -> l = 0
+    | Fork (_, _, bs) -> List.exists can_fall_through bs
+  in
+  (* Leave other inputs alone, including code in cleanup blocks. Count
+     the expanded statements as well as the work to compute the flow:
+     several branches can share an OCaml continuation. *)
+  let rec contains_loop (b : block) =
+    List.exists
+      (fun (st : statement) ->
+        match st.kind with
+        | Loop _ -> true
+        | Switch (_, bs) -> List.exists contains_loop bs
+        | _ -> false)
+      b.statements
+  in
+  let rec check_size (b : block) =
+    List.iter
+      (fun (st : statement) ->
+        charge ();
+        match st.kind with
+        | Switch (_, bs) -> List.iter check_size bs
+        | _ -> ())
+      b.statements
+  in
+  (* Inline a terminating epilogue at non-local early exits, so these
+     paths can finish before a join. In particular, a return through
+     shared drops must not duplicate the rest of the function. *)
+  let epilogue ((b, exit) : block * forward) =
+    let simple (st : statement) =
+      match st.kind with
+      | Return | StorageDead _ | Nop | Drop _ -> true
+      | _ -> false
+    in
+    match exit with
+    | Stop -> List.for_all simple b.statements
+    | _ -> false
+  in
+  let rec lower targets depth (b : block) =
+    let build statements exit = ({ b with statements }, exit) in
+    let rec go (ss : statement list) =
+      match ss with
+      | [] -> build [] (Next 0)
+      | st :: rest -> (
+          let resume (cleanup : block) =
+            (* The interpreter propagates failure directly and ignores unwind
+             bodies. Do not retain references to labels being removed. *)
+            { cleanup with statements = [ { st with kind = UnwindResume } ] }
+          in
+          let keep kind = prepend [ { st with kind } ] (go rest) in
+          match st.kind with
+          | Continue _ | InlineAsm _ -> raise Backedge
+          | Break i ->
+              if i < 0 || i >= depth then raise Backedge;
+              let k = List.nth targets i in
+              if epilogue k then k else build [] (Next (depth - i))
+          | Loop body ->
+              let k = go rest in
+              let flow = lower (k :: targets) (depth + 1) body in
+              if can_fall_through flow then raise Backedge;
+              plug (depth + 1) k flow
+          | Switch (data, bs) ->
+              let ss, exit = join st data (List.map (lower targets depth) bs) in
+              plug 0 (go rest) (build ss exit)
+          | Panic (call, u) ->
+              build [ { st with kind = Panic (call, resume u) } ] Stop
+          | Return | UnwindResume | UnwindTerminate _ | UndefinedBehavior ->
+              build [ st ] Stop
+          | Drop (p, g, k, u) -> keep (Drop (p, g, k, resume u))
+          | DropEmptyBox (p, u) -> keep (DropEmptyBox (p, resume u))
+          | Assert (a, e, u) -> keep (Assert (a, e, resume u))
+          | Call (c, p, u) -> keep (Call (c, p, resume u))
+          | Assign _
+          | SetDiscriminant _
+          | StorageLive _
+          | StorageDead _
+          | PlaceMention _
+          | Borrowck _
+          | Nop -> prepend [ st ] (go rest))
+    in
+    go b.statements
+  in
+  match f.body with
+  | StructuredBody body when contains_loop body.body -> (
+      try
+        match lower [] 0 body.body with
+        | b, Stop ->
+            check_size b;
+            { f with body = StructuredBody { body with body = b } }
+        | _ -> f
+      with Backedge | Too_large -> f)
+  | _ -> f
+
 exception FoundStatement of statement
 
 (** Charon can place a scalar tail loop inside the exit branch of a vector loop.
@@ -2629,6 +2775,7 @@ let apply_passes (crate : crate) : crate =
       ("fix_anon_const_initializers", fix_anon_const_initializers);
       ("erase_body_regions", erase_body_regions);
       ("remove_unreachable", remove_unreachable);
+      ("resolve_forward_breaks", resolve_forward_breaks);
       ("update_loop", update_loops);
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
