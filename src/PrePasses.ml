@@ -422,6 +422,69 @@ let update_array_default (crate : crate) : crate =
 
 exception FoundStatement of statement
 
+(** Charon can place a scalar tail loop inside the exit branch of a vector loop.
+    An early return in the tail then becomes [break 1]. When both continuations
+    are straight-line code ending in [return], move each continuation to the
+    corresponding break, then return after the inner loop. The normal
+    early-return pass handles that final return. *)
+let normalize_tail_breaks (outer : block) (after : statement list) =
+  let rec continuation acc (stmts : statement list) =
+    match stmts with
+    | [ ({ kind = Return; _ } as ret) ] ->
+        Some (List.rev ({ ret with kind = Break 0 } :: acc), ret)
+    | ({ kind = StorageDead _ | StorageLive _ | Assign _ | Call _ | Nop; _ } as
+       st)
+      :: rest -> continuation (st :: acc) rest
+    | _ -> None
+  in
+  match continuation [] after with
+  | None -> outer
+  | Some (outer_exit, _) ->
+      let normalize inner inner_exit =
+        let changed = ref false in
+        let visitor =
+          object (self)
+            inherit [_] map_statement_base
+            method! visit_Loop _ b = Loop b
+
+            method! visit_block () b =
+              let replace (st : statement) =
+                match st.kind with
+                | Break 0 -> inner_exit
+                | Break 1 ->
+                    changed := true;
+                    outer_exit
+                | _ -> [ self#visit_statement () st ]
+              in
+              { b with statements = List.concat_map replace b.statements }
+          end
+        in
+        let inner = visitor#visit_block () inner in
+        if !changed then Some inner else None
+      in
+      let visitor =
+        object (self)
+          inherit [_] map_statement_base
+          method! visit_Loop _ b = Loop b
+
+          method! visit_block () b =
+            let rec rewrite (stmts : statement list) =
+              match stmts with
+              | [] -> []
+              | ({ kind = Loop inner; _ } as st) :: rest -> (
+                  match continuation [] rest with
+                  | Some (inner_exit, ret) -> (
+                      match normalize inner inner_exit with
+                      | Some inner -> [ { st with kind = Loop inner }; ret ]
+                      | None -> stmts)
+                  | None -> st :: rewrite rest)
+              | st :: rest -> self#visit_statement () st :: rewrite rest
+            in
+            { b with statements = rewrite b.statements }
+        end
+      in
+      visitor#visit_block () outer
+
 (** Check that loops:
     - do not contain early returns
     - do not continue/break to outer loops
@@ -539,6 +602,9 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
           (after : statement list) : statement list * statement list =
         match st.kind with
         | Loop loop -> (
+            let loop =
+              if depth = 0 then normalize_tail_breaks loop after else loop
+            in
             (* Recursively update the loop.
 
                Note that doing this will raise an exception if we find a loop with

@@ -600,6 +600,15 @@ let () =
          without the `--preset=aeneas` option. Please regenerate the crate by \
          calling Charon with `--preset=aeneas`.\n";
 
+      let m =
+        if !opt_backend = Some Lean then (
+          try FearlessSimd.apply m
+          with FearlessSimd.Unsupported msg ->
+            log#error "%s" msg;
+            exit 1)
+        else m
+      in
+
       (* We don't support mutually recursive definitions with decreases clauses in Lean *)
       if
         !opt_backend = Some Lean && !extract_decreases_clauses
