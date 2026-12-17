@@ -2733,6 +2733,23 @@ let extract_trait_decl_register_parent_clause_names (ctx : extraction_ctx)
           (fun (c, name) -> (c.clause_id, name))
           (List.combine trait_decl.parent_clauses info.parent_clauses)
   in
+  (* Lean allows the same field on different structures, but two
+     bounds on one trait can have the same basename (e.g., Copy on
+     both Self and an associated type). Preserve explicit builtin names. *)
+  let clause_names =
+    if backend () = Lean && Option.is_none builtin_info then
+      List.fold_left_map
+        (fun used (cid, name) ->
+          let name =
+            basename_to_unique_aux
+              (fun s -> StringSet.mem s used)
+              name_append_index name
+          in
+          (StringSet.add name used, (cid, name)))
+        StringSet.empty clause_names
+      |> snd
+    else clause_names
+  in
   (* Register the names *)
   List.fold_left
     (fun ctx (cid, cname) ->
