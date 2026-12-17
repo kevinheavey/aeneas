@@ -38,6 +38,13 @@ a shared `&F` through `FnOnce`. Integer `trailing_zeros` uses the Rust
 operand width, and `NonZero::new` and `get` use an inner value with a
 proof that it is nonzero.
 
+The [slice adapters](backends/lean/Aeneas/Std/SliceAdapters.lean) cover
+`split_first`, `as_chunks` (including a zero-width panic), `Vec::as_ref`,
+`bool::then_some`, and the option default. For `option.as_mut()?`, the
+Lean translation carries changes to the borrowed payload back to the
+option. As with the existing debug model, hexadecimal formatting assumes
+success and ignores the text of diagnostics.
+
 For `[u64]::sort_unstable` with Rust's built-in order, the Lean backend
 uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
 Lean proves that its result is a sorted permutation and that every sorted

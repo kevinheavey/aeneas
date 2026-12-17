@@ -553,6 +553,16 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
               (not (value_has_borrows sv.value));
             M.match_ashared_loans match_rec ctx0 ctx1 v0.ty pm0 id0 sv0 av0
               v1.ty pm1 id1 sv1 av1 ty sv av
+        | AEndedSharedLoan (sv0, av0), AEndedSharedLoan (sv1, av1) ->
+            (* An iterator can keep the tail of split_first alive after the
+               loan for the head ends. Match both the value and its child,
+               just as for a live shared loan, without a live loan id. *)
+            let sv = match_rec sv0 sv1 in
+            let av = match_arec av0 av1 in
+            [%sanity_check_recover] M.recover M.span
+              ((not (tvalue_has_loans_or_borrows (Some M.span) ctx0 sv0))
+              && not (tvalue_has_loans_or_borrows (Some M.span) ctx1 sv1));
+            { value = ALoan (AEndedSharedLoan (sv, av)); ty }
         | AMutLoan (pm0, id0, av0), AMutLoan (pm1, id1, av1) ->
             [%ldebug "mut loans"];
             [%ldebug "mut loans: matching children values"];

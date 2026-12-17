@@ -291,6 +291,11 @@ let lean_builtin_funs =
       "alloc.vec.CloneVec.clone"
       ~keep_params:(Some [ true; false ])
       ~keep_trait_clauses:(Some [ true; false ]);
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 63 *)
+    mk_fun
+      "alloc::vec::{core::convert::AsRef<alloc::vec::Vec<@T>, [@T]>}::as_ref"
+      "alloc.vec.Vec.as_ref"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 529 *)
     mk_fun
       "alloc::vec::{core::convert::From<Box<[@T]>, alloc::vec::Vec<@T>>}::from"
@@ -417,6 +422,8 @@ let lean_builtin_funs =
       "core.array.Array.index_mut";
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 122 *)
     mk_fun "core::bool::{bool}::then" "core.bool.Bool.then";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 11 *)
+    mk_fun "core::bool::{bool}::then_some" "core.bool.Bool.then_some";
     (* file: "Aeneas/Std/Core/Borrow.lean", line: 17 *)
     mk_fun "core::borrow::{core::borrow::Borrow<@T, @T>}::borrow"
       "core.borrow.Borrow.Blanket.borrow";
@@ -601,6 +608,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Fmt.lean", line: 8 *)
     mk_fun "core::fmt::num::{core::fmt::LowerHex<u16>}::fmt"
       "core.fmt.num.LowerHexU16.fmt";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 75 *)
+    mk_fun "core::fmt::num::{core::fmt::LowerHex<u64>}::fmt"
+      "core.fmt.LowerHexU64.format";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 64 *)
     mk_fun "core::fmt::rt::{core::fmt::rt::Argument<'0>}::new_debug"
       "core.fmt.rt.Argument.new_debug";
@@ -1117,6 +1127,10 @@ let lean_builtin_funs =
       "core::option::{core::cmp::PartialEq<core::option::Option<@T>, \
        core::option::Option<@T>>}::eq"
       "core.option.PartialEqOption.eq";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 15 *)
+    mk_fun
+      "core::option::{core::default::Default<core::option::Option<@T>>}::default"
+      "core.option.Option.Insts.CoreDefaultDefault.default";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 44 *)
     mk_fun
       "core::option::{core::ops::try_trait::FromResidual<core::option::Option<@T>, \
@@ -1129,6 +1143,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 16 *)
     mk_fun "core::option::{core::option::Option<&'a @T>}::copied"
       "core.option.Option.copied";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 20 *)
+    mk_fun "core::option::{core::option::Option<@T>}::as_mut"
+      "core.option.Option.as_mut";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 12 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_ref"
       "core.option.Option.as_ref";
@@ -1404,6 +1421,8 @@ let lean_builtin_funs =
     mk_fun
       "core::slice::iter::{core::slice::iter::ChunksExact<'a, @T>}::remainder"
       "core.slice.iter.ChunksExact.getRemainder";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 43 *)
+    mk_fun "core::slice::{[@T]}::as_chunks" "core.slice.Slice.as_chunks";
     (* file: "Aeneas/Std/SliceIter.lean", line: 258 *)
     mk_fun "core::slice::{[@T]}::chunks_exact" "core.slice.Slice.chunks_exact";
     (* file: "Aeneas/Std/SliceIter.lean", line: 41 *)
@@ -1436,6 +1455,8 @@ let lean_builtin_funs =
     mk_fun "core::slice::{[@T]}::split_at" "core.slice.Slice.split_at";
     (* file: "Aeneas/Std/Slice.lean", line: 739 *)
     mk_fun "core::slice::{[@T]}::split_at_mut" "core.slice.Slice.split_at_mut";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 36 *)
+    mk_fun "core::slice::{[@T]}::split_first" "core.slice.Slice.split_first";
     (* file: "Aeneas/Std/Slice.lean", line: 799 *)
     mk_fun "core::slice::{[@T]}::swap" "core.slice.Slice.swap";
     (* file: "Aeneas/Std/StringIter.lean", line: 18 *)
@@ -1728,6 +1749,10 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 480 *)
     mk_trait_impl "core::convert::AsRef<[@T; @N], [@T]>"
       "Array.Insts.CoreConvertAsRefSlice";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 69 *)
+    mk_trait_impl "core::convert::AsRef<alloc::vec::Vec<@T>, [@T]>"
+      "core.convert.AsRefVec"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Core/Convert.lean", line: 34 *)
     mk_trait_impl "core::convert::From<@Self, @Self>" "core.convert.FromSame";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 537 *)
@@ -1793,6 +1818,8 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::fmt::Debug<u8>" "core.fmt.DebugU8";
     (* file: "Aeneas/Std/Scalar/Fmt.lean", line: 75 *)
     mk_trait_impl "core::fmt::Debug<usize>" "core.fmt.DebugUsize";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 80 *)
+    mk_trait_impl "core::fmt::LowerHex<u64>" "core.fmt.LowerHexU64";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 533 *)
     mk_trait_impl "core::iter::range::Step<i128>" "core.iter.range.StepI128";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 494 *)

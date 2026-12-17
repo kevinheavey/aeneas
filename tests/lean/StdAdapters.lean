@@ -252,4 +252,150 @@ def adapters : Result Unit := do
 /- Unit test for [std_adapters::adapters] -/
 #guard (adapters).reducesTo ()
 
+/-- [std_adapters::chunk_sum]: loop body 1:
+    Source: 'tests/src/std_adapters.rs', lines 68:8-71:9
+    Visibility: public -/
+@[rust_loop_body]
+def chunk_sum_loop0_loop0.body
+  (pair : Array Std.U8 2#usize) (total : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.Usize) Std.U64)
+  := do
+  if i < 2#usize
+  then
+    let i1 ← Array.index_usize pair i
+    let i2 ← lift (core.convert.num.FromU64U8.from i1)
+    let total1 ← lift (core.num.U64.wrapping_add total i2)
+    let i3 ← i + 1#usize
+    ok (cont (total1, i3))
+  else ok (done total)
+
+/-- [std_adapters::chunk_sum]: loop 1:
+    Source: 'tests/src/std_adapters.rs', lines 68:8-71:9
+    Visibility: public -/
+@[rust_loop]
+def chunk_sum_loop0_loop0
+  (total : Std.U64) (pair : Array Std.U8 2#usize) (i : Std.Usize) :
+  Result Std.U64
+  := do
+  loop
+    (fun (total1, i1) => chunk_sum_loop0_loop0.body pair total1 i1)
+    (total, i)
+
+/-- [std_adapters::chunk_sum]: loop body 0:
+    Source: 'tests/src/std_adapters.rs', lines 66:4-72:5
+    Visibility: public -/
+@[rust_loop_body]
+def chunk_sum_loop0.body
+  (iter : core.slice.iter.Iter (Array Std.U8 2#usize)) (total : Std.U64) :
+  Result (ControlFlow ((core.slice.iter.Iter (Array Std.U8 2#usize)) ×
+    Std.U64) Std.U64)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done total)
+  | some pair =>
+    let total1 ← chunk_sum_loop0_loop0 total pair 0#usize
+    ok (cont (iter1, total1))
+
+/-- [std_adapters::chunk_sum]: loop 0:
+    Source: 'tests/src/std_adapters.rs', lines 66:4-72:5
+    Visibility: public -/
+@[rust_loop]
+def chunk_sum_loop0
+  (iter : core.slice.iter.Iter (Array Std.U8 2#usize)) (total : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (iter1, total1) => chunk_sum_loop0.body iter1 total1)
+    (iter, total)
+
+/-- [std_adapters::chunk_sum]:
+    Source: 'tests/src/std_adapters.rs', lines 59:0-74:1
+    Visibility: public -/
+def chunk_sum (bytes : Slice Std.U8) : Result (Option Std.U64) := do
+  let (pairs, rest) ← core.slice.Slice.as_chunks 2#usize bytes
+  let b ← core.slice.Slice.is_empty rest
+  let o ← core.bool.Bool.then_some b ()
+  let cf ← core.option.Try.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let o1 ← core.slice.Slice.split_first pairs
+    match o1 with
+    | none => core.option.Option.Insts.CoreDefaultDefault.default Std.U64
+    | some p =>
+      let (first, tail) := p
+      let i ← Array.index_usize first 0#usize
+      let total ← lift (core.convert.num.FromU64U8.from i)
+      let iter ←
+        SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+          tail
+      let total1 ← chunk_sum_loop0 iter total
+      ok (some total1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.FromResidual.from_residual Std.U64 residual
+
+/-- [std_adapters::increment]:
+    Source: 'tests/src/std_adapters.rs', lines 76:0-80:1
+    Visibility: public -/
+def increment
+  (value : Option Std.U64) : Result ((Option Unit) × (Option Std.U64)) := do
+  let (o, as_mut_back) ← core.option.Option.as_mut value
+  let (cf, branch_back) ← core.option.Try.branch_mut o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let n ← lift (core.num.U64.wrapping_add val 1#u64)
+    let o1 := branch_back (core.ops.control_flow.ControlFlow.Continue n)
+    let value1 := as_mut_back o1
+    ok (some (), value1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let o1 ← core.option.FromResidual.from_residual Unit residual
+    let o2 := branch_back cf
+    let value1 := as_mut_back o2
+    ok (o1, value1)
+
+/-- [std_adapters::view]:
+    Source: 'tests/src/std_adapters.rs', lines 82:0-84:1 -/
+def view
+  {T : Type _} (coreconvertAsRefTSliceU64Inst : core.convert.AsRef T (Slice
+  Std.U64)) (v : T) :
+  Result Std.Usize
+  := do
+  let s ← coreconvertAsRefTSliceU64Inst.as_ref v
+  ok (Slice.len s)
+
+/-- [std_adapters::slices]:
+    Source: 'tests/src/std_adapters.rs', lines 87:0-99:1
+    Visibility: public -/
+def slices : Result Unit := do
+  let (o, x) ← increment (some 3#u64)
+  core.option.Option.unwrap o
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU64 x (some 4#u64)
+  massert b
+  let (o1, y) ← increment none
+  let b1 := core.option.Option.is_none o1
+  massert b1
+  let b2 := core.option.Option.is_none y
+  massert b2
+  let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  let o2 ← chunk_sum s
+  let b3 := core.option.Option.is_none o2
+  massert b3
+  let s1 ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]))
+  let o3 ← chunk_sum s1
+  let b4 := core.option.Option.is_none o3
+  massert b4
+  let s2 ←
+    lift (Array.to_slice
+      (Array.make 6#usize [ 1#u8, 0#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let o4 ← chunk_sum s2
+  let b5 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o4 (some 15#u64)
+  massert b5
+  let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) 7#u64
+  let i ← view (core.convert.AsRefVec Std.U64) v
+  massert (i = 1#usize)
+
+/- Unit test for [std_adapters::slices] -/
+#guard (slices).reducesTo ()
+
 end std_adapters

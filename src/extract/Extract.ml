@@ -761,7 +761,7 @@ and extract_App (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
       match (qualif.id, out_ty) with
       | FunOrOp fun_id, _ ->
           extract_function_call span ctx fmt ~inside ~inside_do fun_id
-            qualif.generics args
+            qualif.generics args out_ty
       | Global global_id, _ ->
           assert (args = []);
           extract_global span ctx fmt ~inside global_id qualif.generics
@@ -906,7 +906,8 @@ and extract_array_or_slice (span : Meta.span) (ctx : extraction_ctx)
 (** Subcase of the app case: function call *)
 and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
     (fmt : F.formatter) ~(inside : bool) ~(inside_do : bool)
-    (fid : fun_or_op_id) (generics : generic_args) (args : texpr list) : unit =
+    (fid : fun_or_op_id) (generics : generic_args) (args : texpr list)
+    (out_ty : ty) : unit =
   [%ldebug
     fun_or_op_id_to_string ctx fid
     ^ "\n- generics: "
@@ -998,6 +999,11 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
           F.pp_print_string fmt ("." ^ add_brackets fun_name)
       | _ ->
           let fun_name = ctx_get_function span fun_id ctx in
+          let is_builtin id =
+            Option.is_some
+              (Option.bind (ctx_lookup_fun_decl_info ctx id) (fun decl ->
+                   decl.f.builtin_info))
+          in
           (* Only specialize the built-in unsigned order. In particular,
              an Ord implementation for a record may ignore some fields. *)
           let fun_name =
@@ -1008,10 +1014,17 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                 [ { trait_id = TraitImpl (ord, _); _ } ] )
               when fun_name = "core.slice.Slice.sort_unstable"
                    && ctx_get_trait_impl span ord ctx = "core.cmp.OrdU64"
-                   && Option.is_some
-                        (Option.bind (ctx_lookup_fun_decl_info ctx id)
-                           (fun decl -> decl.f.builtin_info)) ->
-                "core.slice.Slice.sort_unstable_u64"
+                   && is_builtin id -> "core.slice.Slice.sort_unstable_u64"
+            (* The pure type retains the backward function even though
+               reference types have already been erased. *)
+            | Lean, FromLlbc (FunId id, None), _, _
+              when fun_name = "core.option.Try.branch"
+                   && is_builtin id
+                   &&
+                   match opt_dest_result_ty out_ty with
+                   | Some (TAdt (TTuple, { types = [ _; TArrow _ ]; _ })) ->
+                       true
+                   | _ -> false -> "core.option.Try.branch_mut"
             | _ -> fun_name
           in
           F.pp_print_string fmt fun_name);
