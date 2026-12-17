@@ -214,4 +214,68 @@ def core.slice.iter.IteratorSliceIter.find_map {T B F : Type _}
     Result (Option B × core.slice.iter.Iter T) :=
   core.iter.traits.iterator.Iterator.find_map.default (core.iter.traits.iterator.IteratorSliceIter T) f i state
 
+@[rust_type "core::iter::adapters::filter::Filter"]
+structure core.iter.adapters.filter.Filter (I : Type u) (P : Type v) where
+  inner : I
+  pred : P
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::filter"]
+def core.iter.traits.iterator.Iterator.filter.default {I P Item : Type _}
+    (_it : core.iter.traits.iterator.Iterator I Item)
+    (_fnMut : core.ops.function.FnMut P Item Bool) (i : I) (p : P) :
+    Result (core.iter.adapters.filter.Filter I P) :=
+  ok ⟨i, p⟩
+
+/-- Advance until the predicate accepts a value. Preserve changes to the
+predicate even when it rejects the value or the iterator runs out. -/
+@[expose, rust_fun
+  "core::iter::adapters::filter::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, @P>, @Clause0_Item>}::next"]
+def core.iter.adapters.filter.Filter.next {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (fnMut : core.ops.function.FnMut P Item Bool)
+    (self : core.iter.adapters.filter.Filter I P) :
+    Result (Option Item × core.iter.adapters.filter.Filter I P) :=
+  loop (fun (s : core.iter.adapters.filter.Filter I P) => do
+    let (x, i) ← it.next s.inner
+    match x with
+    | none => ok (.done (none, ⟨i, s.pred⟩))
+    | some a =>
+      let (take, p) ← fnMut.call_mut s.pred a
+      if take then ok (.done (some a, ⟨i, p⟩)) else ok (.cont ⟨i, p⟩)) self
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, @P>, @Clause0_Item>"]
+def core.iter.traits.iterator.IteratorFilter {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (fnMut : core.ops.function.FnMut P Item Bool) :
+    core.iter.traits.iterator.Iterator (core.iter.adapters.filter.Filter I P) Item where
+  next := core.iter.adapters.filter.Filter.next it fnMut
+
+@[expose, rust_fun
+  "alloc::vec::{core::iter::traits::collect::IntoIterator<&'a alloc::vec::Vec<@T>, &'a @T, core::slice::iter::Iter<'a, @T>>}::into_iter"
+  (keepParams := [true, false])]
+def alloc.vec.IntoIteratorSharedVec.into_iter {T : Type _} (v : alloc.vec.Vec T) :
+    Result (core.slice.iter.Iter T) :=
+  core.slice.Slice.iter v.deref
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::collect::IntoIterator<&'a alloc::vec::Vec<@T>, &'a @T, core::slice::iter::Iter<'a, @T>>"
+  (keepParams := [true, false])]
+def core.iter.traits.collect.IntoIteratorSharedVec (T : Type _) :
+    core.iter.traits.collect.IntoIterator (alloc.vec.Vec T) T (core.slice.iter.Iter T) where
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+  into_iter := alloc.vec.IntoIteratorSharedVec.into_iter
+
+@[expose, rust_fun "core::result::{core::result::Result<@T, @E>}::is_err"]
+def core.result.Result.is_err {T E : Type _} : core.result.Result T E → Aeneas.Std.Result Bool
+  | .Err _ => ok true
+  | .Ok _ => ok false
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, @Clause0_Clause0_Item>"]
+def core.iter.traits.iterator.IteratorRev {I Item : Type _}
+    (it : core.iter.traits.double_ended.DoubleEndedIterator I Item) :
+    core.iter.traits.iterator.Iterator (core.iter.adapters.rev.Rev I) Item where
+  next := core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next it
+
 end Aeneas.Std

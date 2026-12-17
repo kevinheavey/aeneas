@@ -40,6 +40,10 @@ let lean_builtin_types =
     mk_type "core::iter::adapters::enumerate::Enumerate"
       "core.iter.adapters.enumerate.Enumerate"
       ~kind:(KStruct [ ("iter", Some "iter"); ("count", Some "count") ]);
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 217 *)
+    mk_type "core::iter::adapters::filter::Filter"
+      "core.iter.adapters.filter.Filter"
+      ~kind:(KStruct [ ("inner", Some "inner"); ("pred", Some "pred") ]);
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 60 *)
     mk_type "core::iter::adapters::filter_map::FilterMap"
       "core.iter.adapters.filter_map.FilterMap"
@@ -334,6 +338,13 @@ let lean_builtin_funs =
       "alloc::vec::{core::iter::traits::collect::FromIterator<alloc::vec::Vec<@T>, \
        @T>}::from_iter"
       "alloc.vec.FromIteratorVec.from_iter";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 254 *)
+    mk_fun
+      "alloc::vec::{core::iter::traits::collect::IntoIterator<&'a \
+       alloc::vec::Vec<@T>, &'a @T, core::slice::iter::Iter<'a, \
+       @T>>}::into_iter"
+      "alloc.vec.IntoIteratorSharedVec.into_iter"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 37 *)
     mk_fun
       "alloc::vec::{core::iter::traits::collect::IntoIterator<alloc::vec::Vec<@T>, \
@@ -1001,6 +1012,11 @@ let lean_builtin_funs =
       "core::iter::adapters::enumerate::{core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, \
        (usize, @Clause0_Item)>}::next"
       "core.iter.adapters.enumerate.IteratorEnumerate.next";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 231 *)
+    mk_fun
+      "core::iter::adapters::filter::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, \
+       @P>, @Clause0_Item>}::next"
+      "core.iter.adapters.filter.Filter.next";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 72 *)
     mk_fun
       "core::iter::adapters::filter_map::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, \
@@ -1280,6 +1296,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 117 *)
     mk_fun "core::iter::traits::iterator::Iterator::enumerate"
       "core.iter.traits.iterator.Iterator.enumerate.trait_default";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 222 *)
+    mk_fun "core::iter::traits::iterator::Iterator::filter"
+      "core.iter.traits.iterator.Iterator.filter.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 65 *)
     mk_fun "core::iter::traits::iterator::Iterator::filter_map"
       "core.iter.traits.iterator.Iterator.filter_map.default";
@@ -1611,6 +1630,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 116 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::expect"
       "core.result.Result.expect";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 269 *)
+    mk_fun "core::result::{core::result::Result<@T, @E>}::is_err"
+      "core.result.Result.is_err";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 76 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::is_ok"
       "core.result.Result.is_ok";
@@ -2284,6 +2306,12 @@ let lean_builtin_trait_impls =
       "core::iter::traits::collect::IntoIterator<&'a [@T], &'a @T, \
        core::slice::iter::Iter<'a, @T>>"
       "SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 261 *)
+    mk_trait_impl
+      "core::iter::traits::collect::IntoIterator<&'a alloc::vec::Vec<@T>, &'a \
+       @T, core::slice::iter::Iter<'a, @T>>"
+      "core.iter.traits.collect.IntoIteratorSharedVec"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Core/Iter.lean", line: 203 *)
     mk_trait_impl "core::iter::traits::collect::IntoIterator<@I, @Item, @I>"
       "core.iter.traits.collect.IntoIterator.Blanket";
@@ -2309,6 +2337,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, \
        (usize, @Clause0_Item)>"
       "core.iter.traits.iterator.IteratorEnumerate";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 246 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, \
+       @P>, @Clause0_Item>"
+      "core.iter.traits.iterator.IteratorFilter";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 89 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, \
@@ -2319,6 +2352,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
        @F>, @B>"
       "core.iter.traits.iterator.IteratorMap";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 274 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
+       @Clause0_Clause0_Item>"
+      "core.iter.traits.iterator.IteratorRev";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 160 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::step_by::StepBy<@I>, \
