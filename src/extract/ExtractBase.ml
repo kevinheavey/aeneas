@@ -2124,6 +2124,16 @@ let basename_to_unique (ctx : extraction_ctx) (name : string) =
        the backend allows such collisions *)
     StringSet.mem s ctx.names_maps.names_map.names_set
     || StringSet.mem s ctx.names_maps.strict_names_map.names_set
+    (* Lean resolves a qualified name such as [window.shift] as a field
+       projection if [window] is a local. Look up the first possible match
+       in the ordered name set instead of scanning all declarations. *)
+    || backend () = Lean
+       &&
+       let prefix = s ^ "." in
+       StringSet.find_first_opt
+         (fun name -> String.compare name prefix >= 0)
+         ctx.names_maps.names_map.names_set
+       |> Option.fold ~none:false ~some:(String.starts_with ~prefix)
   in
   basename_to_unique_aux collision name_append_index name
 
