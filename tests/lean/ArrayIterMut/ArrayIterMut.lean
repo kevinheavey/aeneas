@@ -200,4 +200,69 @@ def test_cap : Result Unit := do
 /- Unit test for [array_iter_mut::test_cap] -/
 #guard (test_cap).reducesTo ()
 
+/-- [array_iter_mut::populations]: loop body 0:
+    Source: 'tests/src/array-iter-mut.rs', lines 55:4-57:5
+    Visibility: public -/
+@[rust_loop_body]
+def populations_loop.body
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64))
+    (core.slice.iter.IterMut Std.U64))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (let im := next_back iter1 none
+                      back im))
+  | some word =>
+    let i ← lift (core.num.U64.count_ones word)
+    let word1 ← lift (UScalar.cast .U64 i)
+    ok (cont (iter1, fun im => let im1 := next_back im (some word1)
+                               back im1))
+
+/-- [array_iter_mut::populations]: loop 0:
+    Source: 'tests/src/array-iter-mut.rs', lines 55:4-57:5
+    Visibility: public -/
+@[rust_loop]
+def populations_loop
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  :
+  Result (core.slice.iter.IterMut Std.U64)
+  := do
+  loop
+    (fun (iter1, back1) => populations_loop.body iter1 back1)
+    (iter, back)
+
+/-- [array_iter_mut::populations]:
+    Source: 'tests/src/array-iter-mut.rs', lines 54:0-58:1
+    Visibility: public -/
+def populations (words : Slice Std.U64) : Result (Slice Std.U64) := do
+  let (iter, into_iter_back) ←
+    MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+      words
+  let back ← populations_loop iter (fun im => im)
+  ok (into_iter_back back)
+
+/-- [array_iter_mut::test_populations]:
+    Source: 'tests/src/array-iter-mut.rs', lines 61:0-66:1
+    Visibility: public -/
+def test_populations : Result Unit := do
+  let (s, to_slice_mut_back) ←
+    lift (Array.to_slice_mut
+      (Array.make 3#usize [ 0#u64, 9223372036854775809#u64, core.num.U64.MAX ]))
+  let s1 ← populations s
+  let words := to_slice_mut_back s1
+  let b ←
+    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU64 words
+      (Array.make 3#usize [ 0#u64, 2#u64, 64#u64 ])
+  massert b
+  let left_val ← lift (core.num.I8.count_ones (-1)#i8)
+  massert (left_val = 8#u32)
+
+/- Unit test for [array_iter_mut::test_populations] -/
+#guard (test_populations).reducesTo ()
+
 end array_iter_mut

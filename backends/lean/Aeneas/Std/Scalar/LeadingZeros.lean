@@ -10,7 +10,7 @@ namespace Aeneas.Std
 open ScalarElab
 
 /-!
-# Leading zeros
+# Counting bits
 -/
 
 @[expose]
@@ -28,5 +28,9 @@ scalar @[expose, step_pure_def] def core.num.«%S».leading_zeros (x : «%S») :
 
 scalar @[expose, step_pure_def] def core.num.«%S».trailing_zeros (x : «%S») : U32 :=
   ⟨x.bv.ctz.setWidth 32⟩
+
+-- Rust counts the bits of the binary representation, including the sign bit.
+scalar @[expose, step_pure_def] def core.num.«%S».count_ones (x : «%S») : U32 :=
+  ⟨x.bv.cpop.setWidth 32⟩
 
 end Aeneas.Std

@@ -364,12 +364,16 @@ def core.slice.Slice.get
   (s : Slice T) (i : I) : Result (Option Output) :=
   inst.get i s
 
-@[rust_fun "core::slice::{[@T]}::get_unchecked"]
-opaque core.slice.Slice.get_unchecked
+-- This shared borrow has the same value as a successful get. Out-of-bounds
+-- get_unchecked is undefined even when the returned reference is never read.
+@[expose, rust_fun "core::slice::{[@T]}::get_unchecked"]
+def core.slice.Slice.get_unchecked
   {T : Type _} {I : Type _} {Output : Type _}
   (SliceIndexInst : core.slice.index.SliceIndex I (Slice T) Output)
-  (s : Slice T) (i : I) : Result Output
-  -- TODO: we need to model the heap to call `SliceIndexInst.get_unchecked`
+  (s : Slice T) (i : I) : Result Output := do
+  match ← SliceIndexInst.get i s with
+  | some x => ok x
+  | none => fail .undef
 
 @[expose, rust_fun "core::slice::{[@T]}::get_mut"]
 def core.slice.Slice.get_mut
@@ -620,11 +624,11 @@ def core.slice.index.SliceIndexUsizeSlice (T : Type _) :
 }
 
 @[step]
-axiom core.slice.Slice.get_unchecked_SliceIndexUsizeSlice_spec {T s i} [Inhabited T]
+theorem core.slice.Slice.get_unchecked_SliceIndexUsizeSlice_spec {T s i} [Inhabited T]
   (h : i.val < s.length) :
   core.slice.Slice.get_unchecked  (core.slice.index.SliceIndexUsizeSlice T) s i
-  ⦃ x => x = s[i] ⦄
-  -- TODO: awaiting a full definition for `core.slice.Slice.get_unchecked`
+  ⦃ x => x = s[i] ⦄ := by
+  simp [core.slice.Slice.get_unchecked, core.slice.index.SliceIndexUsizeSlice, h]
 
 @[expose, rust_fun "core::slice::{[@T]}::copy_from_slice"]
 def core.slice.Slice.copy_from_slice {T : Type _} (_ : core.marker.Copy T)

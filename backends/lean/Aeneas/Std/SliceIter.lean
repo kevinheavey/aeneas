@@ -162,6 +162,14 @@ def MutAArray.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
     Result ((core.slice.iter.IterMut T) × (core.slice.iter.IterMut T → Array T N)) :=
   ok ({ slice := Array.to_slice a }, fun it => Array.from_slice a it.slice)
 
+/-- Iterating a mutable slice borrows it exactly as calling `iter_mut` does. -/
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::collect::IntoIterator<&'a mut [@T], &'a mut @T, core::slice::iter::IterMut<'a, @T>>}::into_iter"]
+def MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+    {T : Type _} (s : Slice T) :
+    Result ((core.slice.iter.IterMut T) × (core.slice.iter.IterMut T → Slice T)) :=
+  core.slice.Slice.iter_mut s
+
 -- ============================================================================
 -- IntoIterator for shared slice references: &[T] → Iter<T>
 -- ============================================================================
@@ -421,6 +429,15 @@ theorem MutAArray.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter.
         (back iter').val = iter'.slice.val ⦄ := by
   simp only [MutAArray.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter, WP.spec_ok]
   refine ⟨by simp, rfl, fun iter' h => Array.from_slice_val _ _ (by simpa using h)⟩
+
+@[step]
+theorem MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter.spec
+    {T : Type _} (s : Slice T) :
+    MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter s
+    ⦃ (iter : iter.IterMut T) (back : core.slice.iter.IterMut T → Slice T) =>
+      iter.slice = s ∧ iter.i = 0 ∧ ∀ it, back it = it.slice ⦄ := by
+  simp [MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter,
+    Slice.iter_mut, WP.spec_ok]
 
 /-- `<IterMut<T> as Iterator>::next`, by cases on the returned element: `some x` is the element at
 the current index, the index advances, and the back function writes a new value for that element;

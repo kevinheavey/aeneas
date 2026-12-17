@@ -50,6 +50,21 @@ pub fn test_cap() {
     assert_eq!(x, [1, 4, 4]);
 }
 
+/// The slice implementation has a different IntoIterator instance from an array.
+pub fn populations(words: &mut [u64]) {
+    for word in words {
+        *word = word.count_ones() as u64;
+    }
+}
+
+#[verify::test]
+pub fn test_populations() {
+    let mut words = [0, 0x8000_0000_0000_0001, u64::MAX];
+    populations(&mut words);
+    assert_eq!(words, [0, 2, 64]);
+    assert_eq!((-1i8).count_ones(), 8);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +74,6 @@ mod tests {
         test_add_two();
         test_add_k();
         test_cap();
+        test_populations();
     }
 }

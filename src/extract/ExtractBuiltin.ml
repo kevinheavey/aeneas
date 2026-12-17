@@ -833,13 +833,11 @@ let mk_builtin_funs () : (pattern * Pure.builtin_fun_info) list =
            ^ StringUtils.capitalize_first_letter ty
            ^ "Inner.clone")
          ()
-      @ mk_scalar_fun
-          (fun ty -> "core::num::{" ^ ty ^ "}::trailing_zeros")
-          (fun ty ->
-            "core.num."
-            ^ StringUtils.capitalize_first_letter ty
-            ^ ".trailing_zeros")
-          ~can_fail:false ()
+      @ mk_scalar_funs
+          (fun ty name -> "core::num::{" ^ ty ^ "}::" ^ name)
+          (fun ty name ->
+            "core.num." ^ StringUtils.capitalize_first_letter ty ^ "." ^ name)
+          [ (false, "trailing_zeros"); (false, "count_ones") ]
       (* PartialEq, Eq, PartialOrd, Ord *)
       @ mk_scalar_funs
           (fun ty fun_name ->
