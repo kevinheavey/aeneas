@@ -365,6 +365,14 @@ let lean_builtin_funs =
        @O>}::index_mut"
       "alloc.vec.Vec.index_mut"
       ~keep_params:(Some [ true; true; false; true ]);
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 109 *)
+    mk_fun
+      "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::eq"
+      "core.array.equality.SharedSliceArray.eq";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 104 *)
+    mk_fun
+      "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::ne"
+      "core.array.equality.SharedSliceArray.ne";
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 138 *)
     mk_fun
       "core::array::equality::{core::cmp::PartialEq<[@T; @N], [@U; @N]>}::eq"
@@ -373,6 +381,12 @@ let lean_builtin_funs =
     mk_fun
       "core::array::equality::{core::cmp::PartialEq<[@T; @N], [@U; @N]>}::ne"
       "core.array.equality.PartialEqArray.ne";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 91 *)
+    mk_fun "core::array::equality::{core::cmp::PartialEq<[@T], [@U; @N]>}::eq"
+      "core.array.equality.SliceArray.eq";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 98 *)
+    mk_fun "core::array::equality::{core::cmp::PartialEq<[@T], [@U; @N]>}::ne"
+      "core.array.equality.SliceArray.ne";
     (* file: "Aeneas/Std/Array/FromFn.lean", line: 20 *)
     mk_fun "core::array::from_fn" "core.array.from_fn";
     (* file: "Aeneas/Std/Array/Array.lean", line: 165 *)
@@ -493,6 +507,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 233 *)
     mk_fun "core::cmp::impls::{core::cmp::Ord<()>}::cmp"
       "core.cmp.impls.OrdUnit.cmp";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 301 *)
+    mk_fun "core::cmp::impls::{core::cmp::Ord<bool>}::cmp"
+      "core.cmp.impls.OrdBool.cmp";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 245 *)
     mk_fun "core::cmp::impls::{core::cmp::PartialEq<&'a @A, &'b @B>}::eq"
       "core.cmp.impls.PartialEqShared.eq";
@@ -508,6 +525,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 237 *)
     mk_fun "core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::eq"
       "core.cmp.impls.PartialEqBool.eq";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 298 *)
+    mk_fun "core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne"
+      "core.cmp.impls.PartialEqBool.ne";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 282 *)
     mk_fun "core::cmp::impls::{core::cmp::PartialOrd<&'a @A, &'b @B>}::ge"
       "core.cmp.impls.PartialOrdShared.ge";
@@ -527,6 +547,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 229 *)
     mk_fun "core::cmp::impls::{core::cmp::PartialOrd<(), ()>}::partial_cmp"
       "core.cmp.impls.PartialOrdUnit.partial_cmp";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 304 *)
+    mk_fun "core::cmp::impls::{core::cmp::PartialOrd<bool, bool>}::partial_cmp"
+      "core.cmp.impls.PartialOrdBool.partial_cmp";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 212 *)
     mk_fun "core::cmp::max" "core.cmp.max";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 207 *)
@@ -1502,6 +1525,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Core.lean", line: 98 *)
     mk_fun "core::option::{core::option::Option<@T>}::is_none"
       "core.option.Option.is_none" ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 84 *)
+    mk_fun "core::option::{core::option::Option<@T>}::is_none_or"
+      "core.option.Option.is_none_or";
     (* file: "Aeneas/Std/Core/Core.lean", line: 102 *)
     mk_fun "core::option::{core::option::Option<@T>}::is_some"
       "core.option.Option.is_some" ~can_fail:false ~lift:false;

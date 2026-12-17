@@ -295,4 +295,14 @@ def core.cmp.PartialOrdShared {A : Type _} {B : Type _}
   ge := core.cmp.impls.PartialOrdShared.ge PartialOrdInst
 }
 
+@[expose, rust_fun "core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne"]
+def core.cmp.impls.PartialEqBool.ne (a b : Bool) : Result Bool := .ok (a != b)
+
+@[expose, rust_fun "core::cmp::impls::{core::cmp::Ord<bool>}::cmp"]
+def core.cmp.impls.OrdBool.cmp (a b : Bool) : Result Ordering := .ok (compare a b)
+
+@[expose, rust_fun "core::cmp::impls::{core::cmp::PartialOrd<bool, bool>}::partial_cmp"]
+def core.cmp.impls.PartialOrdBool.partial_cmp (a b : Bool) : Result (Option Ordering) :=
+  .ok (some (compare a b))
+
 end Aeneas.Std

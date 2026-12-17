@@ -182,3 +182,18 @@ pub fn truncate_prefix() {
     v.truncate(0);
     assert!(v.is_empty());
 }
+
+fn matches_header(s: &[u8]) -> bool {
+    s == b"ELF" || s == [2, 1]
+}
+
+#[verify::test]
+pub fn header_checks() {
+    assert!(matches_header(b"ELF"));
+    assert!(matches_header(&[2, 1]));
+    assert!(!matches_header(&[2]));
+    assert!(!matches_header(b"ELX"));
+    assert!(None::<usize>.is_none_or(|_| panic!()));
+    assert!(!Some(3_usize).is_none_or(|n| n > 3));
+    assert!(matches!(false.cmp(&true), std::cmp::Ordering::Less));
+}

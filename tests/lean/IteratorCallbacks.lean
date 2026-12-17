@@ -20,6 +20,16 @@ set_option maxRecDepth 2048
 
 namespace iterator_callbacks
 
+/-- Trait implementation: [core::array::equality::{impl core::cmp::PartialEq<[U; N]> for [T]}]
+    Source: '/rustc/library/core/src/array/equality.rs', lines 43:0-45:28
+    Name pattern: [core::cmp::PartialEq<[@T], [@U; @N]>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialEq<[@T], [@U; @N]>"]
+def Slice.Insts.CoreCmpPartialEqArray {T : Type _} {U : Type _} (N : Std.Usize)
+  (cmpPartialEqInst : core.cmp.PartialEq T U) : core.cmp.PartialEq (Slice T)
+  (Array U N) := {
+  eq := core.array.equality.SliceArray.eq cmpPartialEqInst
+}
+
 /-- Trait implementation: [alloc::vec::{impl core::default::Default for alloc::vec::Vec<T>}]
     Source: '/rustc/library/alloc/src/vec/mod.rs', lines 4612:0-4612:32
     Name pattern: [core::default::Default<alloc::vec::Vec<@T>>] -/
@@ -1020,5 +1030,93 @@ def truncate_prefix : Result Unit := do
 
 /- Unit test for [iterator_callbacks::truncate_prefix] -/
 #guard (truncate_prefix).reducesTo ()
+
+/-- [iterator_callbacks::matches_header]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 186:0-188:1 -/
+def matches_header (s : Slice Std.U8) : Result Bool := do
+  let b ←
+    core.array.equality.SliceArray.eq core.cmp.PartialEqU8 s
+      (Array.make 3#usize [ 69#u8, 76#u8, 70#u8 ])
+  if b
+  then ok true
+  else
+    core.array.equality.SharedSliceArray.eq core.cmp.PartialEqU8 s
+      (Array.make 2#usize [ 2#u8, 1#u8 ])
+
+/-- [iterator_callbacks::header_checks::{closure#1}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 197:38-197:47 -/
+@[reducible]
+def header_checks.closure_1 := Unit
+
+/-- [iterator_callbacks::header_checks::{impl core::ops::function::FnOnce<(usize,), bool> for iterator_callbacks::header_checks::{closure#1}}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 197:38-197:47 -/
+def header_checks.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeBool.call_once
+  (c : header_checks.closure_1) (tupled_args : Std.Usize) : Result Bool := do
+  ok (tupled_args > 3#usize)
+
+/-- Trait implementation: [iterator_callbacks::header_checks::{impl core::ops::function::FnOnce<(usize,), bool> for iterator_callbacks::header_checks::{closure#1}}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 197:38-197:47 -/
+@[reducible]
+def header_checks.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeBool :
+  core.ops.function.FnOnce header_checks.closure_1 Std.Usize Bool := {
+  call_once :=
+    header_checks.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeBool.call_once
+}
+
+/-- [iterator_callbacks::header_checks::{closure}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 196:37-196:49 -/
+@[reducible]
+def header_checks.closure := Unit
+
+/-- [iterator_callbacks::header_checks::{impl core::ops::function::FnOnce<(usize,), bool> for iterator_callbacks::header_checks::{closure}}::call_once]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 196:37-196:49 -/
+def header_checks.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBool.call_once
+  (c : header_checks.closure) (tupled_args : Std.Usize) : Result Bool := do
+  fail panic
+
+/-- Trait implementation: [iterator_callbacks::header_checks::{impl core::ops::function::FnOnce<(usize,), bool> for iterator_callbacks::header_checks::{closure}}]
+    Source: 'tests/src/iterator_callbacks.rs', lines 196:37-196:49 -/
+@[reducible]
+def header_checks.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBool :
+  core.ops.function.FnOnce header_checks.closure Std.Usize Bool := {
+  call_once :=
+    header_checks.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBool.call_once
+}
+
+/-- [iterator_callbacks::header_checks]:
+    Source: 'tests/src/iterator_callbacks.rs', lines 191:0-199:1
+    Visibility: public -/
+def header_checks : Result Unit := do
+  let s ← lift (Array.to_slice (Array.make 3#usize [ 69#u8, 76#u8, 70#u8 ]))
+  let b ← matches_header s
+  massert b
+  let s1 ← lift (Array.to_slice (Array.make 2#usize [ 2#u8, 1#u8 ]))
+  let b1 ← matches_header s1
+  massert b1
+  let s2 ← lift (Array.to_slice (Array.make 1#usize [ 2#u8 ]))
+  let b2 ← matches_header s2
+  massert (¬ b2)
+  let s3 ← lift (Array.to_slice (Array.make 3#usize [ 69#u8, 76#u8, 88#u8 ]))
+  let b3 ← matches_header s3
+  massert (¬ b3)
+  let b4 ←
+    core.option.Option.is_none_or
+      header_checks.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBool none ()
+  massert b4
+  let b5 ←
+    core.option.Option.is_none_or
+      header_checks.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeBool (some
+      3#usize) ()
+  massert (¬ b5)
+  let o ← core.cmp.impls.OrdBool.cmp false true
+  let b6 ←
+    match o with
+    | Ordering.lt => ok true
+    | Ordering.eq => ok false
+    | Ordering.gt => ok false
+  massert b6
+
+/- Unit test for [iterator_callbacks::header_checks] -/
+#guard (header_checks).reducesTo ()
 
 end iterator_callbacks

@@ -81,4 +81,34 @@ def core.fmt.LowerHexU64.format (_ : U64) (fmt : core.fmt.Formatter) :
 def core.fmt.LowerHexU64 : core.fmt.LowerHex U64 where
   fmt := core.fmt.LowerHexU64.format
 
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::is_none_or"]
+def core.option.Option.is_none_or {T P : Type _} (pred : core.ops.function.FnOnce P T Bool)
+    (x : Option T) (p : P) : Result Bool :=
+  match x with
+  | none => ok true
+  | some a => pred.call_once p a
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T], [@U; @N]>}::eq"]
+def core.array.equality.SliceArray.eq {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (s : Slice T) (a : Array U N) : Result Bool :=
+  if s.val.length = a.val.length then
+    List.allM (fun (x, y) => cmp.eq x y) (s.val.zip a.val)
+  else ok false
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T], [@U; @N]>}::ne"]
+def core.array.equality.SliceArray.ne {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (s : Slice T) (a : Array U N) : Result Bool := do
+  let same ← core.array.equality.SliceArray.eq cmp s a
+  ok (!same)
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::ne"]
+def core.array.equality.SharedSliceArray.ne {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (s : Slice T) (a : Array U N) : Result Bool :=
+  core.array.equality.SliceArray.ne cmp s a
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::eq"]
+def core.array.equality.SharedSliceArray.eq {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (s : Slice T) (a : Array U N) : Result Bool :=
+  core.array.equality.SliceArray.eq cmp s a
+
 end Aeneas.Std
