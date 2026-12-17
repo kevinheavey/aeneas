@@ -1,0 +1,21 @@
+--- a/dune-project
++++ b/dune-project
+@@ -38,5 +38,4 @@
+   ppx_deriving
+   (ppx_deriving_hash (>= 0.1.5))
+-  unionFind
+   (visitors (>= 20260520))
+   yojson
+--- a/charon-ml/src/dune
++++ b/charon-ml/src/dune
+@@ -13 +13 @@
+- (libraries yojson zarith logs name_matcher_parser unionFind))
++ (libraries yojson zarith logs name_matcher_parser))
+--- a/charon-ml/src/Utils.ml
++++ b/charon-ml/src/Utils.ml
+@@ -7,5 +7,2 @@
+     throw an exception to signal we found what we were looking for. *)
+ exception Found
+-
+-(** Union Find *)
+-module UF = UnionFind.Make (UnionFind.StoreMap)

@@ -80,7 +80,16 @@
         coqPackages = pkgs.coqPackages_8_18;
         charon = inputs.charon.packages.${system}.charon;
         charon-release = inputs.charon.packages.${system}.charon-release;
-        charon-ml = inputs.charon.packages.${system}.charon-ml.override { inherit ocamlPackages; };
+        # Apply the same binding-only patch used by make check-charon.
+        mkCharonML = ocamlPackages:
+          (inputs.charon.packages.${system}.charon-ml.override { inherit ocamlPackages; }).overrideAttrs
+            (old: {
+              patches = (old.patches or [ ]) ++ [ ./scripts/charon-ml.patch ];
+              propagatedBuildInputs = builtins.filter
+                (dep: (dep.pname or "") != "unionFind")
+                old.propagatedBuildInputs;
+            });
+        charon-ml = mkCharonML ocamlPackages;
 
         # The version embedded into the `aeneas` binary (reported by `aeneas -version`).
         commitSha = self.shortRev or self.dirtyShortRev or "unknown";
@@ -148,7 +157,7 @@
             inherit ocamlPackages charon;
             easy_logging = easy_logging.override
               { inherit ocamlPackages; };
-            charon-ml = charon-ml.override { inherit ocamlPackages; };
+            charon-ml = mkCharonML ocamlPackages;
           };
 
         mk-aeneas-release = { aeneas, charon-release }: pkgs.runCommand "aeneas-release"

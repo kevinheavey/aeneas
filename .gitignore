@@ -17,6 +17,7 @@ _build/
 
 # Charon installation
 /charon
+/.charon-ml/
 
 # We group everything here
 /bin

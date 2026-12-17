@@ -20,7 +20,6 @@ depends: [
   "ppx_deriving_yojson"
   "ppxlib"
   "progress"
-  "unionFind"
   "visitors" {>= "20260520"}
   "yojson"
   "zarith"

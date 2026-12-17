@@ -157,8 +157,13 @@ If you're also developing on Charon, you can instead set up `./charon` to be a s
 installation is on a compatible commit. When you pull a new version of Aeneas, you will occasionally
 need to update your Charon repository so that Aeneas builds and runs correctly.
 
-Finally, building the project simply requires running `make` in the top
-directory.
+Run `make` in the top directory to build Aeneas. The `check-charon` step
+stages just the OCaml bindings in `.charon-ml/` and applies
+[`scripts/charon-ml.patch`](scripts/charon-ml.patch) there. The patch removes
+an unused `UnionFind` alias and dependency from the pinned bindings. It requires
+the `patch` utility and leaves your Charon checkout unchanged. Run
+`make check-charon` before building directly with Dune after editing Charon.
+Nix applies the same patch to its copy of the bindings.
 
 You can also use `make test` and `make verify` to run the tests, and check
 the generated files. As `make test` will run tests which use the Charon tests,

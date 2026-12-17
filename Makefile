@@ -95,7 +95,7 @@ extract-lean-keywords:
 
 # TODO: using ppx (in aeneas-ppx) breaks this command
 .PHONY: doc
-doc:
+doc: check-charon
 	cd src && dune build @doc
 
 # Updates `flake.lock` and `charon-pin` with the latest commit from Charon. If
@@ -110,11 +110,13 @@ update-charon-pin:
 check-charon:
 	@echo "Checking the charon installation"
 	@./scripts/check-charon-install.sh
+	@./scripts/prepare-charon-ml.sh
 
 # Sets up the charon repository on the right commit.
 .PHONY: setup-charon
 setup-charon:
 	@./scripts/check-charon-install.sh --force
+	@./scripts/prepare-charon-ml.sh
 
 ifdef IN_CI
 # In CI, error if formatting is not done.

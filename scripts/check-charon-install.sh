@@ -8,9 +8,9 @@ fi
 
 rebuild() {
     if which nix 2> /dev/null 1>&2; then
-        nix develop --command bash -c "make test"
+        nix develop --command bash -c "make build-dev-charon-rust charon-tests"
     elif which rustup 2> /dev/null 1>&2; then
-        make test
+        make build-dev-charon-rust charon-tests
     else
         echo 'Error: Neither `rustup` nor `nix` appears to be installed. Install one or the other in order to build `charon`.'
         exit 1
@@ -27,7 +27,7 @@ if [ ! -e ./charon ]; then
         echo 'Error: `charon` not found. Please clone the charon repository into `./charon` at the commit specified '\
              'in `./charon-pin`, or make a symlink to an existing clone of charon:'
         echo '  $ git clone https://github.com/AeneasVerif/charon --recurse-submodules'
-        echo '  $ cd charon && git checkout '"$PINNED_COMMIT"' && make test'
+        echo '  $ cd charon && git checkout '"$PINNED_COMMIT"' && make build-dev-charon-rust charon-tests'
         echo 'To do this automatically, run `make setup-charon`.'
         exit 1
     fi
@@ -50,7 +50,7 @@ if [[ "$CHARON_IS_SYMLINK" != "1" && "$ACTUAL_COMMIT" != "$PINNED_COMMIT" ]]; th
         exit 0
     else
         echo 'Error: `charon` commit is not the pinned commit. Update the charon repository to the commit specified in `./charon-pin`:'
-        echo '  $ cd charon && git fetch origin && git checkout '"$PINNED_COMMIT"' && make test'
+        echo '  $ cd charon && git fetch origin && git checkout '"$PINNED_COMMIT"' && make build-dev-charon-rust charon-tests'
         echo 'To do this automatically, run `make setup-charon`.'
         exit 1
     fi
@@ -62,7 +62,7 @@ if [[ "$FORCE" == "1" ]]; then
 else
     if [ ! -f bin/charon ]; then
         echo 'Error: `./bin/charon` not found. The charon binary is needed to run aeneas tests; please build it:'
-        echo '  $ cd charon && make test'
+        echo '  $ cd charon && make build-dev-charon-rust charon-tests'
         echo 'To do this automatically, run `make setup-charon`.'
         exit 1
     fi
