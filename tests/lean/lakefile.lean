@@ -51,6 +51,7 @@ package «tests» {}
 @[default_target] lean_lib Into
 @[default_target] lean_lib Issue1043IteratorMethods
 @[default_target] lean_lib Issue1044OpaqueTuple
+@[default_target] lean_lib Issue1051DuplicateParentClauseNames
 @[default_target] lean_lib Issue1138SlicePositivity
 @[default_target] lean_lib Issue1140GlobalLoop
 @[default_target] lean_lib Issue1141ImplFnRef
