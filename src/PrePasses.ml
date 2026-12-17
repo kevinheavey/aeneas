@@ -2023,6 +2023,57 @@ let simplify_trait_calls (crate : crate) : crate =
   (* *)
   { crate with declarations }
 
+(** When a closure captures a reference to another closure, Charon can leave
+    lifetime arguments erased on the inner closure. Fill in only phantom
+    arguments: if the parameter occurs in a field or a predicate, the enclosing
+    borrow is not enough to recover it. *)
+let fix_nested_closure_regions (crate : crate) =
+  let repair (field : field) =
+    match field.field_ty with
+    | TRef ((RVar (Free _) as r), TAdt ({ id; generics; _ } as inner), RShared)
+      when List.mem RErased generics.regions -> (
+        match TypeDecls.find_opt id crate.type_decls with
+        | Some
+            { src = ClosureType _; kind = Struct fields; generics = params; _ }
+          ->
+            let used = ref RegionSet.empty in
+            let visitor =
+              object
+                inherit [_] iter_ty as super
+
+                method! visit_region env r =
+                  used := RegionSet.add r !used;
+                  super#visit_region env r
+              end
+            in
+            List.iter (fun f -> visitor#visit_ty () f.field_ty) fields;
+            visitor#visit_generic_params () params;
+            let regions =
+              List.map2
+                (fun (p : region_param) arg ->
+                  if
+                    arg = RErased
+                    && not (RegionSet.mem (RVar (Free p.index)) !used)
+                  then r
+                  else arg)
+                params.regions generics.regions
+            in
+            let inner = { inner with generics = { generics with regions } } in
+            { field with field_ty = TRef (r, TAdt inner, RShared) }
+        | _ -> field)
+    | _ -> field
+  in
+  let type_decls =
+    TypeDecls.map
+      (fun (d : type_decl) ->
+        match (d.src, d.kind) with
+        | ClosureType _, Struct fields ->
+            { d with kind = Struct (List.map repair fields) }
+        | _ -> d)
+      crate.type_decls
+  in
+  { crate with type_decls }
+
 (** Repair the return lifetime of closure trait implementations.
 
     Charon sometimes fails to retrieve the lifetime constraints between the
@@ -2036,58 +2087,93 @@ let simplify_trait_calls (crate : crate) : crate =
       call_mut<'a, 'b, 'c>(v@1 : &'c mut closure<'a, 'b>) -> &'a T
     ]}
 
-    The same repair applies to [call] and [call_once].
+    The same repair applies to [call] and [call_once]. For a shared slice
+    returned inside an option, also allow captures of scalar parameters. The
+    interpreter still checks the closure body against the repaired signature.
 
     See https://github.com/AeneasVerif/aeneas/issues/804 and
     https://github.com/AeneasVerif/charon/issues/1040.
 
     TODO: remove once the Charon issue is fixed. *)
 let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
-  (* Decompose the type of the first argument (it should be the state).
-     Look at the captured fields and return the unique lifetime mentioned
-     therein, if there is one. Note that the closure adt may have lifetimes
-     params not used in its fields. *)
-  let find_input_region (ty : ty) =
+  (* The closure state can have extra lifetime parameters that appear
+     in none of its captured fields. *)
+  let captured_fields (ty : ty) =
     match ty with
     | TAdt { id; generics; builtin = None }
     | TRef (_, TAdt { id; generics; builtin = None }, _) -> (
         match TypeDecls.find_opt id crate.type_decls with
-        | Some ({ src = ClosureType _; _ } as decl) -> (
+        | Some ({ src = ClosureType _; _ } as decl) ->
             let fields =
               Substitute.type_decl_get_instantiated_variants_fields_types
                 f.item_meta.span decl generics
               |> List.concat_map snd
             in
-            let regions = ref RegionSet.empty in
-            let visitor =
-              object
-                inherit [_] iter_ty
-                method! visit_region _ r = regions := RegionSet.add r !regions
-              end
-            in
-            List.iter (visitor#visit_ty ()) fields;
-            match RegionSet.elements !regions with
-            | [ RVar (Free _ as rid) ] -> Some rid
-            | _ -> None)
+            Some fields
+        | _ -> None)
+    | _ -> None
+  in
+  let find_input_region fields =
+    let regions = ref RegionSet.empty in
+    let visitor =
+      object
+        inherit [_] iter_ty
+        method! visit_region _ r = regions := RegionSet.add r !regions
+      end
+    in
+    List.iter (visitor#visit_ty ()) fields;
+    match RegionSet.elements !regions with
+    | [ RVar (Free _ as rid) ] -> Some rid
+    | _ -> None
+  in
+  let is_option id =
+    match TypeDecls.find_opt id crate.type_decls with
+    | Some decl ->
+        ExtractName.match_name crate
+          (NameMatcher.parse_pattern "core::option::Option")
+          decl.item_meta.name
+    | None -> false
+  in
+  let repair fields args output =
+    match output with
+    | TRef (RVar _, ref_ty, kind) ->
+        Option.map
+          (fun rid -> TRef (RVar rid, ref_ty, kind))
+          (find_input_region fields)
+    | TAdt ({ id; generics = g; builtin = None } as opt)
+      when List.for_all ty_no_regions args && is_option id -> (
+        (* Only the slice can supply the returned borrow. In particular,
+           leave closures with multiple captured slices alone. *)
+        let sources =
+          List.filter
+            (function
+              | TScalar _ | TRef (_, TScalar _, RShared) -> false
+              | _ -> true)
+            fields
+        in
+        match (g.types, sources) with
+        | ( [ TRef (RVar (Free _), (TSlice _ as slice), RShared) ],
+            [ (TRef (RVar (Free _), ty, RShared) as source) ] )
+          when ty = slice && ty_no_regions slice ->
+            Some (TAdt { opt with generics = { g with types = [ source ] } })
         | _ -> None)
     | _ -> None
   in
   match f.signature.inputs with
   | [] -> f
-  | first_input :: _ -> (
-      match (find_input_region first_input, f.signature.output) with
-      | Some input_rid, TRef (RVar _, ref_ty, kind) ->
-          (* TODO: support more cases for the output? *)
-          let output = TRef (RVar input_rid, ref_ty, kind) in
-          (* Remark: we don't have to remove the region we substitute from the region
-             parameters *)
+  | first_input :: args -> (
+      match
+        Option.bind (captured_fields first_input) (fun fields ->
+            repair fields args f.signature.output)
+      with
+      | Some output ->
           let signature = { f.signature with output } in
           let f = { f with signature } in
           [%ltrace
             let env = Print.crate_to_fmt_env crate in
             "Updated: " ^ Print.fun_decl_to_string env "" " " f];
           f
-      | _, _ -> f)
+      | None -> f)
 
 (** Fill in erased lifetime arguments on closure types in function signatures.
 
@@ -2402,8 +2488,45 @@ let fix_anon_const_initializers (crate : crate) (f : fun_decl) : fun_decl =
     }
   else f
 
+(** A function item carries no data. For a plain function whose only arguments
+    here are its own late-bound lifetimes, the item type is closed. Drop those
+    arguments together with their binder, leaving the function's signature and
+    the lifetime arguments at actual calls intact. *)
+let normalize_closed_function_items (crate : crate) =
+  let visitor =
+    object
+      inherit [_] map_crate as super
+
+      method! visit_ty env ty =
+        match ty with
+        | TFnDef
+            ({
+               binder_regions = _ :: _ as params;
+               outlives = [];
+               binder_value = { kind = Fun _; generics } as fn;
+             } as b) ->
+            let regions =
+              List.map
+                (fun (p : region_param) -> RVar (Bound (0, p.index)))
+                params
+            in
+            if generics = { empty_generic_args with regions } then
+              TFnDef
+                {
+                  b with
+                  binder_regions = [];
+                  binder_value = { fn with generics = empty_generic_args };
+                }
+            else super#visit_ty env ty
+        | _ -> super#visit_ty env ty
+    end
+  in
+  visitor#visit_crate () crate
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
+  let crate = normalize_closed_function_items crate in
+  let crate = fix_nested_closure_regions crate in
   let crate = update_array_default crate in
   let crate = anon_consts_to_calls crate in
   (* Passes that apply to individual function bodies *)

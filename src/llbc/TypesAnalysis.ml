@@ -979,7 +979,7 @@ let compute_outlive_proj_ty (span : Meta.span option)
       borrow must be shorter than (i.e. is outlived by) every lifetime appearing
       in the referent [T]. We track the borrow regions we have dived into to
       check these. *)
-let check_no_bound_free_implied_bounds (span : Meta.span option)
+let check_no_bound_free_implied_bounds ~slice_find (span : Meta.span option)
     (type_decls : type_decl Charon.GAstUtils.TypeDecls.t) (tys : ty list) : unit
     =
   let is_bound (r : region) =
@@ -1028,6 +1028,15 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
 
       method! visit_ty (outer : region list) (ty : ty) =
         match ty with
+        | TRef
+            ( RVar (Bound _),
+              (TRef (RVar (Free _), TVar _, RShared) as item),
+              RShared )
+          when slice_find && outer = [] ->
+            (* Slice find passes the predicate a temporary shared view of a
+               shared item. This view cannot escape the Boolean result. Check
+               the item itself, without imposing the call-local lifetime on it. *)
+            self#visit_ty outer item
         | TRef (r, ref_ty, _) ->
             (* [r] itself must outlive the outer borrow regions. *)
             self#visit_region outer r;
@@ -1077,9 +1086,8 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
     {!check_no_bound_free_implied_bounds}). We look at the input/output types as
     well as the types appearing in the (possibly higher-ranked) trait clauses.
 *)
-let check_fun_decl_no_bound_free_implied_bounds
-    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t) (f : fun_decl) : unit
-    =
+let check_fun_decl_no_bound_free_implied_bounds (crate : crate) (f : fun_decl) :
+    unit =
   let span = Some f.item_meta.span in
   let ({ inputs; output; _ } : fun_sig) = f.signature in
   (* The types mentioned in the (possibly higher-ranked) trait clauses. *)
@@ -1088,5 +1096,13 @@ let check_fun_decl_no_bound_free_implied_bounds
       (fun (c : trait_param) -> c.trait.binder_value.generics.types)
       f.generics.trait_clauses
   in
-  check_no_bound_free_implied_bounds span type_decls
+  let slice_find =
+    f.body = OpaqueBody
+    && ExtractName.match_name crate
+         (Charon.NameMatcher.parse_pattern
+            "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+             @T>, &'a @T>}::find")
+         f.item_meta.name
+  in
+  check_no_bound_free_implied_bounds ~slice_find span crate.type_decls
     ((output :: inputs) @ clause_tys)

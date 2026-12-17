@@ -45,6 +45,18 @@ Lean translation carries changes to the borrowed payload back to the
 option. As with the existing debug model, hexadecimal formatting assumes
 success and ignores the text of diagnostics.
 
+The [iterator and option models](backends/lean/Aeneas/Std/IteratorAdapters.lean)
+cover slice iterator `find`, `filter_map`, `Option::and_then`, `flatten`, and
+`unwrap_or_default`. The iterator models preserve callback state across
+skipped items. The fork also handles named callbacks with only bound lifetime
+arguments and closures returning `Option<&[T]>` from a single captured slice
+alongside scalar captures. It does not infer which of several captured slices
+a callback returns.
+
+When a crate also implements `Iterator`, pass `-filter-trait-methods` to
+Aeneas. This keeps generated implementations compatible with the smaller Lean
+`Iterator` structure. The default methods above are modeled as separate functions.
+
 For `[u64]::sort_unstable` with Rust's built-in order, the Lean backend
 uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
 Lean proves that its result is a sorted permutation and that every sorted
@@ -57,11 +69,11 @@ checks from the repository root with [elan](https://github.com/leanprover/elan)
 installed.
 
 ```sh
-make test-std_adapters.rs test-wrapping_shifts.rs test-namespace-shadow.rs test-issue-1051-duplicate-parent-clause-names.rs
+make test-iterator_callbacks.rs test-std_adapters.rs test-wrapping_shifts.rs test-namespace-shadow.rs test-issue-1051-duplicate-parent-clause-names.rs
 (
   cd backends/lean
   lake exe cache get && lake build Aeneas
-  for name in StdAdapters WrappingShifts NamespaceShadow Issue1051DuplicateParentClauseNames; do
+  for name in IteratorCallbacks StdAdapters WrappingShifts NamespaceShadow Issue1051DuplicateParentClauseNames; do
     lake env lean -DwarningAsError=true "../../tests/lean/$name.lean" || exit 1
   done
 )

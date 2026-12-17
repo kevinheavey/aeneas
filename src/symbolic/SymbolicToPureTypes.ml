@@ -536,6 +536,7 @@ and compute_back_ty_num_levels (span : Meta.span option)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         save_count outer_regions
+    | TFnDef _ when TypesUtils.ty_no_regions ty -> save_count outer_regions
     | TFnDef _ | TFnPtr _ ->
         [%craise_opt_span] span "Arrow types are not supported yet"
     | TDynTrait _ ->
@@ -671,6 +672,7 @@ and translate_back_ty_aux (span : Meta.span option) (decls_ctx : C.decls_ctx)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         stop outer_regions ty
+    | TFnDef _ when TypesUtils.ty_no_regions ty -> stop outer_regions ty
     | TFnDef _ | TFnPtr _ ->
         [%craise_opt_span] span "Arrow types are not supported yet"
     | TDynTrait _ ->
@@ -1125,8 +1127,7 @@ and translate_fun_sigs_from_decl (decls_ctx : C.decls_ctx)
   (* Reject signatures that introduce an implied bound relating a higher-ranked
      (locally-bound) lifetime to a free one (e.g. `for<'a> Trait<Adt<'a, 'b>>`
      where the definition of `Adt` relates its lifetime parameters). *)
-  TypesAnalysis.check_fun_decl_no_bound_free_implied_bounds
-    decls_ctx.type_ctx.type_decls fdef;
+  TypesAnalysis.check_fun_decl_no_bound_free_implied_bounds decls_ctx.crate fdef;
   let input_names =
     match fdef.body with
     | StructuredBody body ->
