@@ -178,6 +178,17 @@ theorem Vec.push_spec {α : Type u} (v : Vec α) (x : α) (h : v.val.length < Us
   v1.val = v.val ++ [x] ⦄ := by
   unfold push; grind
 
+/-- Truncating past the end leaves the vector unchanged. Like other Vec
+    operations this models the elements, ignoring capacity and destructors. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::truncate" (keepParams := [true, false])]
+def Vec.truncate {α : Type u} (v : Vec α) (len : Usize) : Result (Vec α) :=
+  ok (.from (v.val.take len.val) (by rw [List.length_take]; exact (min_le_right _ _).trans v.property))
+
+@[step]
+theorem Vec.truncate_spec {α : Type u} (v : Vec α) (len : Usize) :
+    v.truncate len ⦃ w => w.val = v.val.take len.val ⦄ := by
+  simp [truncate]
+
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::insert" (keepParams := [true, false])]
 def Vec.insert {α : Type u} (v: Vec α) (i: Usize) (x: α) : Result (Vec α) :=
   if i.val < v.length then
