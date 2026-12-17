@@ -1245,6 +1245,9 @@ let lean_builtin_funs =
       "core::iter::traits::collect::{core::iter::traits::collect::IntoIterator<@I, \
        @Item, @I>}::into_iter"
       "core.iter.traits.collect.IntoIterator.Blanket.into_iter";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 180 *)
+    mk_fun "core::iter::traits::iterator::Iterator::any"
+      "core.iter.traits.iterator.Iterator.any.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 212 *)
     mk_fun "core::iter::traits::iterator::Iterator::collect"
       "core.iter.traits.iterator.Iterator.collect.default";
@@ -1257,6 +1260,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 40 *)
     mk_fun "core::iter::traits::iterator::Iterator::find"
       "core.iter.traits.iterator.Iterator.find.default";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 195 *)
+    mk_fun "core::iter::traits::iterator::Iterator::find_map"
+      "core.iter.traits.iterator.Iterator.find_map.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 105 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
@@ -1490,6 +1496,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 14 *)
     mk_fun "core::option::{core::option::Option<@T>}::expect"
       "core.option.Option.expect";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 164 *)
+    mk_fun "core::option::{core::option::Option<@T>}::filter"
+      "core.option.Option.filter";
     (* file: "Aeneas/Std/Core/Core.lean", line: 98 *)
     mk_fun "core::option::{core::option::Option<@T>}::is_none"
       "core.option.Option.is_none" ~can_fail:false ~lift:false;
@@ -1505,6 +1514,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 24 *)
     mk_fun "core::option::{core::option::Option<@T>}::ok_or"
       "core.option.Option.ok_or";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 173 *)
+    mk_fun "core::option::{core::option::Option<@T>}::or_else"
+      "core.option.Option.or_else";
     (* file: "Aeneas/Std/Core/Core.lean", line: 95 *)
     mk_fun "core::option::{core::option::Option<@T>}::take"
       "core.option.Option.take" ~can_fail:false ~lift:false;
@@ -1757,11 +1769,21 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
        @T>, &'a [@T]>}::next"
       "core.slice.iter.IteratorChunksExact.next";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 188 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::any"
+      "core.slice.iter.IteratorSliceIter.any";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 53 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
        @T>, &'a @T>}::find"
       "core.slice.iter.IteratorSliceIter.find";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 210 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::find_map"
+      "core.slice.iter.IteratorSliceIter.find_map";
     (* file: "Aeneas/Std/SliceIter.lean", line: 69 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \

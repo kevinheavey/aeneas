@@ -161,4 +161,57 @@ def core.iter.traits.collect.FromIteratorOptionVec {T : Type}
     core.iter.traits.collect.FromIterator (Option (alloc.vec.Vec T)) (Option T) where
   from_iter := core.option.FromIteratorOptionVec.from_iter vec
 
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::filter"]
+def core.option.Option.filter {T P : Type _} (pred : core.ops.function.FnOnce P T Bool)
+    (x : Option T) (p : P) : Result (Option T) := do
+  match x with
+  | none => ok none
+  | some a =>
+    let keep ← pred.call_once p a
+    ok (if keep then some a else none)
+
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::or_else"]
+def core.option.Option.or_else {T F : Type _} (fnOnce : core.ops.function.FnOnce F Unit (Option T))
+    (x : Option T) (f : F) : Result (Option T) :=
+  match x with
+  | none => fnOnce.call_once f ()
+  | some a => ok (some a)
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::any"]
+def core.iter.traits.iterator.Iterator.any.default {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (pred : core.ops.function.FnMut P Item Bool) (i : I) (p : P) :
+    Result (Bool × I) := do
+  let (found, rest) ← core.iter.traits.iterator.Iterator.find.default it pred i p
+  ok (found.isSome, rest)
+
+@[expose, rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::any"]
+def core.slice.iter.IteratorSliceIter.any {T P : Type _}
+    (pred : core.ops.function.FnMut P T Bool) (i : core.slice.iter.Iter T) (p : P) :
+    Result (Bool × core.slice.iter.Iter T) :=
+  core.iter.traits.iterator.Iterator.any.default (core.iter.traits.iterator.IteratorSliceIter T) pred i p
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::find_map"]
+def core.iter.traits.iterator.Iterator.find_map.default {I B F Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (f : core.ops.function.FnMut F Item (Option B)) (i : I) (state : F) :
+    Result (Option B × I) :=
+  loop (fun (i, state) => do
+    let (x, i) ← it.next i
+    match x with
+    | none => ok (.done (none, i))
+    | some a =>
+      let (y, state) ← f.call_mut state a
+      match y with
+      | none => ok (.cont (i, state))
+      | some b => ok (.done (some b, i))) (i, state)
+
+@[expose, rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::find_map"]
+def core.slice.iter.IteratorSliceIter.find_map {T B F : Type _}
+    (f : core.ops.function.FnMut F T (Option B)) (i : core.slice.iter.Iter T) (state : F) :
+    Result (Option B × core.slice.iter.Iter T) :=
+  core.iter.traits.iterator.Iterator.find_map.default (core.iter.traits.iterator.IteratorSliceIter T) f i state
+
 end Aeneas.Std
