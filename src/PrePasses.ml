@@ -3099,11 +3099,260 @@ let resolve_native_bytes (crate : crate) : crate =
         visitor#visit_crate () { crate with declarations }
   | _ -> crate
 
+(** rustc lowers a byte-string pattern to a pair of raw pointers feeding
+    [compare_bytes], then a switch on zero. Recover the original shared slices
+    only for this idiom. Each pointer temporary and comparison result must be
+    local to the sequence. The helper checks both slice bounds and preserves the
+    only observed result (equal or different).
+
+    Do not reinterpret other intrinsic uses, including comparisons whose sign or
+    magnitude is observed. If there is even one unrecognized use in this crate,
+    leave the declaration and all call sites untouched. *)
+let recover_slice_patterns (crate : crate) =
+  let byte = TScalar (TInteger (Unsigned U8)) in
+  let ptr = TRawPtr (byte, RShared) in
+  let intrinsic (f : fun_decl) =
+    match
+      (f.item_meta.name, f.body, f.signature.inputs, f.signature.output)
+    with
+    | ( [
+          PeIdent ("core", _);
+          PeIdent ("intrinsics", _);
+          PeIdent ("compare_bytes", _);
+        ],
+        IntrinsicBody ("compare_bytes", _, _, _),
+        [ p; q; TScalar (TInteger (Unsigned Usize)) ],
+        TScalar (TInteger (Signed I32)) ) ->
+        p = ptr && q = ptr && f.generics.regions = []
+        && not f.item_meta.is_local
+    | _ -> false
+  in
+  let ids =
+    FunDecls.fold
+      (fun id f ids -> if intrinsic f then id :: ids else ids)
+      crate.fun_decls []
+  in
+  match ids with
+  | [ id ] ->
+      let uses = ref 0 in
+      let counter =
+        object
+          inherit [_] iter_crate as super
+
+          method! visit_fn_ptr env fp =
+            if fp.kind = Fun id then incr uses;
+            super#visit_fn_ptr env fp
+        end
+      in
+      counter#visit_crate () crate;
+      let rewritten = ref 0 in
+      let inputs = ref [] in
+      let region i =
+        {
+          index = RegionId.of_int i;
+          name = None;
+          variance = VaUnknown;
+          mutability = LtUnknown;
+          late_bound = true;
+        }
+      in
+      let regions = [ region 0; region 1 ] in
+      let transform (body : _ gexpr_body) =
+        let places = Hashtbl.create 32 in
+        let count =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_place env p =
+              (match p.kind with
+              | PlaceLocal i ->
+                  Hashtbl.replace places i
+                    (1 + Option.value ~default:0 (Hashtbl.find_opt places i))
+              | _ -> ());
+              super#visit_place env p
+          end
+        in
+        count#visit_block () body.body;
+        let twice v = Hashtbl.find_opt places v = Some 2 in
+        let slice (a : statement) (b : statement) =
+          match (a.kind, b.kind) with
+          | ( Assign
+                ( { kind = PlaceLocal tmp; _ },
+                  RawPtr
+                    ( {
+                        kind =
+                          PlaceProjection
+                            ( ({
+                                 kind = PlaceLocal _;
+                                 ty = TRef (_, (TSlice (t, _) as ty), RShared);
+                               } as src),
+                              Deref );
+                        _;
+                      },
+                      RShared,
+                      Read { kind = PlaceProjection (base, PtrMetadata); _ } )
+                ),
+              Assign
+                ( { kind = PlaceLocal dest; _ },
+                  UnaryOp
+                    (Cast (CastRawPtr dst), Move { kind = PlaceLocal moved; _ })
+                ) )
+            when t = byte && dst = ptr && base = src && moved = tmp && twice tmp
+                 && twice dest -> Some (src, ty, dest)
+          | _ -> None
+        in
+        let visitor =
+          object (self)
+            inherit [_] map_statement
+
+            method! visit_block env (block : block) =
+              let rec walk (sts : statement list) =
+                match sts with
+                | [] -> []
+                | first :: rest -> (
+                    let default () =
+                      self#visit_statement env first :: walk rest
+                    in
+                    match rest with
+                    | b :: c :: d
+                      :: ({
+                            kind =
+                              Assign
+                                ( { kind = PlaceLocal len; ty = len_ty },
+                                  Use
+                                    ( Constant
+                                        {
+                                          kind =
+                                            CInteger
+                                              (UnsignedInteger (Usize, _));
+                                          _;
+                                        },
+                                      _ ) );
+                            _;
+                          } as n)
+                      :: ({
+                            kind =
+                              Call
+                                ( ({
+                                     func =
+                                       FnOpRegular ({ kind = Fun fid; _ } as fp);
+                                     args =
+                                       [
+                                         Move { kind = PlaceLocal l; _ };
+                                         Move { kind = PlaceLocal r; _ };
+                                         (Move { kind = PlaceLocal k; _ } as
+                                          amount);
+                                       ];
+                                     _;
+                                   } as call),
+                                  ({ kind = PlaceLocal result; _ } as dest),
+                                  unwind );
+                            _;
+                          } as st)
+                      :: ({
+                            kind =
+                              Switch
+                                ( {
+                                    scrutinee =
+                                      SwitchValue
+                                        (Move { kind = PlaceLocal test; _ });
+                                    branches =
+                                      [
+                                        ( {
+                                            kind =
+                                              CInteger
+                                                (SignedInteger (I32, zero));
+                                            _;
+                                          },
+                                          _ );
+                                      ];
+                                    fallback = Some _;
+                                  },
+                                  _ );
+                            _;
+                          }
+                          :: _ as tail)
+                      when fid = id && len = k && twice len && test = result
+                           && twice result && Z.equal zero Z.zero -> (
+                        match (slice first b, slice c d) with
+                        | Some (left, ty, x), Some (right, ty', y)
+                          when l = x && r = y && ty = ty' ->
+                            let func =
+                              FnOpRegular
+                                {
+                                  fp with
+                                  generics =
+                                    {
+                                      fp.generics with
+                                      regions = [ RErased; RErased ];
+                                    };
+                                }
+                            in
+                            let kind =
+                              Call
+                                ( {
+                                    call with
+                                    func;
+                                    args = [ Read left; Read right; amount ];
+                                  },
+                                  dest,
+                                  unwind )
+                            in
+                            incr rewritten;
+                            inputs :=
+                              List.map
+                                (fun (p : region_param) ->
+                                  TRef (RVar (Free p.index), ty, RShared))
+                                regions
+                              @ [ len_ty ];
+                            n :: { st with kind } :: walk tail
+                        | _ -> default ())
+                    | _ -> default ())
+              in
+              { block with statements = walk block.statements }
+          end
+        in
+        { body with body = visitor#visit_block () body.body }
+      in
+      let pass (f : fun_decl) =
+        match f.body with
+        | StructuredBody body ->
+            { f with body = StructuredBody (transform body) }
+        | _ -> f
+      in
+      let decls = FunDecls.map pass crate.fun_decls in
+      if !rewritten = 0 || !uses <> !rewritten then crate
+      else
+        let rename (f : fun_decl) =
+          if f.def_id <> id then f
+          else
+            let name =
+              List.map
+                (function
+                  | PeIdent ("compare_bytes", i) ->
+                      PeIdent ("slice_prefix_mismatch", i)
+                  | x -> x)
+                f.item_meta.name
+            in
+            {
+              f with
+              item_meta = { f.item_meta with name };
+              generics = { f.generics with regions };
+              signature = { f.signature with inputs = !inputs };
+            }
+        in
+        { crate with fun_decls = FunDecls.map rename decls }
+  | _ -> crate
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in
   let crate = fix_nested_closure_regions crate in
   let crate = recover_static_capture crate in
+  let crate =
+    if !Config.opt_backend = Some Lean then recover_slice_patterns crate
+    else crate
+  in
   let crate = update_array_default crate in
   let crate = anon_consts_to_calls crate in
   (* Passes that apply to individual function bodies *)

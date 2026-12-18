@@ -1,4 +1,5 @@
 module
+public import Aeneas.Std.Array.ArraySlice
 public import Aeneas.Std.Core.Convert
 public import Aeneas.Std.Alloc.Vec
 public import Aeneas.Std.Core.Adapters
@@ -254,5 +255,33 @@ def core.result.Result.Insts.CoreOpsTry.branch_mut {T E : Type _} (r : core.resu
   match r with
   | .Ok a => .ok (.Continue a, fun cf => match cf with | .Continue b => .Ok b | .Break _ => r)
   | .Err e => .ok (.Break (.Err e), fun _ => r)
+
+/-- Keep the needle on the left, including for user-defined PartialEq. -/
+@[expose, rust_fun "core::slice::{[@T]}::starts_with"]
+def core.slice.Slice.starts_with {T : Type _} (eq : core.cmp.PartialEq T T)
+    (s needle : Slice T) : Result Bool :=
+  if needle.length ≤ s.length then
+    core.slice.cmp.PartialEqSlice.eq eq needle
+      (.from (s.val.take needle.length) ((List.length_take_le _ _).trans needle.length_ineq))
+  else ok false
+
+/-- Synthetic helper for rustc's byte string patterns. Only used where
+the result immediately branches on equality to zero. Never assigns an
+ordering or a magnitude to an arbitrary raw pointer comparison. -/
+@[expose, rust_fun "core::intrinsics::slice_prefix_mismatch"]
+def core.intrinsics.slice_prefix_mismatch (left right : Slice U8) (n : Usize) :
+    Result I32 :=
+  if n.val ≤ left.length ∧ n.val ≤ right.length then
+    ok (if left.val.take n.val = right.val.take n.val then 0#i32 else 1#i32)
+  else fail .undef
+
+@[step]
+theorem core.intrinsics.slice_prefix_mismatch.spec (left right : Slice U8) (n : Usize)
+    (hl : n.val ≤ left.length) (hr : n.val ≤ right.length) :
+    core.intrinsics.slice_prefix_mismatch left right n
+    ⦃ r => (r = 0#i32 ↔ left.val.take n.val = right.val.take n.val) ⦄ := by
+  unfold core.intrinsics.slice_prefix_mismatch
+  rw [ite_eq_left (And.intro hl hr)]
+  split <;> simp_all
 
 end Aeneas.Std

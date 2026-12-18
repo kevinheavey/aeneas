@@ -119,4 +119,43 @@ theorem core.num.«%S».next_power_of_two.spec (x : «%S»)
     core.num.«%S».next_power_of_two x ⦃ y => y.val = UScalar.ceilPow2 x.val ⦄ :=
   UScalar.next_power_of_two.spec x fit
 
+/-- All unsigned ilog2 methods panic on zero and return a u32. -/
+@[expose] def UScalar.ilog2 (x : UScalar ty) : Result U32 :=
+  if h : x.val = 0 then fail .panic
+  else ok (U32.ofNatCore x.val.log2 (by
+    have width : ty.numBits ≤ 128 := by
+      cases ty <;> simp only [UScalarTy.numBits] <;>
+        first | decide | have := System.Platform.numBits_eq; omega
+    exact Nat.lt_of_lt_of_le ((Nat.log2_lt h).mpr x.bv.isLt)
+      (width.trans (by decide))))
+
+theorem UScalar.ilog2.spec (x : UScalar ty) (h : x.val ≠ 0) :
+    UScalar.ilog2 x ⦃ r => r.val = x.val.log2 ⦄ := by
+  simp [UScalar.ilog2, h, U32.ofNatCore_val_eq]
+
+@[expose, rust_fun "core::num::{u8}::ilog2"]
+def core.num.U8.ilog2 (x : U8) : Result U32 := UScalar.ilog2 x
+
+@[expose, rust_fun "core::num::{u16}::ilog2"]
+def core.num.U16.ilog2 (x : U16) : Result U32 := UScalar.ilog2 x
+
+@[expose, rust_fun "core::num::{u32}::ilog2"]
+def core.num.U32.ilog2 (x : U32) : Result U32 := UScalar.ilog2 x
+
+@[expose, rust_fun "core::num::{u64}::ilog2"]
+def core.num.U64.ilog2 (x : U64) : Result U32 := UScalar.ilog2 x
+
+@[expose, rust_fun "core::num::{u128}::ilog2"]
+def core.num.U128.ilog2 (x : U128) : Result U32 := UScalar.ilog2 x
+
+@[expose, rust_fun "core::num::{usize}::ilog2"]
+def core.num.Usize.ilog2 (x : Usize) : Result U32 := UScalar.ilog2 x
+
+
+uscalar
+@[step]
+theorem core.num.«%S».ilog2.spec (x : «%S») (h : x.val ≠ 0) :
+    core.num.«%S».ilog2 x ⦃ r => r.val = x.val.log2 ⦄ :=
+  UScalar.ilog2.spec x h
+
 end Aeneas.Std

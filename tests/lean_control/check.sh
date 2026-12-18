@@ -56,6 +56,16 @@ extract -control-function choose=choose -control-function 'classify=class*' \
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# A mixed-use intrinsic must stay raw. Do not implement a value-returning
+# comparison with the elaboration for a zero test.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/mixed.llbc" -- \
+    --crate-name mixed --crate-type lib --edition 2024 raw-compare.rs
+if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
+    "$tmp/mixed.llbc" >"$tmp/mixed.log" 2>&1; then
+    echo "Unexpected translation of mixed raw comparisons" >&2
+    exit 1
+fi
+grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
 cp ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
