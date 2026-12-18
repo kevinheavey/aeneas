@@ -2487,8 +2487,48 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
         | _ -> None)
     | _ -> None
   in
+  (* In e.g. [iter().enumerate().filter_map(|(i, x)| ...then_some(x))],
+     Charon can give the reference in the argument tuple and the reference in
+     the result separate lifetimes. Recover the input lifetime only when the
+     item is the sole possible shared source. Do not cross an ADT, follow a
+     mutable borrow or choose between captures and arguments. *)
+  let item_source fields args target =
+    let unrelated = function
+      | TScalar _ -> true
+      | TRef (_, (TScalar _ as ty), RShared)
+      | TRef (_, TSlice ((TScalar _ as ty), _), RShared) -> ty <> target
+      | _ -> false
+    in
+    let rec flatten = function
+      | TAdt { builtin = Some TTuple; generics; _ } ->
+          List.concat_map flatten generics.types
+      | t -> [ t ]
+    in
+    if List.for_all unrelated fields then
+      match
+        List.filter
+          (fun t -> not (ty_no_regions t))
+          (List.concat_map flatten args)
+      with
+      | [ (TRef (RVar (Free _), ty, RShared) as arg) ] when ty = target ->
+          Some arg
+      | _ -> None
+    else None
+  in
   let repair fields args output =
     match output with
+    | TAdt
+        ({
+           id;
+           generics = { types = [ TRef (RVar (Free _), ty, RShared) ]; _ } as g;
+           builtin = None;
+         } as opt)
+      when is_option id && ty_no_regions ty
+           && not (List.for_all ty_no_regions args) ->
+        Option.map
+          (fun source ->
+            TAdt { opt with generics = { g with types = [ source ] } })
+          (item_source fields args ty)
     | TRef (RVar _, ref_ty, kind) ->
         Option.map
           (fun rid -> TRef (RVar rid, ref_ty, kind))
