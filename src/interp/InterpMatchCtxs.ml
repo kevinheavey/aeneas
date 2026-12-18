@@ -396,6 +396,18 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
                   sid1
               in
               VSharedBorrow (bid, sid)
+          | VReservedMutBorrow (bid0, sid0), VReservedMutBorrow (bid1, sid1)
+            when bid0 = bid1 ->
+              (* A method receiver can be reserved before a branch in an
+                 argument, e.g. v.push(if b { x } else { y }). The same
+                 reservation is still pending on both paths. Track its shared
+                 loan as usual (its shared copy id may have been refreshed),
+                 but leave activation to the call. *)
+              let bid, sid =
+                M.match_shared_borrows match_rec ctx0 ctx1 ty bid0 sid0 bid1
+                  sid1
+              in
+              VReservedMutBorrow (bid, sid)
           | VMutBorrow (bid0, bv0), VMutBorrow (bid1, bv1) ->
               let bv = match_rec bv0 bv1 in
               let bid, bv =
@@ -406,10 +418,7 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
           | _, VReservedMutBorrow _
           | VSharedBorrow _, VMutBorrow _
           | VMutBorrow _, VSharedBorrow _ ->
-              (* If we get here, either there is a typing inconsistency, or we are
-                 trying to match a reserved borrow, which shouldn't happen because
-                 reserved borrow should be eliminated very quickly - they are introduced
-                 just before function calls which activate them. *)
+              (* Do not join distinct reservations or change a borrow's kind. *)
               [%craise_recover] M.recover M.span "Unexpected"
         in
         { value = VBorrow bc; ty }
