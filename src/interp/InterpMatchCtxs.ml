@@ -608,6 +608,13 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             let proj_ty = M.match_rtys ctx0 ctx1 proj0.proj_ty proj1.proj_ty in
             M.match_aproj_loans match_rec ctx0 ctx1 v0.ty pm0 ploans0 v1.ty pm1
               ploans1 ty proj_ty
+        | ( AEndedProjLoans { consumed = []; borrows = []; _ },
+            AEndedProjLoans { consumed = []; borrows = []; _ } )
+          when pm0 = pm1 && proj0 = proj1 ->
+            (* An exhausted outer iterator can remain in the context of
+               the next loop. Its ended loan has no live projections to
+               match. Only the original symbolic id remains as metadata. *)
+            { v0 with ty }
         | _ -> [%craise_recover] M.recover M.span "Unreachable"
       end
     | _ ->

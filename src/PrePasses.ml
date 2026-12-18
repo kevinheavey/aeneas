@@ -904,11 +904,69 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
     end
   in
 
+  (* Charon may place a subsequent loop in the exhaustion arm of an
+     earlier one. If the inner loop has its own terminating continuation,
+     normalize it first. The return it leaves then belongs to the enclosing
+     loop. A final break to the parent can use the parent's known
+     continuation. Do not move code across any possible backedge. *)
+  let rec returns (b : block) =
+    List.exists
+      (fun (st : statement) ->
+        match st.kind with
+        | Return -> true
+        | Switch (_, bs) -> List.exists returns bs
+        | _ -> false)
+      b.statements
+  in
+  let rec terminal parent (ss : statement list) =
+    match ss with
+    | [ { kind = Return | Panic _ | UnwindTerminate _ | UndefinedBehavior; _ } ]
+      -> Some ss
+    | [ { kind = Break 0; _ } ] -> parent
+    | st :: rest -> (
+        match st.kind with
+        | StorageLive _
+        | StorageDead _
+        | Assign _
+        | SetDiscriminant _
+        | Call _
+        | Drop _
+        | DropEmptyBox _
+        | Assert _
+        | PlaceMention _
+        | Nop -> Option.map (List.cons st) (terminal parent rest)
+        | _ -> None)
+    | [] -> None
+  in
+  let rec inside nested parent (b : block) =
+    let rec walk (ss : statement list) =
+      match ss with
+      | [] -> []
+      | ({ kind = Loop loop; _ } as st) :: rest -> (
+          let exit = terminal parent rest in
+          let loop = inside true exit loop in
+          let st = { st with kind = Loop loop } in
+          match exit with
+          | Some suffix when nested && returns loop ->
+              let before, after = visitor#update_statement 0 st suffix in
+              before @ after
+          | _ -> st :: walk rest)
+      | ({ kind = Switch (data, bs); _ } as st) :: rest ->
+          { st with kind = Switch (data, List.map (inside nested parent) bs) }
+          :: walk rest
+      | st :: rest -> st :: walk rest
+    in
+    { b with statements = walk b.statements }
+  in
   (* Map  *)
   let body =
     match f.body with
     | StructuredBody body ->
-        StructuredBody { body with body = visitor#visit_block 0 body.body }
+        StructuredBody
+          {
+            body with
+            body = visitor#visit_block 0 (inside false None body.body);
+          }
     | other -> other
   in
 
