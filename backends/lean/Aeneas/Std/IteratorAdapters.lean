@@ -278,4 +278,32 @@ def core.iter.traits.iterator.IteratorRev {I Item : Type _}
     core.iter.traits.iterator.Iterator (core.iter.adapters.rev.Rev I) Item where
   next := core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next it
 
+-- Use the existing next model for the whole trait. In particular,
+-- TakeWhile can itself be the receiver of map or another adapter.
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::take_while::TakeWhile<@I, @P>, @Clause0_Item>"]
+def core.iter.traits.iterator.IteratorTakeWhile {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (fnMut : core.ops.function.FnMut P Item Bool) :
+    core.iter.traits.iterator.Iterator (core.iter.adapters.take_while.TakeWhile I P) Item where
+  next := core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next it fnMut
+
+
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::ok_or_else"]
+def core.option.Option.ok_or_else {T E F : Type _}
+    (fnOnce : core.ops.function.FnOnce F Unit E) (x : Option T) (f : F) :
+    Result (core.result.Result T E) :=
+  match x with
+  | some a => ok (.Ok a)
+  | none => do
+    let e ← fnOnce.call_once f ()
+    ok (.Err e)
+
+@[expose, rust_fun
+  "core::convert::num::{core::convert::TryFrom<i32, i64, core::num::error::TryFromIntError>}::try_from"]
+def core.convert.num.TryFromI32I64.try_from (i : I64) :
+    Result (core.result.Result I32 core.num.error.TryFromIntError) :=
+  if h : -2^31 ≤ i.val ∧ i.val < 2^31 then ok (.Ok (.ofIntCore i.val h))
+  else ok (.Err ())
+
 end Aeneas.Std

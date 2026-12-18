@@ -111,4 +111,83 @@ def core.array.equality.SharedSliceArray.eq {T U : Type _} {N : Usize} (cmp : co
     (s : Slice T) (a : Array U N) : Result Bool :=
   core.array.equality.SliceArray.eq cmp s a
 
+/-- Model of [slice::first_chunk_mut](https://doc.rust-lang.org/std/primitive.slice.html#method.first_chunk_mut).
+A successful borrow can only replace the first N elements. A missing
+borrow never changes the slice, including if the caller supplies a value
+to its backward function. -/
+@[expose, rust_fun "core::slice::{[@T]}::first_chunk_mut"]
+def core.slice.Slice.first_chunk_mut {T : Type _} (n : Usize) (s : Slice T) :
+    Result (Option (Array T n) × (Option (Array T n) → Slice T)) :=
+  if h : n.val ≤ s.val.length then
+    ok (some (.from (s.val.take n.val) (by simp [Nat.min_eq_left h])),
+        fun replacement => match replacement with
+          | none => s
+          | some a => .from (a.val ++ s.val.drop n.val) (by
+              have := s.property
+              simp only [List.length_append, Array.property, List.length_drop]
+              omega))
+  else ok (none, fun _ => s)
+
+@[step]
+theorem core.slice.Slice.first_chunk_mut.spec {T : Type _} (n : Usize) (s : Slice T) :
+    core.slice.Slice.first_chunk_mut n s ⦃ out =>
+      out.2 out.1 = s ∧
+      (n.val ≤ s.val.length → ∃ a, out.1 = some a ∧ a.val = s.val.take n.val ∧
+        ∀ b, (out.2 (some b)).val = b.val ++ s.val.drop n.val) ∧
+      (s.val.length < n.val → out.1 = none ∧ ∀ r, out.2 r = s) ⦄ := by
+  unfold core.slice.Slice.first_chunk_mut
+  split
+  · rename_i h
+    simp [WP.spec_ok, h, Nat.not_lt.mpr h, Slice.ext_iff]
+  · rename_i h
+    simp [WP.spec_ok, h]
+
+
+-- A function item taking &mut [T] and lending &mut [T; N] has a
+-- backward function. FnOnce's ordinary, by-value output would lose it.
+-- Keep the actual function as the argument, even for the standard
+-- first_chunk_mut item. The adapter just applies it.
+structure core.ops.function.LendingOnce (F A B : Type _) where
+  call_once : F → A → Result (B × (B → A))
+
+@[expose, rust_fun
+  "core::slice::{[@T]}::{core::ops::function::FnOnce<@, (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"]
+def core.ops.function.LendingSlice.call_once {T : Type _} {N : Usize}
+    (f : Slice T → Result (Option (Array T N) × (Option (Array T N) → Slice T))) (x : Slice T) :
+    Result (Option (Array T N) × (Option (Array T N) → Slice T)) :=
+  f x
+
+@[expose, reducible, rust_trait_impl
+  "core::ops::function::FnOnce<@, (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>"]
+def core.ops.function.LendingSlice (T : Type _) (N : Usize) :
+    core.ops.function.LendingOnce
+      (Slice T → Result (Option (Array T N) × (Option (Array T N) → Slice T)))
+      (Slice T) (Option (Array T N)) where
+  call_once := core.ops.function.LendingSlice.call_once
+
+@[expose]
+def core.option.Option.and_then_mut {T U F : Type _}
+    (fnOnce : core.ops.function.LendingOnce F T (Option U)) (x : Option T) (f : F) :
+    Result (Option U × (Option U → Option T)) :=
+  match x with
+  | none => ok (none, fun _ => none)
+  | some a => do
+    let (y, back) ← fnOnce.call_once f a
+    ok (y, fun b => some (back b))
+
+@[expose]
+def core.option.Option.ok_or_mut {T E : Type _} (x : Option T) (e : E) :
+    Result (core.result.Result T E × (core.result.Result T E → Option T)) :=
+  match x with
+  | some a => ok (.Ok a, fun r => match r with | .Ok b => some b | .Err _ => x)
+  | none => ok (.Err e, fun _ => none)
+
+@[expose]
+def core.result.Result.Insts.CoreOpsTry.branch_mut {T E : Type _} (r : core.result.Result T E) :
+    Std.Result (core.ops.control_flow.ControlFlow (core.result.Result Never E) T ×
+      (core.ops.control_flow.ControlFlow (core.result.Result Never E) T → core.result.Result T E)) :=
+  match r with
+  | .Ok a => .ok (.Continue a, fun cf => match cf with | .Continue b => .Ok b | .Break _ => r)
+  | .Err e => .ok (.Break (.Err e), fun _ => r)
+
 end Aeneas.Std

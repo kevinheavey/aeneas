@@ -1018,13 +1018,19 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
             (* The pure type retains the backward function even though
                reference types have already been erased. *)
             | Lean, FromLlbc (FunId id, None), _, _
-              when fun_name = "core.option.Try.branch"
+              when List.mem fun_name
+                     [
+                       "core.option.Try.branch";
+                       "core.result.Result.Insts.CoreOpsTry.branch";
+                       "core.option.Option.ok_or";
+                       "core.option.Option.and_then";
+                     ]
                    && is_builtin id
                    &&
                    match opt_dest_result_ty out_ty with
                    | Some (TAdt (TTuple, { types = [ _; TArrow _ ]; _ })) ->
                        true
-                   | _ -> false -> "core.option.Try.branch_mut"
+                   | _ -> false -> fun_name ^ "_mut"
             | _ -> fun_name
           in
           F.pp_print_string fmt fun_name);

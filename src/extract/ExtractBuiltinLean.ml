@@ -601,6 +601,11 @@ let lean_builtin_funs =
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
        u64, core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 302 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<i32, i64, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromI32I64.try_from";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 31 *)
     mk_fun "core::convert::{core::convert::From<@T, @T>}::from"
       "core.convert.FromSame.from" ~can_fail:false;
@@ -1595,6 +1600,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 24 *)
     mk_fun "core::option::{core::option::Option<@T>}::ok_or"
       "core.option.Option.ok_or";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 292 *)
+    mk_fun "core::option::{core::option::Option<@T>}::ok_or_else"
+      "core.option.Option.ok_or_else";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 173 *)
     mk_fun "core::option::{core::option::Option<@T>}::or_else"
       "core.option.Option.or_else";
@@ -1728,22 +1736,22 @@ let lean_builtin_funs =
       "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>}::get_mut"
       "core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut";
-    (* file: "Aeneas/Std/Slice.lean", line: 659 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 664 *)
     mk_fun
       "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>}::get_unchecked"
       "core.slice.index.SliceIndexRangeFromUsizeSlice.get_unchecked";
-    (* file: "Aeneas/Std/Slice.lean", line: 665 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 670 *)
     mk_fun
       "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>}::get_unchecked_mut"
       "core.slice.index.SliceIndexRangeFromUsizeSlice.get_unchecked_mut";
-    (* file: "Aeneas/Std/Slice.lean", line: 671 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 676 *)
     mk_fun
       "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>}::index"
       "core.slice.index.SliceIndexRangeFromUsizeSlice.index";
-    (* file: "Aeneas/Std/Slice.lean", line: 678 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 683 *)
     mk_fun
       "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>}::index_mut"
@@ -1896,8 +1904,11 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Slice.lean", line: 633 *)
     mk_fun "core::slice::{[@T]}::copy_from_slice"
       "core.slice.Slice.copy_from_slice";
-    (* file: "Aeneas/Std/Slice.lean", line: 1059 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 1064 *)
     mk_fun "core::slice::{[@T]}::fill" "core.slice.Slice.fill";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 118 *)
+    mk_fun "core::slice::{[@T]}::first_chunk_mut"
+      "core.slice.Slice.first_chunk_mut";
     (* file: "Aeneas/Std/Slice.lean", line: 361 *)
     mk_fun "core::slice::{[@T]}::get" "core.slice.Slice.get";
     (* file: "Aeneas/Std/Slice.lean", line: 378 *)
@@ -1912,19 +1923,27 @@ let lean_builtin_funs =
     mk_fun "core::slice::{[@T]}::iter_mut" "core.slice.Slice.iter_mut";
     (* file: "Aeneas/Std/Slice.lean", line: 52 *)
     mk_fun "core::slice::{[@T]}::len" "Slice.len" ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/SlicePartition.lean", line: 33 *)
+    mk_fun "core::slice::{[@T]}::partition_point"
+      "core.slice.Slice.partition_point";
     (* file: "Aeneas/Std/Slice.lean", line: 342 *)
     mk_fun "core::slice::{[@T]}::reverse" "core.slice.Slice.reverse"
       ~can_fail:false;
     (* file: "Aeneas/Std/SliceSort.lean", line: 10 *)
     mk_fun "core::slice::{[@T]}::sort_unstable" "core.slice.Slice.sort_unstable";
-    (* file: "Aeneas/Std/Slice.lean", line: 732 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 737 *)
     mk_fun "core::slice::{[@T]}::split_at" "core.slice.Slice.split_at";
-    (* file: "Aeneas/Std/Slice.lean", line: 743 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 748 *)
     mk_fun "core::slice::{[@T]}::split_at_mut" "core.slice.Slice.split_at_mut";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 36 *)
     mk_fun "core::slice::{[@T]}::split_first" "core.slice.Slice.split_first";
-    (* file: "Aeneas/Std/Slice.lean", line: 803 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 808 *)
     mk_fun "core::slice::{[@T]}::swap" "core.slice.Slice.swap";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 153 *)
+    mk_fun
+      "core::slice::{[@T]}::{core::ops::function::FnOnce<@,\
+      \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"
+      "core.ops.function.LendingSlice.call_once";
     (* file: "Aeneas/Std/StringIter.lean", line: 18 *)
     mk_fun
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, \
@@ -2453,6 +2472,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::take::Take<@I>, \
        @Clause0_Item>"
       "core.iter.traits.iterator.IteratorTake";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 283 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::take_while::TakeWhile<@I, \
+       @P>, @Clause0_Item>"
+      "core.iter.traits.iterator.IteratorTakeWhile";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 623 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::ops::range::Range<@A>, @A>"
@@ -2505,6 +2529,11 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 86 *)
     mk_trait_impl "core::ops::function::FnOnce<&'a @F, @A, @O>"
       "core.ops.function.FnOnceShared";
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 160 *)
+    mk_trait_impl
+      "core::ops::function::FnOnce<@,\
+      \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>"
+      "core.ops.function.LendingSlice";
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 111 *)
     mk_trait_impl "core::ops::index::Index<[@T; @N], @I, @O>"
       "core.ops.index.IndexArray";
@@ -2530,7 +2559,7 @@ let lean_builtin_trait_impls =
       "core::slice::index::SliceIndex<core::ops::range::Range<usize>, [@T], \
        [@T]>"
       "core.slice.index.SliceIndexRangeUsizeSlice";
-    (* file: "Aeneas/Std/Slice.lean", line: 699 *)
+    (* file: "Aeneas/Std/Slice.lean", line: 704 *)
     mk_trait_impl
       "core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>"

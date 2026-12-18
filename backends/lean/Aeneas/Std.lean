@@ -14,6 +14,7 @@ public import Aeneas.Std.FearlessSimd
 public import Aeneas.Std.SliceDef
 public import Aeneas.Std.SliceIter
 public import Aeneas.Std.SliceAdapters
+public import Aeneas.Std.SlicePartition
 public import Aeneas.Std.SliceSort
 public import Aeneas.Std.Std
 public import Aeneas.Std.String

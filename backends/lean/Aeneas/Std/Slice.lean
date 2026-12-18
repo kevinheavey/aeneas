@@ -651,8 +651,13 @@ def core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut
         fun s' => match s' with
         | none => s
         | some s' =>
-          if h: s'.length + s.length - r.start.val ≤ Usize.max then
-            .from (s'.val ++ s.val.drop r.start.val) (by grind)
+          -- Replacing a borrowed suffix must preserve the prefix.
+          if h : s'.length = s.length - r.start.val then
+            .from (s.val.take r.start.val ++ s'.val) (by
+              have := s.property
+              simp only [Slice.length] at h
+              simp only [List.length_append, List.length_take]
+              omega)
           else s)
   else ok (none, fun _ => s)
 

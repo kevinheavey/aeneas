@@ -2726,10 +2726,10 @@ let fix_anon_const_initializers (crate : crate) (f : fun_decl) : fun_decl =
     }
   else f
 
-(** A function item carries no data. For a plain function whose only arguments
-    here are its own late-bound lifetimes, the item type is closed. Drop those
-    arguments together with their binder, leaving the function's signature and
-    the lifetime arguments at actual calls intact. *)
+(** A function item carries no data. Its own late-bound lifetimes can be removed
+    from the item type if none of its other arguments involve regions. Keep type
+    and const arguments (e.g. the element type and length of a chunk), the
+    function signature and actual call arguments. *)
 let normalize_closed_function_items (crate : crate) =
   let visitor =
     object
@@ -2748,13 +2748,17 @@ let normalize_closed_function_items (crate : crate) =
                 (fun (p : region_param) -> RVar (Bound (0, p.index)))
                 params
             in
-            if generics = { empty_generic_args with regions } then
+            let args = { generics with regions = [] } in
+            let item =
               TFnDef
                 {
                   b with
                   binder_regions = [];
-                  binder_value = { fn with generics = empty_generic_args };
+                  binder_value = { fn with generics = args };
                 }
+            in
+            if generics.regions = regions && TypesUtils.ty_no_regions item then
+              item
             else super#visit_ty env ty
         | _ -> super#visit_ty env ty
     end
