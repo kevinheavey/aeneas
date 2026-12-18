@@ -145,6 +145,8 @@ distinguish copies, moves, reads, signed and unsigned widths, scalar casts,
 overflow modes, constructors and direct or indirect calls. Other values
 stay explicit as text. `Aeneas.Control.Data.at?` looks up a unique write
 to a place in one block and returns `none` on an ambiguous lookup.
+Use `table.row? pc` to inspect an entire row. This indexes one chunk
+without concatenating all rows during kernel reduction.
 
 Use `-control-layout head=Packed` to emit `Control_flow.layout_head`
 for a local struct. It records the target, size, alignment and named

@@ -53,5 +53,19 @@ example : at? data_fn_fields 0 "_0" = some (.construct "()<u16, u32, i64>" none
 example : at? data_fn_indirect 0 "_0" =
     some (.indirect (.move "_3" .other) [.move "_4" .bool]) := by decide
 example : at? data_fn_indirect 5 "_0" = none := by decide
-example : at? #[some [⟨"x", .use (.bool true)⟩, ⟨"x", .use (.bool false)⟩]] 0 "x" = none :=
+example : at? (.ofRows #[some [⟨"x", .use (.bool true)⟩, ⟨"x", .use (.bool false)⟩]]) 0 "x" = none :=
   by decide
+
+private def chunks : Table := .ofChunks 2 #[
+  #[some [], some [⟨"x", .use (.bool false)⟩]],
+  #[some [⟨"x", .use (.bool true)⟩], none],
+  #[some []]]
+
+example : at? chunks 1 "x" = some (.use (.bool false)) ∧
+    at? chunks 2 "x" = some (.use (.bool true)) ∧
+    chunks.row? 3 = none ∧ chunks.row? 4 = some [] ∧
+    chunks.row? 5 = none ∧ chunks.row? 6 = none := by decide +kernel
+
+example : let t := chunks.withRow 2 []
+          at? t 1 "x" = some (.use (.bool false)) ∧ at? t 2 "x" = none := by
+  decide +kernel

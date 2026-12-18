@@ -73,12 +73,29 @@ structure Write where
   value : Rhs
   deriving Repr, DecidableEq
 
-abbrev Table := Array (Option (List Write))
+abbrev Rows := Array (Option (List Write))
+
+/-- Index the generated chunks directly. Concatenating every chunk forces
+kernel reduction of large array appends even to inspect a single block. -/
+structure Table where
+  row? : Nat → Option (List Write)
+
+def Table.ofChunks (width : Nat) (chunks : Array Rows) : Table where
+  row? pc := do
+    guard (width > 0)
+    let page ← chunks[pc / width]?
+    page[pc % width]?.join
+
+def Table.ofRows (rows : Rows) : Table where
+  row? pc := rows[pc]?.join
+
+def Table.withRow (t : Table) (pc : Nat) (row : List Write) : Table where
+  row? i := if pc == i then some row else t.row? i
 
 /-- Resolve a single definition. Ambiguous writes (including a reassignment
 within a block) require reasoning about the ordered list instead. -/
 def at? (table : Table) (pc : Nat) (place : String) : Option Rhs := do
-  let row ← table[pc]?.join
+  let row ← table.row? pc
   let [write] := row.filter (·.place == place) | none
   return write.value
 

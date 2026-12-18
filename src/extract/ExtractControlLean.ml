@@ -415,7 +415,13 @@ let extract (crate : crate) dir functions data layout_specs =
         (fun (alias, value) ->
           line "def %s : Aeneas.Control.Data.Layout :=\n  %s\n" alias value)
         layouts;
-      let emit_table i prefix ty alias code =
+      let emit_table i kind alias code =
+        let prefix, rows, ty =
+          match kind with
+          | `Blocks -> ("blocks", "Program", "Program")
+          | `Writes ->
+              ("writes", "Aeneas.Control.Data.Rows", "Aeneas.Control.Data.Table")
+        in
         let chunk = 16 in
         let n = Array.length code in
         let parts =
@@ -428,17 +434,20 @@ let extract (crate : crate) dir functions data layout_specs =
                 |> Array.to_list |> String.concat ",\n  "
               in
               let key = Printf.sprintf "%s%d_%d" prefix i j in
-              line "private def %s : %s := #[\n  %s]" key ty part;
+              line "private def %s : %s := #[\n  %s]" key rows part;
               key)
         in
-        line "def %s : %s :=\n  %s\n" alias ty (String.concat " ++ " parts)
+        let body =
+          match kind with
+          | `Writes -> Printf.sprintf ".ofChunks %d #%s" chunk (list parts)
+          | `Blocks -> String.concat " ++ " parts
+        in
+        line "def %s : %s :=\n  %s\n" alias ty body
       in
       List.iteri
         (fun i (alias, _, (code, writes)) ->
-          emit_table i "blocks" "Program" alias code;
-          Option.iter
-            (emit_table i "writes" "Aeneas.Control.Data.Table" ("data_" ^ alias))
-            writes)
+          emit_table i `Blocks alias code;
+          Option.iter (emit_table i `Writes ("data_" ^ alias)) writes)
         items;
       line "def programs : List (String × Program) :=";
       line "  [%s]\n"
