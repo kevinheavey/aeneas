@@ -537,6 +537,13 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
           { ctx with calls = V.FunCallId.Map.add call_id call ctx.calls }
         in
         (ctx, func, effect_info, args, back_funs, dest)
+    | S.SliceLen ->
+        let effect_info =
+          { can_fail = false; can_diverge = false; is_rec = false }
+        in
+        let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
+        let dest = mk_tpat_from_fvar dest_mplace dest in
+        (ctx, Unop SliceLen, effect_info, args, [], dest)
     | S.Unop E.Not -> (
         match args with
         | [ arg ] ->

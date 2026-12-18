@@ -117,14 +117,10 @@ let apply_symbolic_expansion_to_target_aevalues (span : Meta.span)
               (* Not the searched symbolic value: nothing to do *)
               super#visit_ASymbolic (Some current_abs) pm aproj
         | AProjBorrows { proj; loans }, BorrowProj ->
-            (* We should never expand a symbolic value which has consumed given
-               back values (because then it means the symbolic value was consumed
-               by region abstractions, and is thus inaccessible: such a value can't
-               be expanded)
-            *)
-            [%cassert] span (loans = []) "Unreachable";
-            (* Check if this is the symbolic value we are looking for *)
-            if proj.sv_id = original_sv.sv_id then
+            (* A different projection can already have given-back loans.
+               Only the projection we are expanding must still be accessible. *)
+            if proj.sv_id = original_sv.sv_id then (
+              [%cassert] span (loans = []) "Unreachable";
               (* Convert the symbolic expansion to a value on which we can
                * apply a projector (if the expansion is a reference expansion,
                * convert it to a borrow) *)
@@ -140,7 +136,7 @@ let apply_symbolic_expansion_to_target_aevalues (span : Meta.span)
                   expansion proj.proj_ty
               in
               (* Replace *)
-              projected_value.value
+              projected_value.value)
             else
               (* Not the searched symbolic value: nothing to do *)
               super#visit_ASymbolic (Some current_abs) pm aproj
@@ -179,14 +175,10 @@ let apply_symbolic_expansion_to_target_aevalues (span : Meta.span)
               (* Not the searched symbolic value: nothing to do *)
               super#visit_ESymbolic (Some current_abs) pm aproj
         | EProjBorrows { proj; loans }, BorrowProj ->
-            (* We should never expand a symbolic value which has consumed given
-               back values (because then it means the symbolic value was consumed
-               by region abstractions, and is thus inaccessible: such a value can't
-               be expanded)
-            *)
-            [%cassert] span (loans = []) "Unreachable";
-            (* Check if this is the symbolic value we are looking for *)
-            if proj.sv_id = original_sv.sv_id then
+            (* A different projection can already have given-back loans.
+               Only the projection we are expanding must still be accessible. *)
+            if proj.sv_id = original_sv.sv_id then (
+              [%cassert] span (loans = []) "Unreachable";
               (* Convert the symbolic expansion to a value on which we can
                * apply a projector (if the expansion is a reference expansion,
                * convert it to a borrow) *)
@@ -202,7 +194,7 @@ let apply_symbolic_expansion_to_target_aevalues (span : Meta.span)
                   proj_regions expansion proj.proj_ty
               in
               (* Replace *)
-              projected_value.value
+              projected_value.value)
             else
               (* Not the searched symbolic value: nothing to do *)
               super#visit_ESymbolic (Some current_abs) pm aproj

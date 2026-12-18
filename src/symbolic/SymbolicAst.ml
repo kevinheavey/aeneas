@@ -38,6 +38,8 @@ type call_id =
   | Fun of fn_ptr_kind * FunCallId.id
       (** A "regular" function (i.e., a function which is not a primitive
           operation) *)
+  | SliceLen
+      (** Slice metadata projected by rustc, e.g. for a slice pattern. *)
   | Unop of unop
   | Binop of binop
 [@@deriving show, ord]

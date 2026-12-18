@@ -941,6 +941,10 @@ let unop_name (unop : unop) : string =
       match backend () with
       | Lean -> "-."
       | _ -> int_name int_ty ^ "_neg")
+  | SliceLen -> (
+      match backend () with
+      | Lean -> "Slice.len"
+      | _ -> "slice_len")
   | ArrayToSlice -> (
       match backend () with
       | Lean -> "Std.Array.to_slice"

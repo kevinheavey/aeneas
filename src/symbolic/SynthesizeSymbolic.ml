@@ -17,6 +17,9 @@ let mk_mplace (span : Meta.span) (p : place) (ctx : Contexts.eval_ctx) : mplace
         PlaceProjection (place_to_mplace subplace, pe)
     | PlaceProjection (subplace, (Deref | ProjIndex _ | Subslice _)) ->
         place_to_mplace subplace
+    | PlaceProjection
+        (({ ty = TRef (_, TSlice _, RShared); _ } as slice), PtrMetadata) ->
+        place_to_mplace slice
     | PlaceProjection (_, PtrMetadata) ->
         [%craise] span "Unsupported place projection: pointer metadata"
     | PlaceProjection (_, Offset _) ->

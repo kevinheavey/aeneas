@@ -908,6 +908,7 @@ let unop_to_string (env : fmt_env) (unop : unop) : string =
   | Not _ -> "¬"
   | Neg _ -> "-"
   | Cast kind -> cast_kind_to_string env kind
+  | SliceLen -> "slice_len"
   | ArrayToSlice -> "array_to_slice"
 
 let binop_to_string (env : fmt_env) (binop : binop) =
