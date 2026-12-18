@@ -179,6 +179,17 @@ control flow or excessive expansion, the ordinary loop checks still apply.
 [ForwardProofs.lean](tests/lean_control/ForwardProofs.lean) checks the
 result on arbitrary inputs and callbacks.
 
+For a closure that Rust cannot name as a Charon entry point, run Charon
+on its enclosing function. Then pass a quoted path suffix to the Lean
+functional backend, for example
+`-focus-function 'parent::{impl * for *::{closure}<*>}::call'`.
+Aeneas resolves each pattern to exactly one structured LLBC function,
+keeps its transitive dependencies and whole recursive groups and drops
+unrelated declarations before symbolic execution. Repeat the option to
+keep several roots. This proves properties of the selected functions
+only. The caller and the values captured at the call site need their
+own checks. See [the regression test](tests/lean_control/focus.rs).
+
 ## Project Structure
 
 - `src`: the OCaml sources. Note that we rely on [Dune](https://github.com/ocaml/dune)

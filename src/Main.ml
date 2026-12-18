@@ -72,6 +72,7 @@ let () =
   let lean_control = ref false in
   let control_functions = ref [] in
   let control_data = ref [] in
+  let focus = ref [] in
   let control_layouts = ref [] in
 
   let set_max_heartbeats = ref false in
@@ -164,6 +165,10 @@ let () =
         Arg.String (fun s -> control_layouts := s :: !control_layouts),
         " alias=path Also extract the compiler's chosen layout for a local \
          struct (repeatable)" );
+      ( "-focus-function",
+        Arg.String (fun s -> focus := s :: !focus),
+        " Select one LLBC function and its transitive dependencies by path \
+         suffix (* wildcard, repeatable)" );
       ("-print-llbc", Arg.Set print_llbc, " Print the imported LLBC");
       ( "-abort-on-error",
         Arg.Set fail_hard,
@@ -636,6 +641,18 @@ let () =
          without the `--preset=aeneas` option. Please regenerate the crate by \
          calling Charon with `--preset=aeneas`.\n";
 
+      let m =
+        if !focus = [] then m
+        else (
+          check_no_doc
+            (!opt_backend = Some Lean && (not !lean_control)
+           && not !borrow_check)
+            "-focus-function requires the Lean LLBC backend";
+          try Focus.apply m (List.rev !focus)
+          with ExtractControlLean.Unsupported msg ->
+            log#error "%s" msg;
+            exit 1)
+      in
       if !lean_control then (
         try
           ExtractControlLean.extract m dest_dir

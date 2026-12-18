@@ -253,6 +253,11 @@ let valid_name s =
 (* A shortened path can select a method even in the presence of complex
    type arguments. Match wildcard segments literally except for '*' and
    require exactly one match. Never guess which of two methods was meant. *)
+let matches_path path =
+  let pieces = List.map Str.quote (String.split_on_char '*' path) in
+  let pattern = Str.regexp ("^\\(.*::\\)?" ^ String.concat ".*" pieces ^ "$") in
+  fun key -> Str.string_match pattern key 0
+
 let selector ?(prefix = "fn_") index spec =
   let name, path =
     match String.index_opt spec '=' with
@@ -263,9 +268,7 @@ let selector ?(prefix = "fn_") index spec =
         (prefix ^ alias, String.sub spec (i + 1) (String.length spec - i - 1))
     | None -> ("body" ^ string_of_int index, spec)
   in
-  let pieces = List.map Str.quote (String.split_on_char '*' path) in
-  let pattern = Str.regexp ("^\\(.*::\\)?" ^ String.concat ".*" pieces ^ "$") in
-  (name, fun key -> Str.string_match pattern key 0)
+  (name, matches_path path)
 
 let select crate names data =
   let env = Print.crate_to_fmt_env crate in

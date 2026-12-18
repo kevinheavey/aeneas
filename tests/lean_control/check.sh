@@ -66,6 +66,26 @@ echo 'extern crate dep;' > "$tmp/roots.rs"
     --crate-name roots --crate-type lib --edition 2024 --extern "dep=$tmp/libdep.rlib" "$tmp/roots.rs"
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/roots.llbc"
+# Select a closure with a nested call and a separate named entry point.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/focus.llbc" -- \
+    --crate-name focus --crate-type lib --edition 2024 focus.rs
+focus() {
+    "$aeneas" -backend lean -all-computable -abort-on-error -no-progress-bar \
+        -dest "$tmp/out" "$@" "$tmp/focus.llbc"
+}
+for bad in missing call; do
+    if focus -focus-function second -focus-function "$bad" >"$tmp/log" 2>&1; then
+        echo "Unexpected success for $bad" >&2
+        exit 1
+    fi
+    grep -Eq '(Ambiguous LLBC function|No LLBC function)' "$tmp/log"
+done
+focus -focus-function 'parent::{impl * for *::{closure}<*>}::call' -focus-function second
+if grep -Eq 'unrelated|^def parent |sorry|^axiom |^opaque ' "$tmp/out/Focus.lean"; then
+    echo "Unexpected definition in focused translation" >&2
+    exit 1
+fi
+grep -Fq 'def flip ' "$tmp/out/Focus.lean"
 # A mixed-use intrinsic must stay raw. Do not implement a value-returning
 # comparison with the elaboration for a zero test.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/mixed.llbc" -- \
@@ -76,7 +96,7 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
-cp RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
+cp FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -89,3 +109,5 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true ForwardProofs.lean
 "$lean" -DwarningAsError=true -o Roots.olean Roots.lean
 "$lean" -DwarningAsError=true RootProofs.lean
+"$lean" -DwarningAsError=true -o Focus.olean Focus.lean
+"$lean" -DwarningAsError=true FocusProofs.lean

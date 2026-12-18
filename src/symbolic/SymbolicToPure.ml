@@ -82,6 +82,28 @@ let translate_fun_decl (ctx : bs_ctx) (body : S.expr option) : fun_decl =
   let name = name_to_string ctx def.item_meta.name in
   (* Translate the signature *)
   let signature = translate_fun_sig_from_decomposed ctx.sg in
+  (* Lean unfolds a closure environment to its captures. Its type arguments
+     may be phantom, e.g. an endian parameter used by the body but absent
+     from the captured tuple. Only rely on other inputs and trait clauses
+     when inferring generic arguments at such a call. *)
+  let is_closure id =
+    match
+      Charon.GAstUtils.TypeDecls.find_opt id ctx.type_ctx.llbc_type_decls
+    with
+    | Some { src = ClosureType _; _ } -> true
+    | _ -> false
+  in
+  let signature =
+    match signature.inputs with
+    | TAdt (TAdtId id, _) :: args
+      when !Config.opt_backend = Some Lean && is_closure id ->
+        let explicit_info = compute_explicit_info signature.generics args in
+        let known_from_trait_refs =
+          compute_known_info explicit_info signature.generics
+        in
+        { signature with explicit_info; known_from_trait_refs }
+    | _ -> signature
+  in
   (* Translate the body, if there is *)
   let body =
     match body with
