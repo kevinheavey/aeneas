@@ -306,6 +306,69 @@ def core.slice.iter.IteratorSliceIter.find_map {T B F : Type _}
     Result (Option B × core.slice.iter.Iter T) :=
   core.iter.traits.iterator.Iterator.find_map.default (core.iter.traits.iterator.IteratorSliceIter T) f i state
 
+@[rust_type "core::iter::sources::once::Once" (body := .opaque)]
+structure core.iter.sources.once.Once (T : Type u) where
+  item : Option T
+
+@[expose, rust_fun "core::iter::sources::once::once"]
+def core.iter.sources.once.make {T : Type _} (item : T) :
+    Result (core.iter.sources.once.Once T) :=
+  ok ⟨some item⟩
+
+@[expose, rust_fun
+  "core::iter::sources::once::{core::iter::traits::iterator::Iterator<core::iter::sources::once::Once<@T>, @T>}::next"]
+def core.iter.sources.once.Once.next {T : Type _} (self : core.iter.sources.once.Once T) :
+    Result (Option T × core.iter.sources.once.Once T) :=
+  ok (self.item, ⟨none⟩)
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::sources::once::Once<@T>, @T>"]
+def core.iter.traits.iterator.IteratorOnce (T : Type _) :
+    core.iter.traits.iterator.Iterator (core.iter.sources.once.Once T) T where
+  next := core.iter.sources.once.Once.next
+
+/-- Forward iteration through a chain. Rust discards the first iterator
+on its first None. The second can resume after returning None. -/
+@[rust_type "core::iter::adapters::chain::Chain" (body := .opaque)]
+structure core.iter.adapters.chain.Chain (A : Type u) (B : Type v) where
+  first : Option A
+  second : B
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::chain"]
+def core.iter.traits.iterator.Iterator.chain.default {A U Item B : Type _}
+    (_it : core.iter.traits.iterator.Iterator A Item)
+    (into : core.iter.traits.collect.IntoIterator U Item B) (a : A) (u : U) :
+    Result (core.iter.adapters.chain.Chain A B) := do
+  let b ← into.into_iter u
+  ok ⟨some a, b⟩
+
+@[expose, rust_fun
+  "core::iter::adapters::chain::{core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, @B>, @Clause0_Item>}::next"]
+def core.iter.adapters.chain.Chain.next {A B Item : Type _}
+    (left : core.iter.traits.iterator.Iterator A Item)
+    (right : core.iter.traits.iterator.Iterator B Item)
+    (self : core.iter.adapters.chain.Chain A B) :
+    Result (Option Item × core.iter.adapters.chain.Chain A B) := do
+  match self.first with
+  | some a =>
+    let (x, a') ← left.next a
+    match x with
+    | some v => ok (some v, ⟨some a', self.second⟩)
+    | none =>
+      let (y, b') ← right.next self.second
+      ok (y, ⟨none, b'⟩)
+  | none =>
+    let (y, b') ← right.next self.second
+    ok (y, ⟨none, b'⟩)
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, @B>, @Clause0_Item>"]
+def core.iter.traits.iterator.IteratorChain {A B Item : Type _}
+    (left : core.iter.traits.iterator.Iterator A Item)
+    (right : core.iter.traits.iterator.Iterator B Item) :
+    core.iter.traits.iterator.Iterator (core.iter.adapters.chain.Chain A B) Item where
+  next := core.iter.adapters.chain.Chain.next left right
+
 @[rust_type "core::iter::adapters::filter::Filter"]
 structure core.iter.adapters.filter.Filter (I : Type u) (P : Type v) where
   inner : I
