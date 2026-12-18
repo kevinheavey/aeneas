@@ -253,14 +253,14 @@ let valid_name s =
 (* A shortened path can select a method even in the presence of complex
    type arguments. Match wildcard segments literally except for '*' and
    require exactly one match. Never guess which of two methods was meant. *)
-let selector index spec =
+let selector ?(prefix = "fn_") index spec =
   let name, path =
     match String.index_opt spec '=' with
     | Some i ->
         let alias = String.sub spec 0 i in
         if not (valid_name alias) then
           reject "Invalid control projection alias %s" alias;
-        ("fn_" ^ alias, String.sub spec (i + 1) (String.length spec - i - 1))
+        (prefix ^ alias, String.sub spec (i + 1) (String.length spec - i - 1))
     | None -> ("body" ^ string_of_int index, spec)
   in
   let pieces = List.map Str.quote (String.split_on_char '*' path) in
@@ -313,8 +313,80 @@ let select crate names data =
       (alias, name, emit env d body (List.mem alias aliases)))
     items
 
-let extract (crate : crate) dir functions data =
-  let items = select crate functions data in
+(* Do not infer field widths by adding up their declared types. Charon
+   records the offsets actually chosen by rustc, even for packed and
+   padded records. Require a unique target and reject symbolic sizes. *)
+let layouts (crate : crate) specs =
+  let open Types in
+  let env = Print.crate_to_fmt_env crate in
+  let chosen what name (n : size) =
+    match n.chosen with
+    | Some
+        (SizeExprConstant { kind = CInteger (UnsignedInteger (Usize, n)); _ })
+      -> Print.big_int_to_string n
+    | _ -> reject "No concrete %s for %s" what name
+  in
+  let select spec =
+    if not (String.contains spec '=') then
+      reject "Expected -control-layout alias=path";
+    let alias, matches = selector ~prefix:"layout_" 0 spec in
+    let candidates =
+      GAstUtils.TypeDecls.fold
+        (fun _ (d : type_decl) acc ->
+          let name = Print.name_to_string env d.item_meta.name in
+          if d.item_meta.is_local && matches name then (name, d) :: acc else acc)
+        crate.type_decls []
+    in
+    match candidates with
+    | [] -> reject "No local type matching %s" spec
+    | [
+     ( name,
+       {
+         kind = Struct fields;
+         layout =
+           [
+             ( target,
+               {
+                 size;
+                 align;
+                 variant_layouts = [ Some { field_offsets; _ } ];
+                 _;
+               } );
+           ];
+         _;
+       } );
+    ] ->
+        let field (f : field) (off : offset_expr) =
+          match off.chosen with
+          | Some offset when offset >= 0 ->
+              Printf.sprintf "(%s, %d)" (quote f.field_name) offset
+          | _ -> reject "No chosen offset for %s.%s" name f.field_name
+        in
+        if List.length fields <> List.length field_offsets then
+          reject "Wrong field count for %s" name;
+        let offsets = List.map2 field fields field_offsets in
+        ( alias,
+          Printf.sprintf "⟨%s, %s, %s, %s, %s⟩" (quote name) (quote target)
+            (chosen "size" name size)
+            (chosen "alignment" name align)
+            (list offsets) )
+    | [ (name, _) ] ->
+        reject "Expected a single-target struct layout for %s" name
+    | _ -> reject "Ambiguous local type matching %s" spec
+  in
+  let layouts = List.map select specs in
+  if
+    List.length (List.sort_uniq String.compare (List.map fst layouts))
+    <> List.length layouts
+  then reject "Duplicate control layout alias";
+  layouts
+
+let extract (crate : crate) dir functions data layout_specs =
+  let layouts = layouts crate layout_specs in
+  let items =
+    if layouts <> [] && functions = [] && data = [] then []
+    else select crate functions data
+  in
   let name = "Control_" ^ crate.name in
   if not (valid_name name) then
     reject "Expected an ASCII crate identifier for the output module";
@@ -331,13 +403,18 @@ let extract (crate : crate) dir functions data =
     (fun () ->
       let line fmt = Printf.fprintf out (fmt ^^ "\n") in
       line "-- Normal control flow extracted by Aeneas from Charon ULLBC.";
-      line "import Aeneas.Control%s\n" (if data = [] then "" else ".Data");
+      line "import Aeneas.Control%s\n"
+        (if data = [] && layouts = [] then "" else ".Data");
       line "open Aeneas.Control";
       line "namespace %s\n" name;
       line "set_option maxRecDepth 8192";
       line "set_option maxHeartbeats 4000000\n";
       (* Large array literals can use several GiB during Lean elaboration.
          Keep each expression small while preserving the original indices. *)
+      List.iter
+        (fun (alias, value) ->
+          line "def %s : Aeneas.Control.Data.Layout :=\n  %s\n" alias value)
+        layouts;
       let emit_table i prefix ty alias code =
         let chunk = 16 in
         let n = Array.length code in

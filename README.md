@@ -146,6 +146,12 @@ overflow modes, constructors and direct or indirect calls. Other values
 stay explicit as text. `Aeneas.Control.Data.at?` looks up a unique write
 to a place in one block and returns `none` on an ambiguous lookup.
 
+Use `-control-layout head=Packed` to emit `Control_flow.layout_head`
+for a local struct. It records the target, size, alignment and named
+field offsets in declaration order as chosen by this compiler. A
+missing, ambiguous, symbolic or multi-target layout fails extraction.
+Passing only layout selectors emits no function bodies.
+
 The [Lean library](backends/lean/Aeneas/Control.lean) defines paths over
 the emitted graph. A view labels operations and edges and may specify
 entry, exit, iteration and branch restrictions. `traces_exact` proves

@@ -12,6 +12,17 @@ an opaque operation is implied by observing it.
 -/
 namespace Aeneas.Control.Data
 
+/-- The layout chosen for a struct by the compiler on one target.
+Field offsets are measured in bytes in declaration order. This makes no
+claim about a different compiler, configuration or target. -/
+structure Layout where
+  name : String
+  target : String
+  size : Nat
+  alignment : Nat
+  fields : List (String × Nat)
+  deriving Repr, DecidableEq
+
 inductive Scalar where
   | bool | char
   | u8 | u16 | u32 | u64 | u128 | usize

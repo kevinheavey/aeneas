@@ -4,6 +4,12 @@ open Aeneas.Control Control_flow
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
+example : layout_head.size = 8 ∧ layout_head.alignment = 4 ∧
+    layout_head.fields = [("tag", 0), ("word", 4)] := by decide +kernel
+example : layout_payload.name = "flow::Packed" ∧ layout_payload.size = 5 ∧
+    layout_payload.alignment = 1 ∧ layout_payload.fields = [("tag", 0), ("word", 1)] := by
+  decide +kernel
+
 private def logCalls : View String where
   emit _ b := b.ops.filterMap fun op =>
     match op with

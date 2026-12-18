@@ -35,12 +35,21 @@ reject 'No local ULLBC body' -control-function missing "$tmp/flow.ullbc"
 reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/flow.ullbc"
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
 reject 'Unknown -control-data' -control-function choose=choose -control-data missing "$tmp/flow.ullbc"
+reject 'Expected -control-layout' -control-layout Padded "$tmp/flow.ullbc"
+reject 'No local type' -control-layout header=Missing "$tmp/flow.ullbc"
+reject 'Ambiguous local type' -control-layout 'header=P*' "$tmp/flow.ullbc"
+reject 'Expected a single-target struct' -control-layout h=NotRecord "$tmp/flow.ullbc"
+reject 'Duplicate control layout' -control-layout h=Padded -control-layout h=Packed "$tmp/flow.ullbc"
+extract -control-layout h=Packed "$tmp/flow.ullbc"
+grep -Fq 'def layout_h' "$tmp/out/Control_flow.lean"
+grep -Fq '  []' "$tmp/out/Control_flow.lean"
 extract -control-function fields=fields -control-data fields "$tmp/wrap.ullbc"
 grep -Fq '.binary (.add .wrap)' "$tmp/out/Control_flow.lean"
 extract -control-function choose=choose -control-function 'classify=class*' \
     -control-function cycle=cycle -control-function other=other::check \
     -control-function adv=advance -control-data adv \
     -control-function fields=fields -control-data fields \
+    -control-layout head=Padded -control-layout payload=Packed \
     -control-function indirect=indirect -control-data indirect "$tmp/flow.ullbc"
 # Also run the ordinary functional backend on Charon's compact LLBC.
 "$charon" rustc --preset=aeneas --sysroot default --no-code-duplication \

@@ -39,3 +39,19 @@ pub fn fields(x: u32) -> (u16, u32, i64) {
 pub fn indirect(f: fn(bool) -> bool, x: bool) -> bool {
     f(!x)
 }
+
+#[repr(C)]
+pub struct Padded {
+    pub tag: u8,
+    pub word: u32,
+}
+
+#[repr(C, packed)]
+pub struct Packed {
+    pub tag: u8,
+    pub word: u32,
+}
+
+pub enum NotRecord {
+    Empty,
+}
