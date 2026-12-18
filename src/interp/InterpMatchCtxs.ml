@@ -120,15 +120,25 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
     RAbsUniqueBorrow.register_mapping
       (binding_to_string abs_id_to_string uborrow_to_string)
       false abs_to_borrows abs.abs_id (pm, bid, sid);
-    RAbsBorrow.register_mapping
-      (binding_to_string abs_id_to_string borrow_to_string)
-      false abs_to_non_unique_borrows abs.abs_id (pm, bid);
     RUniqueBorrowAbs.register_mapping
       (binding_to_string uborrow_to_string abs_id_to_string)
       true borrow_to_abs (pm, bid, sid) abs.abs_id;
-    RBorrowAbs.register_mapping
-      (binding_to_string borrow_to_string abs_id_to_string)
-      false non_unique_borrow_to_abs (pm, bid) abs.abs_id
+    (* A merge can collect several shared copies of the same loan
+       (e.g. both halves of a slice). The maps above distinguish
+       the copies by [sid]. The two maps below forget [sid] and
+       contain each (abstraction, loan) pair just once. *)
+    let seen =
+      Option.is_some sid
+      && MarkedBorrowId.Set.mem (pm, bid)
+           (AbsId.Map.find abs.abs_id !abs_to_non_unique_borrows)
+    in
+    if not seen then (
+      RAbsBorrow.register_mapping
+        (binding_to_string abs_id_to_string borrow_to_string)
+        false abs_to_non_unique_borrows abs.abs_id (pm, bid);
+      RBorrowAbs.register_mapping
+        (binding_to_string borrow_to_string abs_id_to_string)
+        false non_unique_borrow_to_abs (pm, bid) abs.abs_id)
   in
 
   let register_loan_id (abs : abs) pm bid =

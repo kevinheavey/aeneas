@@ -2445,12 +2445,21 @@ let reorder_loans_borrows_in_fresh_abs (span : Meta.span) (allow_markers : bool)
          borrows, borrow projectors, loans, loan projectors
        (all sorted by increasing id)
     *)
-    let get_borrow_id (av : tavalue) : BorrowId.id =
+    (* Distinct shared copies may have the same underlying loan.
+       Keep the original loan order, breaking ties by copy id. *)
+    let get_borrow_id (av : tavalue) : borrow_id * shared_borrow_id option =
       match av.value with
-      | ABorrow (AMutBorrow (pm, bid, _) | ASharedBorrow (pm, bid, _)) ->
+      | ABorrow (AMutBorrow (pm, bid, _)) ->
           [%sanity_check] span (allow_markers || pm = PNone);
-          bid
+          (bid, None)
+      | ABorrow (ASharedBorrow (pm, bid, sid)) ->
+          [%sanity_check] span (allow_markers || pm = PNone);
+          (bid, Some sid)
       | _ -> [%craise] span ("Unexpected value: " ^ tavalue_to_string ctx av)
+    in
+    let compare_copy (x, sx) (y, sy) =
+      let c = compare_borrow_id x y in
+      if c <> 0 then c else Option.compare compare_shared_borrow_id sx sy
     in
     let get_loan_id (av : tavalue) : BorrowId.id =
       match av.value with
@@ -2492,7 +2501,7 @@ let reorder_loans_borrows_in_fresh_abs (span : Meta.span) (allow_markers : bool)
       let values = List.map (fun v -> (get_id v, v)) values in
       List.map snd (List.stable_sort (compare_pair compare_id) values)
     in
-    let aborrows = reorder get_borrow_id compare_borrow_id aborrows in
+    let aborrows = reorder get_borrow_id compare_copy aborrows in
     let borrow_projs =
       reorder get_symbolic_id compare_symbolic_value_id borrow_projs
     in

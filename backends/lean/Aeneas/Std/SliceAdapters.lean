@@ -8,6 +8,25 @@ public section
 namespace Aeneas.Std
 open Result
 
+/-- Both arguments are already evaluated. The prediction hint cannot
+change which value is selected. -/
+@[expose, rust_fun "core::hint::select_unpredictable"]
+def core.hint.select_unpredictable {T : Type _} (b : Bool) (yes no : T) : Result T :=
+  ok (if b then yes else no)
+
+@[step]
+theorem core.hint.select_unpredictable.spec {T : Type _} (b : Bool) (yes no : T) :
+    core.hint.select_unpredictable b yes no ⦃ x => x = if b then yes else no ⦄ := by
+  simp [core.hint.select_unpredictable]
+
+@[expose, rust_fun "core::slice::{[@T]}::first"]
+def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) := ok s.val.head?
+
+@[step]
+theorem core.slice.Slice.first.spec {T : Type _} (s : Slice T) :
+    core.slice.Slice.first s ⦃ x => x = s.val.head? ⦄ := by
+  simp [core.slice.Slice.first]
+
 @[expose, simp, rust_fun "core::bool::{bool}::then_some"]
 def core.bool.Bool.then_some {T : Type _} (b : Bool) (x : T) : Result (Option T) :=
   ok (if b then some x else none)
