@@ -1428,6 +1428,10 @@ let lean_builtin_funs =
       "core.num.nonzero.RemU64NonZeroU64.rem";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 696 *)
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 52 *)
+    mk_fun "core::num::{i128}::wrapping_div" "core.num.I128.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 89 *)
+    mk_fun "core::num::{i128}::wrapping_rem" "core.num.I128.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 46 *)
     mk_fun "core::num::{i128}::wrapping_shl" "core.num.I128.wrapping_shl"
       ~can_fail:false;
@@ -1436,6 +1440,10 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 678 *)
     mk_fun "core::num::{i16}::cast_unsigned" "core.num.I16.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 49 *)
+    mk_fun "core::num::{i16}::wrapping_div" "core.num.I16.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 86 *)
+    mk_fun "core::num::{i16}::wrapping_rem" "core.num.I16.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 43 *)
     mk_fun "core::num::{i16}::wrapping_shl" "core.num.I16.wrapping_shl"
       ~can_fail:false;
@@ -1444,6 +1452,10 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 684 *)
     mk_fun "core::num::{i32}::cast_unsigned" "core.num.I32.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 50 *)
+    mk_fun "core::num::{i32}::wrapping_div" "core.num.I32.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 87 *)
+    mk_fun "core::num::{i32}::wrapping_rem" "core.num.I32.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 44 *)
     mk_fun "core::num::{i32}::wrapping_shl" "core.num.I32.wrapping_shl"
       ~can_fail:false;
@@ -1452,6 +1464,10 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 690 *)
     mk_fun "core::num::{i64}::cast_unsigned" "core.num.I64.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 51 *)
+    mk_fun "core::num::{i64}::wrapping_div" "core.num.I64.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 88 *)
+    mk_fun "core::num::{i64}::wrapping_rem" "core.num.I64.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 45 *)
     mk_fun "core::num::{i64}::wrapping_shl" "core.num.I64.wrapping_shl"
       ~can_fail:false;
@@ -1460,6 +1476,10 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 672 *)
     mk_fun "core::num::{i8}::cast_unsigned" "core.num.I8.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 48 *)
+    mk_fun "core::num::{i8}::wrapping_div" "core.num.I8.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 85 *)
+    mk_fun "core::num::{i8}::wrapping_rem" "core.num.I8.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 42 *)
     mk_fun "core::num::{i8}::wrapping_shl" "core.num.I8.wrapping_shl"
       ~can_fail:false;
@@ -1468,6 +1488,10 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 702 *)
     mk_fun "core::num::{isize}::cast_unsigned" "core.num.Isize.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 53 *)
+    mk_fun "core::num::{isize}::wrapping_div" "core.num.Isize.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 90 *)
+    mk_fun "core::num::{isize}::wrapping_rem" "core.num.Isize.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 47 *)
     mk_fun "core::num::{isize}::wrapping_shl" "core.num.Isize.wrapping_shl"
       ~can_fail:false;
@@ -1488,6 +1512,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 83 *)
     mk_fun "core::num::{u128}::next_power_of_two"
       "core.num.U128.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 46 *)
+    mk_fun "core::num::{u128}::wrapping_div" "core.num.U128.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 83 *)
+    mk_fun "core::num::{u128}::wrapping_rem" "core.num.U128.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 40 *)
     mk_fun "core::num::{u128}::wrapping_shl" "core.num.U128.wrapping_shl"
       ~can_fail:false;
@@ -1508,6 +1536,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 71 *)
     mk_fun "core::num::{u16}::next_power_of_two"
       "core.num.U16.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 43 *)
+    mk_fun "core::num::{u16}::wrapping_div" "core.num.U16.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 80 *)
+    mk_fun "core::num::{u16}::wrapping_rem" "core.num.U16.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 37 *)
     mk_fun "core::num::{u16}::wrapping_shl" "core.num.U16.wrapping_shl"
       ~can_fail:false;
@@ -1528,6 +1560,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 75 *)
     mk_fun "core::num::{u32}::next_power_of_two"
       "core.num.U32.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 44 *)
+    mk_fun "core::num::{u32}::wrapping_div" "core.num.U32.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 81 *)
+    mk_fun "core::num::{u32}::wrapping_rem" "core.num.U32.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 38 *)
     mk_fun "core::num::{u32}::wrapping_shl" "core.num.U32.wrapping_shl"
       ~can_fail:false;
@@ -1548,8 +1584,12 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 79 *)
     mk_fun "core::num::{u64}::next_power_of_two"
       "core.num.U64.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 45 *)
+    mk_fun "core::num::{u64}::wrapping_div" "core.num.U64.wrapping_div";
     (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 15 *)
     mk_fun "core::num::{u64}::wrapping_neg" "core.num.U64.wrapping_neg";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 82 *)
+    mk_fun "core::num::{u64}::wrapping_rem" "core.num.U64.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 39 *)
     mk_fun "core::num::{u64}::wrapping_shl" "core.num.U64.wrapping_shl"
       ~can_fail:false;
@@ -1572,6 +1612,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 11 *)
     mk_fun "core::num::{u8}::to_ascii_lowercase"
       "core.num.U8.to_ascii_lowercase";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 42 *)
+    mk_fun "core::num::{u8}::wrapping_div" "core.num.U8.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 79 *)
+    mk_fun "core::num::{u8}::wrapping_rem" "core.num.U8.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 36 *)
     mk_fun "core::num::{u8}::wrapping_shl" "core.num.U8.wrapping_shl"
       ~can_fail:false;
@@ -1593,6 +1637,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 87 *)
     mk_fun "core::num::{usize}::next_power_of_two"
       "core.num.Usize.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 47 *)
+    mk_fun "core::num::{usize}::wrapping_div" "core.num.Usize.wrapping_div";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 84 *)
+    mk_fun "core::num::{usize}::wrapping_rem" "core.num.Usize.wrapping_rem";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 41 *)
     mk_fun "core::num::{usize}::wrapping_shl" "core.num.Usize.wrapping_shl"
       ~can_fail:false;
