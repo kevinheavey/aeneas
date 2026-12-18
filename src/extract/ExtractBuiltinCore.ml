@@ -9,6 +9,10 @@ include ExtractName (* TODO: only open? *)
 
 let log = Logging.builtin_log
 
+(** Constructor emitted for Lean [rust_const] attributes. *)
+let mk_global rust_name extract_name ~can_fail : Pure.builtin_global_info =
+  { rust_name; extract_name; can_fail }
+
 (** Small utility to memoize some computations *)
 let mk_memoized (f : unit -> 'a) : unit -> 'a =
   let r = ref None in

@@ -306,4 +306,63 @@ def core.convert.num.TryFromI32I64.try_from (i : I64) :
   if h : -2^31 ≤ i.val ∧ i.val < 2^31 then ok (.Ok (.ofIntCore i.val h))
   else ok (.Err ())
 
+
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::map_or"]
+def core.option.Option.map_or {T U F : Type _}
+    (fnOnce : core.ops.function.FnOnce F T U) (x : Option T) (fallback : U) (f : F) :
+    Result U :=
+  match x with
+  | none => ok fallback
+  | some a => fnOnce.call_once f a
+
+-- This is the consuming array iterator. It moves the values out in
+-- increasing index order and remains exhausted after returning None.
+@[rust_type "core::array::iter::IntoIter" (body := .opaque)]
+structure core.array.iter.IntoIter (T : Type _) (_N : Usize) where
+  remaining : List T
+
+@[expose, rust_fun
+  "core::array::iter::{core::iter::traits::collect::IntoIterator<[@T; @N], @T, core::array::iter::IntoIter<@T, @N>>}::into_iter"]
+def core.array.iter.IntoIter.into_iter {T : Type _} {N : Usize} (a : Array T N) :
+    Result (core.array.iter.IntoIter T N) :=
+  ok ⟨a.val⟩
+
+@[expose, rust_fun
+  "core::array::iter::{core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, @N>, @T>}::next"]
+def core.array.iter.IntoIter.next {T : Type _} {N : Usize} (it : core.array.iter.IntoIter T N) :
+    Result (Option T × core.array.iter.IntoIter T N) :=
+  match it.remaining with
+  | [] => ok (none, it)
+  | x :: xs => ok (some x, ⟨xs⟩)
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, @N>, @T>"]
+def core.iter.traits.iterator.IteratorIntoIterArray (T : Type _) (N : Usize) :
+    core.iter.traits.iterator.Iterator (core.array.iter.IntoIter T N) T where
+  next := core.array.iter.IntoIter.next
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::collect::IntoIterator<[@T; @N], @T, core::array::iter::IntoIter<@T, @N>>"]
+def core.iter.traits.collect.IntoIteratorArray (T : Type _) (N : Usize) :
+    core.iter.traits.collect.IntoIterator (Array T N) T (core.array.iter.IntoIter T N) where
+  iteratorInst := core.iter.traits.iterator.IteratorIntoIterArray T N
+  into_iter := core.array.iter.IntoIter.into_iter
+
+
+@[expose, rust_fun "core::result::{core::result::Result<@T, @E>}::is_ok_and"]
+def core.result.Result.is_ok_and {T E F : Type _}
+    (fnOnce : core.ops.function.FnOnce F T Bool) (r : core.result.Result T E) (f : F) :
+    Std.Result Bool :=
+  match r with
+  | .Err _ => .ok false
+  | .Ok x => fnOnce.call_once f x
+
+@[expose, rust_fun
+  "core::convert::num::{core::convert::TryFrom<u32, i64, core::num::error::TryFromIntError>}::try_from"]
+def core.convert.num.TryFromU32I64.try_from (i : I64) :
+    Result (core.result.Result U32 core.num.error.TryFromIntError) :=
+  if h : 0 ≤ i.val ∧ i.val < 2^32 then
+    ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^32; omega)))
+  else ok (.Err ())
+
 end Aeneas.Std

@@ -107,3 +107,53 @@ mod tests {
         super::sort_numbers();
     }
 }
+
+pub fn minimum(value: u64) -> NonZeroU64 {
+    NonZeroU64::new(value).unwrap_or(NonZeroU64::MIN)
+}
+
+pub fn padding(x: u64, a: u64) -> u64 {
+    let a = minimum(a);
+    if a.is_power_of_two() {
+        x.wrapping_neg() & (a.get() - 1)
+    } else {
+        let r = x % a;
+        if r == 0 {
+            0
+        } else {
+            a.get() - r
+        }
+    }
+}
+
+pub fn sum(xs: [u32; 4]) -> u64 {
+    let mut result = 0u64;
+    for x in xs {
+        result += x as u64;
+    }
+    result
+}
+
+pub fn fits(x: i64, y: Option<u32>) -> bool {
+    u32::try_from(x).is_ok_and(|n| y.map_or(false, |m| n == m))
+}
+
+#[verify::test]
+pub fn test_examples() {
+    assert!(minimum(0).get() == 1);
+    assert!(minimum(3).get() == 3);
+    assert!(padding(7, 8) == 1);
+    assert!(padding(7, 11) == 4);
+    assert!(padding(12, 6) == 0);
+    assert!(padding(u64::MAX, 2) == 1);
+    assert!(sum([1, 2, 3, 4]) == 10);
+    assert!(!fits(-1, Some(u32::MAX)));
+    assert!(!fits(4294967296, Some(0)));
+    assert!(fits(3, Some(3)));
+    assert!(!fits(3, None));
+}
+
+#[test]
+fn native() {
+    test_examples();
+}

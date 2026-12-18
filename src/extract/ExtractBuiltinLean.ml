@@ -19,6 +19,8 @@ let lean_builtin_types =
       ~kind:(KStruct [ ("size", Some "size"); ("align", Some "align") ]);
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 126 *)
     mk_type "core::array::TryFromSliceError" "core.array.TryFromSliceError";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 320 *)
+    mk_type "core::array::iter::IntoIter" "core.array.iter.IntoIter";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 62 *)
     mk_type "core::cmp::Ordering" "Ordering"
       ~kind:
@@ -230,7 +232,14 @@ let lean_builtin_types =
     mk_type "fearless_simd::generated::sse2::Sse2" "FearlessSimd.Sse2";
   ]
 
-let lean_builtin_consts = []
+let lean_builtin_consts =
+  [
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 19 *)
+    mk_global
+      "core::num::nonzero::{core::num::nonzero::NonZero<u64, \
+       core::num::niche_types::NonZeroU64Inner>}::MIN"
+      "core.num.nonzero.NonZeroU64.MIN" ~can_fail:false;
+  ]
 
 let lean_builtin_funs =
   [
@@ -423,6 +432,16 @@ let lean_builtin_funs =
       "core.array.equality.SliceArray.ne";
     (* file: "Aeneas/Std/Array/FromFn.lean", line: 20 *)
     mk_fun "core::array::from_fn" "core.array.from_fn";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 324 *)
+    mk_fun
+      "core::array::iter::{core::iter::traits::collect::IntoIterator<[@T; @N], \
+       @T, core::array::iter::IntoIter<@T, @N>>}::into_iter"
+      "core.array.iter.IntoIter.into_iter";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 330 *)
+    mk_fun
+      "core::array::iter::{core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, \
+       @N>, @T>}::next"
+      "core.array.iter.IntoIter.next";
     (* file: "Aeneas/Std/Array/Array.lean", line: 165 *)
     mk_fun "core::array::repeat" "Array.repeat"
       ~keep_trait_clauses:(Some [ false ]) ~can_fail:false ~lift:false;
@@ -606,6 +625,11 @@ let lean_builtin_funs =
       "core::convert::num::{core::convert::TryFrom<i32, i64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromI32I64.try_from";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 360 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<u32, i64, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromU32I64.try_from";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 31 *)
     mk_fun "core::convert::{core::convert::From<@T, @T>}::from"
       "core.convert.FromSame.from" ~can_fail:false;
@@ -1032,6 +1056,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 85 *)
     mk_fun "core::fmt::{core::fmt::Formatter<'a>}::write_str"
       "core.fmt.Formatter.write_str";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 12 *)
+    mk_fun "core::hint::must_use" "core.hint.must_use";
     (* file: "Aeneas/Std/Core/Discriminant.lean", line: 28 *)
     mk_fun "core::intrinsics::discriminant_value"
       "core.intrinsics.discriminant_value";
@@ -1364,6 +1390,17 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 38 *)
     mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::new"
       "core.num.nonzero.NonZero.new";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 24 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<u64, \
+       core::num::niche_types::NonZeroU64Inner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroU64.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 30 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<u64, \
+       core::num::nonzero::NonZero<u64, \
+       core::num::niche_types::NonZeroU64Inner>, u64>}::rem"
+      "core.num.nonzero.RemU64NonZeroU64.rem";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 696 *)
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 46 *)
@@ -1462,6 +1499,8 @@ let lean_builtin_funs =
     mk_fun "core::num::{u64}::is_multiple_of" "core.num.U64.is_multiple_of";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 26 *)
     mk_fun "core::num::{u64}::is_power_of_two" "core.num.U64.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 15 *)
+    mk_fun "core::num::{u64}::wrapping_neg" "core.num.U64.wrapping_neg";
     (* file: "Aeneas/Std/Scalar/WrappingOps/Shl.lean", line: 39 *)
     mk_fun "core::num::{u64}::wrapping_shl" "core.num.U64.wrapping_shl"
       ~can_fail:false;
@@ -1597,6 +1636,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 41 *)
     mk_fun "core::option::{core::option::Option<@T>}::map"
       "core.option.Option.map";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 310 *)
+    mk_fun "core::option::{core::option::Option<@T>}::map_or"
+      "core.option.Option.map_or";
     (* file: "Aeneas/Std/Core/CoreOption.lean", line: 24 *)
     mk_fun "core::option::{core::option::Option<@T>}::ok_or"
       "core.option.Option.ok_or";
@@ -1667,6 +1709,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 76 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::is_ok"
       "core.result.Result.is_ok";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 352 *)
+    mk_fun "core::result::{core::result::Result<@T, @E>}::is_ok_and"
+      "core.result.Result.is_ok_and";
     (* file: "Aeneas/Std/Core/CoreResult.lean", line: 14 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::map"
       "core.result.Result.map";
@@ -2420,6 +2465,11 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 203 *)
     mk_trait_impl "core::iter::traits::collect::IntoIterator<@I, @Item, @I>"
       "core.iter.traits.collect.IntoIterator.Blanket";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 344 *)
+    mk_trait_impl
+      "core::iter::traits::collect::IntoIterator<[@T; @N], @T, \
+       core::array::iter::IntoIter<@T, @N>>"
+      "core.iter.traits.collect.IntoIteratorArray";
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 42 *)
     mk_trait_impl
       "core::iter::traits::collect::IntoIterator<alloc::vec::Vec<@T>, @T, \
@@ -2437,6 +2487,11 @@ let lean_builtin_trait_impls =
        @A>, @T>"
       "core.iter.traits.iterator.IteratorVecIntoIter"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 338 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, \
+       @N>, @T>"
+      "core.iter.traits.iterator.IteratorIntoIterArray";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 561 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, \

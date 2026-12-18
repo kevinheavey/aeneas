@@ -9,6 +9,7 @@ public import Aeneas.Std.PrimitivesLemmas
 public import Aeneas.Std.RawPtr
 public import Aeneas.Std.Scalar
 public import Aeneas.Std.Scalar.NonZero
+public import Aeneas.Std.Scalar.NonZeroOps
 public import Aeneas.Std.Slice
 public import Aeneas.Std.FearlessSimd
 public import Aeneas.Std.SliceDef

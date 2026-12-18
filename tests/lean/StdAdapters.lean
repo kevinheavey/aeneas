@@ -398,4 +398,157 @@ def slices : Result Unit := do
 /- Unit test for [std_adapters::slices] -/
 #guard (slices).reducesTo ()
 
+/-- [std_adapters::minimum]:
+    Source: 'tests/src/std_adapters.rs', lines 111:0-113:1
+    Visibility: public -/
+def minimum
+  (value : Std.U64) :
+  Result (core.num.nonzero.NonZero Std.U64
+    core.num.niche_types.NonZeroU64Inner)
+  := do
+  let o ←
+    core.num.nonzero.NonZero.new core.num.nonzero.ZeroablePrimitiveU64 value
+  ok (core.option.Option.unwrap_or o core.num.nonzero.NonZeroU64.MIN)
+
+/-- [std_adapters::padding]:
+    Source: 'tests/src/std_adapters.rs', lines 115:0-127:1
+    Visibility: public -/
+def padding (x : Std.U64) (a : Std.U64) : Result Std.U64 := do
+  let a1 ← minimum a
+  let b ← core.num.nonzero.NonZeroU64.is_power_of_two a1
+  if b
+  then
+    let i ← core.num.U64.wrapping_neg x
+    let i1 ←
+      core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 a1
+    let i2 ← i1 - 1#u64
+    ok (i &&& i2)
+  else
+    let r ← core.num.nonzero.RemU64NonZeroU64.rem x a1
+    if r = 0#u64
+    then ok 0#u64
+    else
+      let i ←
+        core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 a1
+      i - r
+
+/-- [std_adapters::sum]: loop body 0:
+    Source: 'tests/src/std_adapters.rs', lines 131:4-133:5
+    Visibility: public -/
+@[rust_loop_body]
+def sum_loop.body
+  (iter : core.array.iter.IntoIter Std.U32 4#usize) (result : Std.U64) :
+  Result (ControlFlow ((core.array.iter.IntoIter Std.U32 4#usize) × Std.U64)
+    Std.U64)
+  := do
+  let (o, iter1) ← core.array.iter.IntoIter.next iter
+  match o with
+  | none => ok (done result)
+  | some x =>
+    let i ← lift (UScalar.cast .U64 x)
+    let result1 ← result + i
+    ok (cont (iter1, result1))
+
+/-- [std_adapters::sum]: loop 0:
+    Source: 'tests/src/std_adapters.rs', lines 131:4-133:5
+    Visibility: public -/
+@[rust_loop]
+def sum_loop
+  (iter : core.array.iter.IntoIter Std.U32 4#usize) (result : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (iter1, result1) => sum_loop.body iter1 result1)
+    (iter, result)
+
+/-- [std_adapters::sum]:
+    Source: 'tests/src/std_adapters.rs', lines 129:0-135:1
+    Visibility: public -/
+def sum (xs : Array Std.U32 4#usize) : Result Std.U64 := do
+  let iter ← core.array.iter.IntoIter.into_iter xs
+  sum_loop iter 0#u64
+
+/-- [std_adapters::fits::{closure}]
+    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+@[reducible]
+def fits.closure := Option Std.U32
+
+/-- [std_adapters::fits::{closure}::{closure}]
+    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+@[reducible]
+def fits.closure.closure := Std.U32
+
+/-- [std_adapters::fits::{closure}::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}::{closure}<'_0, '_1>}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+def fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
+  (c : fits.closure.closure) (tupled_args : Std.U32) : Result Bool := do
+  ok (c = tupled_args)
+
+/-- Trait implementation: [std_adapters::fits::{closure}::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}::{closure}<'_0, '_1>}]
+    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+@[reducible]
+def fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
+  core.ops.function.FnOnce fits.closure.closure Std.U32 Bool := {
+  call_once :=
+    fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
+}
+
+/-- [std_adapters::fits::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}<'_0>}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
+  (c : fits.closure) (tupled_args : Std.U32) : Result Bool := do
+  core.option.Option.map_or
+    fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool c false
+    tupled_args
+
+/-- Trait implementation: [std_adapters::fits::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}<'_0>}]
+    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+@[reducible]
+def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
+  core.ops.function.FnOnce fits.closure Std.U32 Bool := {
+  call_once := fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
+}
+
+/-- [std_adapters::fits]:
+    Source: 'tests/src/std_adapters.rs', lines 137:0-139:1
+    Visibility: public -/
+def fits (x : Std.I64) (y : Option Std.U32) : Result Bool := do
+  let r ← core.convert.num.TryFromU32I64.try_from x
+  core.result.Result.is_ok_and
+    fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool r y
+
+/-- [std_adapters::test_examples]:
+    Source: 'tests/src/std_adapters.rs', lines 142:0-154:1
+    Visibility: public -/
+def test_examples : Result Unit := do
+  let nz ← minimum 0#u64
+  let i ←
+    core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 nz
+  massert (i = 1#u64)
+  let nz1 ← minimum 3#u64
+  let i1 ←
+    core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 nz1
+  massert (i1 = 3#u64)
+  let i2 ← padding 7#u64 8#u64
+  massert (i2 = 1#u64)
+  let i3 ← padding 7#u64 11#u64
+  massert (i3 = 4#u64)
+  let i4 ← padding 12#u64 6#u64
+  massert (i4 = 0#u64)
+  let i5 ← padding core.num.U64.MAX 2#u64
+  massert (i5 = 1#u64)
+  let i6 ← sum (Array.make 4#usize [ 1#u32, 2#u32, 3#u32, 4#u32 ])
+  massert (i6 = 10#u64)
+  let b ← fits (-1)#i64 (some core.num.U32.MAX)
+  massert (¬ b)
+  let b1 ← fits 4294967296#i64 (some 0#u32)
+  massert (¬ b1)
+  let b2 ← fits 3#i64 (some 3#u32)
+  massert b2
+  let b3 ← fits 3#i64 none
+  massert (¬ b3)
+
+/- Unit test for [std_adapters::test_examples] -/
+#guard (test_examples).reducesTo ()
+
 end std_adapters
