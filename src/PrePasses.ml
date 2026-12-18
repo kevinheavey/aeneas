@@ -2265,7 +2265,8 @@ let simplify_trait_calls (crate : crate) : crate =
   let impls_to_explore = ref [] in
   let used_funs = ref FunDeclId.TreeSet.empty in
 
-  (* First explore the transparent functions *)
+  (* An explicit Charon --start-from is a root even in a dependency. It need
+     not have any incoming calls from the local crate. *)
   let visitor =
     object
       inherit [_] iter_statement
@@ -2281,7 +2282,8 @@ let simplify_trait_calls (crate : crate) : crate =
   in
   FunDecls.iter
     (fun _ (f : fun_decl) ->
-      if f.item_meta.is_local then visitor#visit_fun_decl_id () f.def_id;
+      if f.item_meta.is_local || f.item_meta.started_from then
+        visitor#visit_fun_decl_id () f.def_id;
       match f.body with
       | StructuredBody body -> visitor#visit_block () body.body
       | TargetDispatchBody targets ->
@@ -2307,10 +2309,11 @@ let simplify_trait_calls (crate : crate) : crate =
         d.methods)
     crate.trait_decls;
 
-  (* Add the local trait impls *)
+  (* Add local and explicitly selected trait impls. *)
   TraitImpls.iter
     (fun _ (d : trait_impl) ->
-      if d.item_meta.is_local then visitor#visit_trait_impl_id () d.def_id)
+      if d.item_meta.is_local || d.item_meta.started_from then
+        visitor#visit_trait_impl_id () d.def_id)
     crate.trait_impls;
 
   (* Explore the impls *)

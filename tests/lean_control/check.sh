@@ -56,6 +56,16 @@ extract -control-function choose=choose -control-function 'classify=class*' \
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# Dependency roots selected by name must survive trait-call simplification,
+# even when there is no incoming edge from the local crate.
+rustc --crate-name dep --crate-type lib --edition 2024 -Zalways-encode-mir \
+    dependency.rs -o "$tmp/libdep.rlib"
+echo 'extern crate dep;' > "$tmp/roots.rs"
+"$charon" rustc --preset=aeneas --sysroot default --start-from dep::selected \
+    --start-from '{impl dep::Flip for dep::Flag}' --include dep --dest-file "$tmp/roots.llbc" -- \
+    --crate-name roots --crate-type lib --edition 2024 --extern "dep=$tmp/libdep.rlib" "$tmp/roots.rs"
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
+    -dest "$tmp/out" "$tmp/roots.llbc"
 # A mixed-use intrinsic must stay raw. Do not implement a value-returning
 # comparison with the elaboration for a zero test.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/mixed.llbc" -- \
@@ -66,7 +76,7 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
-cp ForwardProofs.lean Proofs.lean "$tmp/out/"
+cp RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -77,3 +87,5 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true Proofs.lean
 "$lean" -DwarningAsError=true -o Forward.olean Forward.lean
 "$lean" -DwarningAsError=true ForwardProofs.lean
+"$lean" -DwarningAsError=true -o Roots.olean Roots.lean
+"$lean" -DwarningAsError=true RootProofs.lean
