@@ -27,3 +27,15 @@ pub fn check(text: &str) -> bool {
 pub mod other {
     pub fn check() {}
 }
+
+pub fn advance(x: u16) -> Option<u16> {
+    (x & 0x7fff).checked_add(1)
+}
+
+pub fn fields(x: u32) -> (u16, u32, i64) {
+    (x as u16, x + 16, -7)
+}
+
+pub fn indirect(f: fn(bool) -> bool, x: bool) -> bool {
+    f(!x)
+}

@@ -29,3 +29,23 @@ example : traces fn_cycle arms 10 = none := by decide
 example : traces fn_cycle { arms with entry := 1, iteration := true } 10 =
     some [[.arm "false"], [.arm "true"]] := by decide
 example : traces fn_cycle logCalls 10 = some [[]] := by decide
+
+open Aeneas.Control.Data
+
+example : at? data_fn_adv 0 "_2" =
+    some (.binary .and (.move "_3" .u16) (.int .u16 32767)) := by decide
+
+example : at? data_fn_adv 0 "_0" =
+    some (.call "core::num::{u16}::checked_add" [.move "_2" .u16, .int .u16 1]) := by decide
+
+example : at? data_fn_fields 0 "_2" = some (.cast .u16 (.move "_3" .u32)) := by decide
+example : at? data_fn_fields 0 "_6" =
+    some (.binary (.add .panic) (.copy "_5" .u32) (.int .u32 16)) := by decide
+example : at? data_fn_fields 0 "_0" = some (.construct "()<u16, u32, i64>" none
+    [.move "_2" .u16, .move "_4" .u32, .int .i64 (-7)]) := by decide
+
+example : at? data_fn_indirect 0 "_0" =
+    some (.indirect (.move "_3" .other) [.move "_4" .bool]) := by decide
+example : at? data_fn_indirect 5 "_0" = none := by decide
+example : at? #[some [⟨"x", .use (.bool true)⟩, ⟨"x", .use (.bool false)⟩]] 0 "x" = none :=
+  by decide

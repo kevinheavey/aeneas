@@ -12,10 +12,11 @@ frontend() {
     local name=$1
     shift
     "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/$name" "$@" -- \
-        --crate-name flow --crate-type lib --edition 2024 flow.rs
+        --crate-name flow --crate-type lib --edition 2024 -C "overflow-checks=${overflow:-yes}" flow.rs
 }
 frontend flow.ullbc --ullbc
 frontend flow.llbc
+overflow=no frontend wrap.ullbc --ullbc
 extract() {
     "$aeneas" -backend lean -lean-control -dest "$tmp/out" "$@"
 }
@@ -33,8 +34,14 @@ reject 'Ambiguous' -control-function check "$tmp/flow.ullbc"
 reject 'No local ULLBC body' -control-function missing "$tmp/flow.ullbc"
 reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/flow.ullbc"
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
+reject 'Unknown -control-data' -control-function choose=choose -control-data missing "$tmp/flow.ullbc"
+extract -control-function fields=fields -control-data fields "$tmp/wrap.ullbc"
+grep -Fq '.binary (.add .wrap)' "$tmp/out/Control_flow.lean"
 extract -control-function choose=choose -control-function 'classify=class*' \
-    -control-function cycle=cycle -control-function other=other::check "$tmp/flow.ullbc"
+    -control-function cycle=cycle -control-function other=other::check \
+    -control-function adv=advance -control-data adv \
+    -control-function fields=fields -control-data fields \
+    -control-function indirect=indirect -control-data indirect "$tmp/flow.ullbc"
 # Also run the ordinary functional backend on Charon's compact LLBC.
 "$charon" rustc --preset=aeneas --sysroot default --no-code-duplication \
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs

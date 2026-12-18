@@ -124,7 +124,7 @@ scanner entry points.
 For protocols that call the OS or other opaque services, Aeneas can
 extract the normal-return graph before structured control-flow recovery.
 This keeps shared successors and loop back edges. For example, after
-building `Aeneas.Control` in `backends/lean`, run
+running `lake build Aeneas.Control.Data` in `backends/lean`, run
 
 ```sh
 charon rustc --preset=aeneas --sysroot default --ullbc --dest-file flow.ullbc -- \
@@ -137,6 +137,14 @@ This emits `Control_flow.lean` with `Control_flow.fn_dispatch`. Repeat
 suffix. A star matches any text, which is useful for trait arguments.
 Each selection must have exactly one match. Omitting the selectors
 extracts all local functions with ULLBC bodies.
+
+For a selected function, add `-control-data dispatch` to also emit
+`Control_flow.data_fn_dispatch`. Each row records that block’s assignments
+and calls in order. The [operand types](backends/lean/Aeneas/Control/Data.lean)
+distinguish copies, moves, reads, signed and unsigned widths, scalar casts,
+overflow modes, constructors and direct or indirect calls. Other values
+stay explicit as text. `Aeneas.Control.Data.at?` looks up a unique write
+to a place in one block and returns `none` on an ambiguous lookup.
 
 The [Lean library](backends/lean/Aeneas/Control.lean) defines paths over
 the emitted graph. A view labels operations and edges and may specify

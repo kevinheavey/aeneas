@@ -71,6 +71,7 @@ let () =
   let print_llbc = ref false in
   let lean_control = ref false in
   let control_functions = ref [] in
+  let control_data = ref [] in
 
   let set_max_heartbeats = ref false in
   let set_max_recdepth = ref false in
@@ -154,6 +155,10 @@ let () =
         Arg.String (fun s -> control_functions := s :: !control_functions),
         " [alias=]path Select a unique path suffix for -lean-control (* \
          matches any text, repeatable)" );
+      ( "-control-data",
+        Arg.String (fun s -> control_data := s :: !control_data),
+        " alias Also extract typed writes for this -control-function alias \
+         (repeatable)" );
       ("-print-llbc", Arg.Set print_llbc, " Print the imported LLBC");
       ( "-abort-on-error",
         Arg.Set fail_hard,
@@ -598,8 +603,8 @@ let () =
     if !opt_backend <> Some Lean || !borrow_check then (
       log#error "-lean-control requires -backend lean";
       exit 1))
-  else if !control_functions <> [] then (
-    log#error "-control-function requires -lean-control";
+  else if !control_functions <> [] || !control_data <> [] then (
+    log#error "-control-function and -control-data require -lean-control";
     exit 1);
 
   (* Load the module *)
@@ -624,7 +629,9 @@ let () =
 
       if !lean_control then (
         try
-          ExtractControlLean.extract m dest_dir (List.rev !control_functions);
+          ExtractControlLean.extract m dest_dir
+            (List.rev !control_functions)
+            !control_data;
           exit 0
         with ExtractControlLean.Unsupported msg ->
           log#error "%s" msg;

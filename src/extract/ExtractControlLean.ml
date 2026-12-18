@@ -127,12 +127,120 @@ let block env (blocks : block array) idx (b : block) =
     in
     "some ⟨" ^ list ops ^ ", " ^ exit ^ "⟩"
 
-let emit env (decl : fun_decl) body =
+(* Keep these observations separate from the view over control-flow events.
+   They are generated only for selected functions. No step reparses a
+   pretty-printed instruction to recover its operator or operands. *)
+module Data = struct
+  open Expressions
+
+  let scalar ty = "." ^ Print.scalar_type_to_string ty
+
+  let arg env (x : operand) =
+    let place op (p : place) =
+      let ty =
+        match p.ty with
+        | TScalar ty -> scalar ty
+        | _ -> ".other"
+      in
+      Printf.sprintf "(.%s %s %s)" op (quote (Print.place_to_string env p)) ty
+    in
+    match x with
+    | Move p -> place "move" p
+    | Read p -> place "read" p
+    | Copy (p, _) -> place "copy" p
+    | Constant { kind = CBool b; _ } -> Printf.sprintf "(.bool %b)" b
+    | Constant { kind = CInteger v; ty = TScalar ty } ->
+        let n =
+          match v with
+          | UnsignedInteger (_, n) | SignedInteger (_, n) -> n
+        in
+        Printf.sprintf "(.int %s (%s))" (scalar ty) (Print.big_int_to_string n)
+    | Constant _ -> "(.constant " ^ quote (Print.operand_to_string env x) ^ ")"
+
+  let overflow = function
+    | OPanic -> ".panic"
+    | OUB -> ".ub"
+    | OWrap -> ".wrap"
+
+  let bin op =
+    let arith name mode = "(." ^ name ^ " " ^ overflow mode ^ ")" in
+    match op with
+    | BitXor -> ".xor"
+    | BitAnd -> ".and"
+    | BitOr -> ".or"
+    | Eq -> ".eq"
+    | Lt -> ".lt"
+    | Le -> ".le"
+    | Ne -> ".ne"
+    | Ge -> ".ge"
+    | Gt -> ".gt"
+    | Cmp -> ".cmp"
+    | Add mode -> arith "add" mode
+    | Sub mode -> arith "sub" mode
+    | Mul mode -> arith "mul" mode
+    | Div mode -> arith "div" mode
+    | Rem mode -> arith "rem" mode
+    | Shl mode -> arith "shl" mode
+    | Shr mode -> arith "shr" mode
+
+  let args env xs = list (List.map (arg env) xs)
+
+  let value env rv =
+    let a = arg env in
+    match rv with
+    | Use (x, _) -> ".use " ^ a x
+    | UnaryOp (Not, x) -> ".not " ^ a x
+    | UnaryOp (Neg mode, x) -> ".neg " ^ overflow mode ^ " " ^ a x
+    | UnaryOp (Cast (CastScalar ty), x) -> ".cast " ^ scalar ty ^ " " ^ a x
+    | BinaryOp (op, x, y) ->
+        Printf.sprintf ".binary %s %s %s" (bin op) (a x) (a y)
+    | Aggregate (AggregatedArray _, xs) -> ".array " ^ args env xs
+    | Aggregate (AggregatedAdt (ty, v, None), xs) ->
+        let variant =
+          match v with
+          | None -> "none"
+          | Some v -> "(some " ^ Types.VariantId.to_string v ^ ")"
+        in
+        Printf.sprintf ".construct %s %s %s"
+          (quote (Print.type_decl_ref_to_string env ty))
+          variant (args env xs)
+    | _ -> ".other " ^ quote (Print.rvalue_to_string env rv)
+
+  let row env (b : block) =
+    if b.kind <> Regular then "none"
+    else
+      let write p rhs =
+        Printf.sprintf "⟨%s, %s⟩" (quote (Print.place_to_string env p)) rhs
+      in
+      let assignment (s : statement) =
+        match s.kind with
+        | Assign (p, rv) -> Some (write p (value env rv))
+        | _ -> None
+      in
+      let writes = List.filter_map assignment b.statements in
+      let writes =
+        match b.terminator.kind with
+        | Call ({ func; args = xs; _ }, dest, _, _) ->
+            let callee =
+              match func with
+              | FnOpRegular ptr ->
+                  ".call " ^ quote (Print.fn_ptr_kind_to_string env ptr.kind)
+              | FnOpDynamic (x, _) -> ".indirect " ^ arg env x
+            in
+            writes @ [ write dest (callee ^ " " ^ args env xs) ]
+        | _ -> writes
+      in
+      "some " ^ list writes
+end
+
+let emit env (decl : fun_decl) body data =
   let env = PrintUtils.fmt_env_push_generics_and_preds env decl.generics in
   let blocks : block array = Array.of_list body in
   if Array.length blocks = 0 || blocks.(0).kind <> Regular then
     reject "Expected a regular entry block";
-  Array.mapi (block env blocks) blocks
+  let code = Array.mapi (block env blocks) blocks in
+  let writes = if data then Some (Array.map (Data.row env) blocks) else None in
+  (code, writes)
 
 let valid_name s =
   s <> ""
@@ -159,7 +267,7 @@ let selector index spec =
   let pattern = Str.regexp ("^\\(.*::\\)?" ^ String.concat ".*" pieces ^ "$") in
   (name, fun key -> Str.string_match pattern key 0)
 
-let select crate names =
+let select crate names data =
   let env = Print.crate_to_fmt_env crate in
   let items = ref [] in
   GAstUtils.FunDecls.iter
@@ -194,12 +302,19 @@ let select crate names =
   in
   if not (unique fst && unique (fun (_, (key, _)) -> key)) then
     reject "Duplicate function name or alias in control projection";
+  let aliases = List.map (fun s -> "fn_" ^ s) data in
+  List.iter
+    (fun alias ->
+      if not (List.mem_assoc alias items) then
+        reject "Unknown -control-data function alias: %s" alias)
+    aliases;
   List.map
-    (fun (alias, (name, (d, body))) -> (alias, name, emit env d body))
+    (fun (alias, (name, (d, body))) ->
+      (alias, name, emit env d body (List.mem alias aliases)))
     items
 
-let extract (crate : crate) dir functions =
-  let items = select crate functions in
+let extract (crate : crate) dir functions data =
+  let items = select crate functions data in
   let name = "Control_" ^ crate.name in
   if not (valid_name name) then
     reject "Expected an ASCII crate identifier for the output module";
@@ -216,31 +331,37 @@ let extract (crate : crate) dir functions =
     (fun () ->
       let line fmt = Printf.fprintf out (fmt ^^ "\n") in
       line "-- Normal control flow extracted by Aeneas from Charon ULLBC.";
-      line "import Aeneas.Control\n";
+      line "import Aeneas.Control%s\n" (if data = [] then "" else ".Data");
       line "open Aeneas.Control";
       line "namespace %s\n" name;
       line "set_option maxRecDepth 8192";
       line "set_option maxHeartbeats 4000000\n";
       (* Large array literals can use several GiB during Lean elaboration.
          Keep each expression small while preserving the original indices. *)
+      let emit_table i prefix ty alias code =
+        let chunk = 16 in
+        let n = Array.length code in
+        let parts =
+          List.init
+            ((n + chunk - 1) / chunk)
+            (fun j ->
+              let start = j * chunk in
+              let part =
+                Array.sub code start (min (n - start) chunk)
+                |> Array.to_list |> String.concat ",\n  "
+              in
+              let key = Printf.sprintf "%s%d_%d" prefix i j in
+              line "private def %s : %s := #[\n  %s]" key ty part;
+              key)
+        in
+        line "def %s : %s :=\n  %s\n" alias ty (String.concat " ++ " parts)
+      in
       List.iteri
-        (fun i (alias, _, code) ->
-          let chunk = 16 in
-          let n = Array.length code in
-          let parts =
-            List.init
-              ((n + chunk - 1) / chunk)
-              (fun j ->
-                let start = j * chunk in
-                let part =
-                  Array.sub code start (min (n - start) chunk)
-                  |> Array.to_list |> String.concat ",\n  "
-                in
-                let key = Printf.sprintf "blocks%d_%d" i j in
-                line "private def %s : Program := #[\n  %s]" key part;
-                key)
-          in
-          line "def %s : Program :=\n  %s\n" alias (String.concat " ++ " parts))
+        (fun i (alias, _, (code, writes)) ->
+          emit_table i "blocks" "Program" alias code;
+          Option.iter
+            (emit_table i "writes" "Aeneas.Control.Data.Table" ("data_" ^ alias))
+            writes)
         items;
       line "def programs : List (String × Program) :=";
       line "  [%s]\n"
