@@ -979,6 +979,66 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
     ^ Print.fun_decl_to_string env "" " " f];
   f
 
+(** Charon can put the end of a temporary's lifetime immediately after a loop
+    with several break edges. In particular, an iterator can still carry a
+    mutable reborrow at the join. Move just this common cleanup onto each
+    exiting edge, in order, before the contexts are joined. [update_loops]
+    already excluded breaks to enclosing loops. *)
+let distribute_loop_cleanup (_ : crate) (f : fun_decl) =
+  let rec split acc (ss : statement list) =
+    match ss with
+    | ({ kind = StorageDead _; _ } as st) :: rest -> split (st :: acc) rest
+    | _ -> (List.rev acc, ss)
+  in
+  let distribute cleanup body =
+    let count = ref 0 in
+    let visitor =
+      object (self)
+        inherit [_] map_statement_base
+        method! visit_Loop _ inner = Loop inner
+
+        method! visit_block () b =
+          let rewrite (st : statement) =
+            match st.kind with
+            | Break 0 ->
+                incr count;
+                cleanup @ [ st ]
+            | _ -> [ self#visit_statement () st ]
+          in
+          { b with statements = List.concat_map rewrite b.statements }
+      end
+    in
+    let updated = visitor#visit_block () body in
+    if !count > 1 then Some updated else None
+  in
+  let visitor =
+    object (self)
+      inherit [_] map_statement_base
+
+      method! visit_block () b =
+        let rec walk (ss : statement list) =
+          match ss with
+          | [] -> []
+          | ({ kind = Loop body; _ } as st) :: rest -> (
+              let body = self#visit_block () body in
+              let cleanup, after = split [] rest in
+              match if cleanup = [] then None else distribute cleanup body with
+              | Some body -> { st with kind = Loop body } :: walk after
+              | None -> { st with kind = Loop body } :: walk rest)
+          | st :: rest -> self#visit_statement () st :: walk rest
+        in
+        { b with statements = walk b.statements }
+    end
+  in
+  match f.body with
+  | StructuredBody body ->
+      {
+        f with
+        body =
+          StructuredBody { body with body = visitor#visit_block () body.body };
+      }
+  | _ -> f
+
 (** Inline what comes after an [if then else], a [switch] or a [match], etc.
     under certain conditions, to prevent useless joins from being performed by
     the symbolic execution.
@@ -2919,6 +2979,7 @@ let apply_passes (crate : crate) : crate =
       ("remove_unreachable", remove_unreachable);
       ("resolve_forward_breaks", resolve_forward_breaks);
       ("update_loop", update_loops);
+      ("distribute_loop_cleanup", distribute_loop_cleanup);
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
