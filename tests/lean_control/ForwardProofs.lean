@@ -46,3 +46,7 @@ example : bands 43#u32 = ok none := by simp [bands]
 example : bands 42#u32 = ok (some (12#u32, 2#u32)) := by
   simp [bands]
   rw [show 42#u32 - 40#u32 = ok 2#u32 by rfl, bind_ok]
+
+example (old : Bool) (n : Std.U32) :
+    sticky old n = ok (if old || decide (n.val < 4) then (true, 0#u32) else (false, n)) := by
+  cases old <;> by_cases h : n.val < 4 <;> simp [sticky, h]

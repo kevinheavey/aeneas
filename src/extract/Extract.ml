@@ -1403,6 +1403,15 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
               F.pp_print_string fmt "let";
               F.pp_print_space fmt ());
             let ctx = extract_tpat span ctx fmt ~is_let:true ~inside:false lv in
+            (* Comparisons have type Prop in Lean. In a branch like
+               [if flag then ok true else ok (n < m)], elaboration can
+               coerce true to Prop and leave a subsequent [if] without a
+               Decidable instance. Propagate the Rust result type into
+               the branches of boolean lets. *)
+            (match (backend (), lv.ty, lv.pat, re.e) with
+            | Lean, TLiteral TBool, POpen _, Switch _ ->
+                F.pp_print_string fmt " : Bool"
+            | _ -> ());
             F.pp_print_space fmt ();
             let eq =
               match backend () with

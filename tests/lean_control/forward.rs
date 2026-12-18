@@ -53,3 +53,11 @@ pub fn bands(x: u32) -> Option<(u32, u32)> {
     };
     Some((group, x - start))
 }
+
+// Lean can infer Prop for a join of a bool literal and a comparison.
+// Reading that result twice keeps the join as a separate let-binding.
+pub fn sticky(old: bool, n: u32) -> (bool, u32) {
+    let flag = old || n < 4;
+    let count = if flag { 0 } else { n };
+    (flag, count)
+}
