@@ -1,3 +1,4 @@
+import Aeneas.Control.Branches
 import Control_flow
 
 open Aeneas.Control Control_flow
@@ -112,3 +113,26 @@ example : project {bool_fn_allowed with edge? := fun _ => some (.jump 0)} args 8
 example : project {bool_fn_allowed with edge? := fun _ => some .other} args = none :=
   by decide +kernel
 end BooleanTests
+
+section
+open Branches
+
+private def casesOf : Region String Int where
+  write _ w := match w.value with
+    | .use (.int .u8 n) => some n
+    | _ => none
+  split _ t keys := match t with
+    | .value "copy _1" => some (.multi keys)
+    | _ => none
+
+example : project fn_classify data_fn_classify casesOf =
+    some (.branch "1u8" (.leaf 42)
+      (.branch "3u8" (.leaf 42) (.branch "2u8" (.leaf 72) (.leaf 0)))) := by decide +kernel
+example : project fn_classify data_fn_classify casesOf 1 = none := by decide +kernel
+example : project fn_classify data_fn_classify
+    { casesOf with split := fun _ _ _ => some (.multi ["1u8"]) } = none := by decide +kernel
+example : project fn_classify data_fn_classify
+    { casesOf with write := fun _ _ => none } = none := by decide +kernel
+example : project fn_classify data_fn_classify
+    { casesOf with split := fun _ _ _ => some (.binary "flag") } = none := by decide +kernel
+end

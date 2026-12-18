@@ -46,7 +46,7 @@ grep -Fq 'def layout_h' "$tmp/out/Control_flow.lean"
 grep -Fq '  []' "$tmp/out/Control_flow.lean"
 extract -control-function fields=fields -control-data fields "$tmp/wrap.ullbc"
 grep -Fq '.binary (.add .wrap)' "$tmp/out/Control_flow.lean"
-extract -control-function choose=choose -control-function 'classify=class*' \
+extract -control-function choose=choose -control-function 'classify=class*' -control-data classify \
     -control-function cycle=cycle -control-function other=other::check \
     -control-function adv=advance -control-data adv \
     -control-function allowed=allowed -control-boolean allowed \

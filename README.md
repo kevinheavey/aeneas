@@ -124,7 +124,7 @@ scanner entry points.
 For protocols that call the OS or other opaque services, Aeneas can
 extract the normal-return graph before structured control-flow recovery.
 This keeps shared successors and loop back edges. For example, after
-running `lake build Aeneas.Control.Boolean` in `backends/lean`, run
+running `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in `backends/lean`, run
 
 ```sh
 charon rustc --preset=aeneas --sysroot default --ullbc --dest-file flow.ullbc -- \
@@ -157,6 +157,14 @@ known result within the depth bound. An unsupported write invalidates its
 destination. The projection assumes normal execution and tracks named
 places only. Account for effects through aliases in the chosen region.
 See the tests below for positive and negative examples.
+
+For decisions with integer or enum switches, give
+[Branches.project](backends/lean/Aeneas/Control/Branches.lean) a control
+program, its `-control-data` table and a region. Specify a predicate per
+case and how to interpret writes to one result place. The projection
+checks the number of labels, follows every edge and rejects unknown
+outputs. An exhaustive enum match requires an explicit result for
+out-of-domain discriminants when modeling them with integers.
 
 Use `-control-layout head=Packed` to emit `Control_flow.layout_head`
 for a local struct. It records the target, size, alignment and named
