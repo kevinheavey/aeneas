@@ -69,3 +69,46 @@ example : at? chunks 1 "x" = some (.use (.bool false)) ∧
 example : let t := chunks.withRow 2 []
           at? t 1 "x" = some (.use (.bool false)) ∧ at? t 2 "x" = none := by
   decide +kernel
+
+namespace BooleanTests
+open Aeneas.Control.Boolean
+
+private def args : Region where
+  inputs := [("_1",.input "enabled"),("_2",.input "owner"),("_3",.input "busy")]
+
+example : project bool_fn_allowed args =
+    some (.branch (.input "enabled")
+      (.branch (.input "owner") (.const true) (.neg (.input "busy"))) (.const false)) := by
+  decide +kernel
+
+-- Bounding depth cannot discard the longer successor.
+example : project bool_fn_allowed args 4 = none := by decide +kernel
+example : project bool_fn_allowed {args with inputs := [("_1",.input "enabled")]} = none :=
+  by decide +kernel
+example : project bool_fn_allowed {args with inputs := args.inputs ++ args.inputs} = none :=
+  by decide +kernel
+private def stop (pc : Nat) : Option Output := if pc == 1 then some (.value true) else none
+
+example : project bool_fn_allowed {args with stop := stop} =
+    some (.branch (.input "enabled") (.const true) (.const false)) := by decide +kernel
+
+-- An opaque computation invalidates the previous result.
+private def unknown : Graph :=
+  let row : List Write := [⟨"_0",.use (.bool true)⟩, ⟨"_0",.other "opaque computation"⟩]
+  {bool_fn_allowed with writes := data_fn_allowed.withRow 2 row}
+example : project unknown args = none := by decide +kernel
+example : project bool_fn_guarded args = none := by decide +kernel
+
+private def guarded : Region where
+  inputs := [("_1",.input "enabled")]
+  external pc w := match pc, w.value with
+    | 1, .call "flow::check" [_] => some (.input "ok")
+    | _,_ => none
+
+example : project bool_fn_guarded guarded =
+    some (.branch (.input "enabled") (.input "ok") (.const false)) := by decide +kernel
+example : project {bool_fn_allowed with edge? := fun _ => some (.jump 0)} args 8 = none :=
+  by decide +kernel
+example : project {bool_fn_allowed with edge? := fun _ => some .other} args = none :=
+  by decide +kernel
+end BooleanTests

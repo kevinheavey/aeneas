@@ -35,6 +35,7 @@ reject 'No local ULLBC body' -control-function missing "$tmp/flow.ullbc"
 reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/flow.ullbc"
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
 reject 'Unknown -control-data' -control-function choose=choose -control-data missing "$tmp/flow.ullbc"
+reject 'Unknown -control-boolean' -control-function choose=choose -control-boolean missing "$tmp/flow.ullbc"
 reject 'Expected -control-layout' -control-layout Padded "$tmp/flow.ullbc"
 reject 'No local type' -control-layout header=Missing "$tmp/flow.ullbc"
 reject 'Ambiguous local type' -control-layout 'header=P*' "$tmp/flow.ullbc"
@@ -48,6 +49,8 @@ grep -Fq '.binary (.add .wrap)' "$tmp/out/Control_flow.lean"
 extract -control-function choose=choose -control-function 'classify=class*' \
     -control-function cycle=cycle -control-function other=other::check \
     -control-function adv=advance -control-data adv \
+    -control-function allowed=allowed -control-boolean allowed \
+    -control-function guarded=with_check -control-boolean guarded \
     -control-function fields=fields -control-data fields \
     -control-layout head=Padded -control-layout payload=Packed \
     -control-function indirect=indirect -control-data indirect "$tmp/flow.ullbc"

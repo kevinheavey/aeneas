@@ -55,3 +55,11 @@ pub struct Packed {
 pub enum NotRecord {
     Empty,
 }
+
+pub fn allowed(enabled: bool, owner: bool, busy: bool) -> bool {
+    enabled && (owner || !busy)
+}
+
+pub fn with_check(enabled: bool, text: &str) -> bool {
+    enabled && check(text)
+}

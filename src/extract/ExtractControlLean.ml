@@ -47,12 +47,13 @@ let statement env (s : statement) =
   | PlaceMention _ -> record "mention"
   | Nop | StorageLive _ | StorageDead _ | Borrowck _ -> None
 
+let target destinations id =
+  match List.nth_opt destinations (BranchId.to_int id) with
+  | Some b -> pc b
+  | None -> reject "Invalid ULLBC branch index"
+
 let switch env data destinations =
-  let target id =
-    match List.nth_opt destinations (BranchId.to_int id) with
-    | Some b -> pc b
-    | None -> reject "Invalid ULLBC branch index"
-  in
+  let target = target destinations in
   let op =
     match data.scrutinee with
     | SwitchValue x -> ".value " ^ quote (Print.operand_to_string env x)
@@ -231,16 +232,48 @@ module Data = struct
         | _ -> writes
       in
       "some " ^ list writes
+
+  (* Same normal edges as the event program. Preserve the typed operand
+     rather than relying on the formatting of a switch label. *)
+  let edge env (b : block) =
+    if b.kind <> Regular then "none"
+    else
+      let step =
+        match b.terminator.kind with
+        | Goto id
+        | Call (_, _, id, _)
+        | Drop (_, _, _, id, _)
+        | DropEmptyBox (_, id, _)
+        | TAssert (_, id, _) -> ".jump " ^ pc id
+        | Switch (data, dests) -> (
+            match (data.scrutinee, GAstUtils.switch_as_if data) with
+            | SwitchValue x, Some (yes, no) ->
+                Printf.sprintf ".branch %s %s %s" (arg env x) (target dests yes)
+                  (target dests no)
+            | _ -> ".other")
+        | Return -> ".ret"
+        | Panic _
+        | UndefinedBehavior
+        | UnwindResume
+        | UnwindTerminate _
+        | InlineAsm _ -> ".other"
+      in
+      "some (" ^ step ^ ")"
 end
 
-let emit env (decl : fun_decl) body data =
+let emit env (decl : fun_decl) body data boolean =
   let env = PrintUtils.fmt_env_push_generics_and_preds env decl.generics in
   let blocks : block array = Array.of_list body in
   if Array.length blocks = 0 || blocks.(0).kind <> Regular then
     reject "Expected a regular entry block";
   let code = Array.mapi (block env blocks) blocks in
-  let writes = if data then Some (Array.map (Data.row env) blocks) else None in
-  (code, writes)
+  let writes =
+    if data || boolean then Some (Array.map (Data.row env) blocks) else None
+  in
+  let edges =
+    if boolean then Some (Array.map (Data.edge env) blocks) else None
+  in
+  (code, writes, edges)
 
 let valid_name s =
   s <> ""
@@ -270,7 +303,7 @@ let selector ?(prefix = "fn_") index spec =
   in
   (name, matches_path path)
 
-let select crate names data =
+let select crate names data boolean =
   let env = Print.crate_to_fmt_env crate in
   let items = ref [] in
   GAstUtils.FunDecls.iter
@@ -305,15 +338,22 @@ let select crate names data =
   in
   if not (unique fst && unique (fun (_, (key, _)) -> key)) then
     reject "Duplicate function name or alias in control projection";
-  let aliases = List.map (fun s -> "fn_" ^ s) data in
-  List.iter
-    (fun alias ->
-      if not (List.mem_assoc alias items) then
-        reject "Unknown -control-data function alias: %s" alias)
-    aliases;
+  let check flag xs =
+    let aliases = List.map (fun s -> "fn_" ^ s) xs in
+    List.iter
+      (fun alias ->
+        if not (List.mem_assoc alias items) then
+          reject "Unknown %s function alias: %s" flag alias)
+      aliases;
+    aliases
+  in
+  let aliases = check "-control-data" data in
+  let decisions = check "-control-boolean" boolean in
   List.map
     (fun (alias, (name, (d, body))) ->
-      (alias, name, emit env d body (List.mem alias aliases)))
+      ( alias,
+        name,
+        emit env d body (List.mem alias aliases) (List.mem alias decisions) ))
     items
 
 (* Do not infer field widths by adding up their declared types. Charon
@@ -384,11 +424,11 @@ let layouts (crate : crate) specs =
   then reject "Duplicate control layout alias";
   layouts
 
-let extract (crate : crate) dir functions data layout_specs =
+let extract (crate : crate) dir functions data boolean layout_specs =
   let layouts = layouts crate layout_specs in
   let items =
-    if layouts <> [] && functions = [] && data = [] then []
-    else select crate functions data
+    if layouts <> [] && functions = [] && data = [] && boolean = [] then []
+    else select crate functions data boolean
   in
   let name = "Control_" ^ crate.name in
   if not (valid_name name) then
@@ -407,7 +447,9 @@ let extract (crate : crate) dir functions data layout_specs =
       let line fmt = Printf.fprintf out (fmt ^^ "\n") in
       line "-- Normal control flow extracted by Aeneas from Charon ULLBC.";
       line "import Aeneas.Control%s\n"
-        (if data = [] && layouts = [] then "" else ".Data");
+        (if boolean <> [] then ".Boolean"
+         else if data = [] && layouts = [] then ""
+         else ".Data");
       line "open Aeneas.Control";
       line "namespace %s\n" name;
       line "set_option maxRecDepth 8192";
@@ -422,6 +464,10 @@ let extract (crate : crate) dir functions data layout_specs =
         let prefix, rows, ty =
           match kind with
           | `Blocks -> ("blocks", "Program", "Program")
+          | `Edges _ ->
+              ( "edges",
+                "Aeneas.Control.Boolean.Edges",
+                "Aeneas.Control.Boolean.Graph" )
           | `Writes ->
               ("writes", "Aeneas.Control.Data.Rows", "Aeneas.Control.Data.Table")
         in
@@ -442,15 +488,19 @@ let extract (crate : crate) dir functions data layout_specs =
         in
         let body =
           match kind with
+          | `Edges table ->
+              Printf.sprintf ".ofChunks %s %d #%s" table chunk (list parts)
           | `Writes -> Printf.sprintf ".ofChunks %d #%s" chunk (list parts)
           | `Blocks -> String.concat " ++ " parts
         in
         line "def %s : %s :=\n  %s\n" alias ty body
       in
       List.iteri
-        (fun i (alias, _, (code, writes)) ->
+        (fun i (alias, _, (code, writes, edges)) ->
           emit_table i `Blocks alias code;
-          Option.iter (emit_table i `Writes ("data_" ^ alias)) writes)
+          let table = "data_" ^ alias in
+          Option.iter (emit_table i `Writes table) writes;
+          Option.iter (emit_table i (`Edges table) ("bool_" ^ alias)) edges)
         items;
       line "def programs : List (String × Program) :=";
       line "  [%s]\n"

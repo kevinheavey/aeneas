@@ -124,7 +124,7 @@ scanner entry points.
 For protocols that call the OS or other opaque services, Aeneas can
 extract the normal-return graph before structured control-flow recovery.
 This keeps shared successors and loop back edges. For example, after
-running `lake build Aeneas.Control.Data` in `backends/lean`, run
+running `lake build Aeneas.Control.Boolean` in `backends/lean`, run
 
 ```sh
 charon rustc --preset=aeneas --sysroot default --ullbc --dest-file flow.ullbc -- \
@@ -147,6 +147,16 @@ stay explicit as text. `Aeneas.Control.Data.at?` looks up a unique write
 to a place in one block and returns `none` on an ambiguous lookup.
 Use `table.row? pc` to inspect an entire row. This indexes one chunk
 without concatenating all rows during kernel reduction.
+
+For a short-circuit decision, `-control-boolean dispatch` emits the same
+writes plus a graph named `bool_fn_dispatch` with typed Boolean operands
+and indexed successors. Give [Boolean.project](backends/lean/Aeneas/Control/Boolean.lean)
+a region, live inputs and any external predicate summaries. It follows
+both branches and returns a decision tree only if every path yields a
+known result within the depth bound. An unsupported write invalidates its
+destination. The projection assumes normal execution and tracks named
+places only. Account for effects through aliases in the chosen region.
+See the tests below for positive and negative examples.
 
 Use `-control-layout head=Packed` to emit `Control_flow.layout_head`
 for a local struct. It records the target, size, alignment and named

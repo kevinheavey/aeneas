@@ -72,6 +72,7 @@ let () =
   let lean_control = ref false in
   let control_functions = ref [] in
   let control_data = ref [] in
+  let control_boolean = ref [] in
   let focus = ref [] in
   let control_layouts = ref [] in
 
@@ -161,6 +162,10 @@ let () =
         Arg.String (fun s -> control_data := s :: !control_data),
         " alias Also extract typed writes for this -control-function alias \
          (repeatable)" );
+      ( "-control-boolean",
+        Arg.String (fun s -> control_boolean := s :: !control_boolean),
+        " alias Also extract typed writes and Boolean control edges for this \
+         -control-function alias (repeatable)" );
       ( "-control-layout",
         Arg.String (fun s -> control_layouts := s :: !control_layouts),
         " alias=path Also extract the compiler's chosen layout for a local \
@@ -614,11 +619,12 @@ let () =
       log#error "-lean-control requires -backend lean";
       exit 1))
   else if
-    !control_functions <> [] || !control_data <> [] || !control_layouts <> []
+    !control_functions <> [] || !control_data <> [] || !control_boolean <> []
+    || !control_layouts <> []
   then (
     log#error
-      "-control-function, -control-data and -control-layout require \
-       -lean-control";
+      "-control-function, -control-data, -control-boolean and -control-layout \
+       require -lean-control";
     exit 1);
 
   (* Load the module *)
@@ -657,7 +663,7 @@ let () =
         try
           ExtractControlLean.extract m dest_dir
             (List.rev !control_functions)
-            !control_data
+            !control_data !control_boolean
             (List.rev !control_layouts);
           exit 0
         with ExtractControlLean.Unsupported msg ->
