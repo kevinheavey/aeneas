@@ -2353,6 +2353,102 @@ let simplify_trait_calls (crate : crate) : crate =
   (* *)
   { crate with declarations }
 
+(** A closure that captures [arg: &'static T] by shared reference stores
+    [&'env &'static T]. Charon may introduce a second, unrelated parameter for
+    the inner reference. This makes returning the captured value to a function
+    expecting a static reference fail when ending that parameter.
+
+    Trust the enclosing Rust signature only for a direct, immutable input
+    capture with a unique construction. Do not infer a static lifetime from the
+    closure's return type or from the call requiring it. *)
+let recover_static_capture (crate : crate) =
+  let seen = ref TypeDeclId.TreeSet.empty in
+  let repairs = ref TypeDeclId.TreeMap.empty in
+  let inspect args (previous : statement_kind option) (st : statement) =
+    match st.kind with
+    | Assign (_, Aggregate (AggregatedAdt ({ id; _ }, None, None), operands))
+      -> (
+        match TypeDecls.find_opt id crate.type_decls with
+        | Some
+            {
+              src = ClosureType _;
+              kind =
+                Struct
+                  [
+                    ({
+                       field_ty =
+                         TRef
+                           (outer, TRef (RVar (Free _), inner, RShared), RShared);
+                       _;
+                     } as field);
+                  ];
+              _;
+            }
+          when ty_no_regions inner ->
+            if TypeDeclId.TreeSet.mem id !seen then
+              repairs := TypeDeclId.TreeMap.remove id !repairs
+            else (
+              seen := TypeDeclId.TreeSet.add id !seen;
+              match (previous, operands) with
+              | ( Some
+                    (Assign
+                       ( { kind = PlaceLocal tmp; _ },
+                         RvRef ({ kind = PlaceLocal arg; _ }, BShared, _) )),
+                  [ Move { kind = PlaceLocal moved; _ } ] )
+                when tmp = moved ->
+                  let captured = TRef (RStatic, inner, RShared) in
+                  if List.assoc_opt arg args = Some captured then
+                    let field_ty = TRef (outer, captured, RShared) in
+                    repairs :=
+                      TypeDeclId.TreeMap.add id { field with field_ty } !repairs
+              | _ -> ())
+        | _ -> ())
+    | _ -> ()
+  in
+  FunDecls.iter
+    (fun _ (f : fun_decl) ->
+      match f.body with
+      | StructuredBody body
+        when body.locals.arg_count = List.length f.signature.inputs ->
+          let locals =
+            Collections.List.prefix body.locals.arg_count
+              (List.tl body.locals.locals)
+          in
+          let args =
+            List.combine locals f.signature.inputs
+            |> List.filter_map (fun ((l : local), ty) ->
+                   match ty with
+                   | TRef (RStatic, _, RShared) when not l.is_mutable ->
+                       Some (l.index, ty)
+                   | _ -> None)
+          in
+          let visitor =
+            object
+              inherit [_] iter_statement as super
+
+              method! visit_block () b =
+                let previous = ref None in
+                List.iter
+                  (fun (st : statement) ->
+                    inspect args !previous st;
+                    previous := Some st.kind)
+                  b.statements;
+                super#visit_block () b
+            end
+          in
+          visitor#visit_block () body.body
+      | _ -> ())
+    crate.fun_decls;
+  let type_decls =
+    TypeDecls.map
+      (fun (d : type_decl) ->
+        match TypeDeclId.TreeMap.find_opt d.def_id !repairs with
+        | Some field -> { d with kind = Struct [ field ] }
+        | None -> d)
+      crate.type_decls
+  in
+  { crate with type_decls }
+
 (** When a closure captures a reference to another closure, Charon can leave
     lifetime arguments erased on the inner closure. Fill in only phantom
     arguments: if the parameter occurs in a field or a predicate, the enclosing
@@ -3007,6 +3103,7 @@ let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in
   let crate = fix_nested_closure_regions crate in
+  let crate = recover_static_capture crate in
   let crate = update_array_default crate in
   let crate = anon_consts_to_calls crate in
   (* Passes that apply to individual function bodies *)

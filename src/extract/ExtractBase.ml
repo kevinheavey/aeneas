@@ -1255,7 +1255,7 @@ let builtin_pure_functions () : (pure_builtin_fun_id * string) list =
         (Return, "return");
         (Fail, "fail_");
         (Assert, "massert");
-        (Discriminant, "read_discriminant");
+        (Discriminant, "Aeneas.Std.Discriminant.read_discriminant");
         (UpdateAtIndex Slice, "Slice.update");
         (UpdateAtIndex Array, "Array.update");
         (IndexAtIndex Slice, "Slice.index_usize");

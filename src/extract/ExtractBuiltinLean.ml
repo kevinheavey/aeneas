@@ -625,6 +625,9 @@ let lean_builtin_funs =
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
        u64, core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 152 *)
+    mk_fun "core::convert::num::{core::convert::From<i64, u32>}::from"
+      "core.convert.num.FromI64U32.from" ~can_fail:false;
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 457 *)
     mk_fun
       "core::convert::num::{core::convert::TryFrom<i32, i64, \
@@ -635,6 +638,11 @@ let lean_builtin_funs =
       "core::convert::num::{core::convert::TryFrom<u32, i64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromU32I64.try_from";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 132 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<u32, u64, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromU32U64.try_from";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 31 *)
     mk_fun "core::convert::{core::convert::From<@T, @T>}::from"
       "core.convert.FromSame.from" ~can_fail:false;
@@ -1409,6 +1417,10 @@ let lean_builtin_funs =
     mk_fun "core::mem::replace" "core.mem.replace" ~can_fail:false ~lift:false;
     (* file: "Aeneas/Std/Core/Core.lean", line: 60 *)
     mk_fun "core::mem::swap" "core.mem.swap" ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 536 *)
+    mk_fun
+      "core::num::error::{core::fmt::Debug<core::num::error::TryFromIntError>}::fmt"
+      "core.num.error.DebugTryFromIntError.fmt";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 44 *)
     mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::get"
       "core.num.nonzero.NonZero.get";
@@ -1684,6 +1696,10 @@ let lean_builtin_funs =
       "core::ops::function::impls::{core::ops::function::FnOnce<&'a @F, @A, \
        @O>}::call_once"
       "core.ops.function.FnOnceShared.call_once";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 525 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"
+      "core.ops.range.RangeInclusive.contains";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 666 *)
     mk_fun
       "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::is_empty"
@@ -2480,6 +2496,8 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 532 *)
     mk_trait_impl "core::convert::From<alloc::vec::Vec<@T>, [@T; @N]>"
       "core.convert.FromVecArray";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 165 *)
+    mk_trait_impl "core::convert::From<i64, u32>" "core.convert.num.FromI64U32";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 21 *)
     mk_trait_impl "core::convert::Into<@Self, @T>" "core.convert.IntoFrom";
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 323 *)
@@ -2512,6 +2530,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 289 *)
     mk_trait_impl "core::fmt::Debug<core::array::TryFromSliceError>"
       "core.fmt.DebugTryFromSliceError";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 543 *)
+    mk_trait_impl "core::fmt::Debug<core::num::error::TryFromIntError>"
+      "core.fmt.DebugTryFromIntError";
     (* file: "Aeneas/Std/Scalar/Fmt.lean", line: 136 *)
     mk_trait_impl "core::fmt::Debug<i128>" "core.fmt.DebugI128";
     (* file: "Aeneas/Std/Scalar/Fmt.lean", line: 121 *)

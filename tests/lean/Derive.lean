@@ -23,13 +23,6 @@ noncomputable section
 
 namespace derive
 
-/-- [core::cmp::impls::{impl core::cmp::PartialEq<bool> for bool}::ne]:
-    Source: '/rustc/library/core/src/cmp.rs', lines 2166:16-2166:50; this code is generated from a macro invocation at: '/rustc/library/core/src/cmp.rs', lines 2171:4-2173:5
-    Name pattern: [core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne]
-    Visibility: public -/
-@[rust_fun "core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne"]
-axiom Bool.Insts.CoreCmpPartialEqBool.ne : Bool → Bool → Result Bool
-
 /-- [alloc::boxed::{impl core::cmp::PartialEq<alloc::boxed::Box<T>> for alloc::boxed::Box<T>}::ne]:
     Source: '/rustc/library/alloc/src/boxed.rs', lines 2318:4-2318:38
     Name pattern: [alloc::boxed::{core::cmp::PartialEq<Box<@T>, Box<@T>>}::ne]
@@ -164,8 +157,8 @@ def ScalarEnum.Insts.CoreMarkerCopy : core.marker.Copy ScalarEnum := {
     Visibility: public -/
 def ScalarEnum.Insts.CoreCmpPartialEqScalarEnum.eq
   (self : ScalarEnum) (other : ScalarEnum) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   ok (self1 = other1)
 
 /-- Trait implementation: [derive::{impl core::cmp::PartialEq<derive::ScalarEnum> for derive::ScalarEnum}]
@@ -201,11 +194,13 @@ def ScalarEnum.Insts.CoreFmtDebug.fmt
   (self : ScalarEnum) (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
-  match self with
-  | ScalarEnum.Variant0 => core.fmt.Formatter.write_str f (toStr "Variant0")
-  | ScalarEnum.Variant1 => core.fmt.Formatter.write_str f (toStr "Variant1")
-  | ScalarEnum.Variant2 => core.fmt.Formatter.write_str f (toStr "Variant2")
-  | ScalarEnum.Variant3 => core.fmt.Formatter.write_str f (toStr "Variant3")
+  let s ←
+    match self with
+    | ScalarEnum.Variant0 => ok (toStr "Variant0")
+    | ScalarEnum.Variant1 => ok (toStr "Variant1")
+    | ScalarEnum.Variant2 => ok (toStr "Variant2")
+    | ScalarEnum.Variant3 => ok (toStr "Variant3")
+  core.fmt.Formatter.write_str f s
 
 /-- Trait implementation: [derive::{impl core::fmt::Debug for derive::ScalarEnum}]
     Source: 'tests/src/derive.rs', lines 8:37-8:42 -/
@@ -266,8 +261,8 @@ def CopyEnum.Insts.CoreCmpPartialEqCopyEnum.eq
   (self : CopyEnum T) (other : CopyEnum T) :
   Result Bool
   := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   if self1 = other1
   then
     match self with
@@ -415,8 +410,8 @@ def Enum.Insts.CoreCmpPartialEqEnum.eq
   (other : Enum T) :
   Result Bool
   := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   if self1 = other1
   then
     match self with
@@ -569,8 +564,8 @@ def List.Insts.CoreCmpPartialEqList.eq
   (other : List T) :
   Result Bool
   := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   if self1 = other1
   then
     match self with

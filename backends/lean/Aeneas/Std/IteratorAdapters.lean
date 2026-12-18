@@ -520,4 +520,28 @@ def core.convert.num.TryFromU32I64.try_from (i : I64) :
     ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^32; omega)))
   else ok (.Err ())
 
+/-- Follow RangeBounds::contains, including comparison order. An
+exhausted RangeInclusive has Excluded(start) as its upper bound. -/
+@[expose, rust_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"]
+def core.ops.range.RangeInclusive.contains {Idx U : Type _}
+    (_ord : core.cmp.PartialOrd Idx Idx) (lower : core.cmp.PartialOrd Idx U)
+    (upper : core.cmp.PartialOrd U Idx) (r : core.ops.range.RangeInclusive Idx)
+    (x : U) : Result Bool := do
+  let fromStart ← lower.le r.start x
+  if !fromStart then ok false
+  else if r.exhausted then upper.lt x r.start
+  else upper.le x r.«end»
+
+-- As for TryFromSliceError, formatting is outside the model of expect.
+@[expose, rust_fun
+  "core::num::error::{core::fmt::Debug<core::num::error::TryFromIntError>}::fmt"]
+def core.num.error.DebugTryFromIntError.fmt
+    (_ : core.num.error.TryFromIntError) (f : core.fmt.Formatter) :
+    Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter) :=
+  ok (.Ok (), f)
+
+@[expose, reducible, rust_trait_impl "core::fmt::Debug<core::num::error::TryFromIntError>"]
+def core.fmt.DebugTryFromIntError : core.fmt.Debug core.num.error.TryFromIntError where
+  fmt := core.num.error.DebugTryFromIntError.fmt
+
 end Aeneas.Std

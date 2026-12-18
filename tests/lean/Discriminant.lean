@@ -38,8 +38,8 @@ inductive AlertLevel where
     Visibility: public -/
 def AlertLevel.Insts.CoreCmpPartialEqAlertLevel.eq
   (self : AlertLevel) (other : AlertLevel) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   ok (self1 = other1)
 
 /-- Trait implementation: [discriminant::{impl core::cmp::PartialEq<discriminant::AlertLevel> for discriminant::AlertLevel}]
@@ -70,8 +70,8 @@ inductive AlertLevelU8 where
     Visibility: public -/
 def AlertLevelU8.Insts.CoreCmpPartialEqAlertLevelU8.eq
   (self : AlertLevelU8) (other : AlertLevelU8) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   ok (self1 = other1)
 
 /-- Trait implementation: [discriminant::{impl core::cmp::PartialEq<discriminant::AlertLevelU8> for discriminant::AlertLevelU8}]
@@ -88,5 +88,16 @@ def AlertLevelU8.Insts.CoreCmpPartialEqAlertLevelU8 : core.cmp.PartialEq
 def AlertLevelU8.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq AlertLevelU8 := {
 }
+
+/-- [discriminant::{discriminant::AlertLevel}::code]:
+    Source: 'tests/src/discriminant.rs', lines 21:4-27:5
+    Visibility: public -/
+def AlertLevel.code (self : AlertLevel) : Result Std.U64 := do
+  let level ←
+    match self with
+    | AlertLevel.Warning => ok AlertLevelU8.Warning
+    | AlertLevel.Fatal => ok AlertLevelU8.Fatal
+  let level1 := Aeneas.Std.Discriminant.read_discriminant level
+  ok (UScalar.cast .U64 level1)
 
 end discriminant

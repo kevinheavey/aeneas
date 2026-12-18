@@ -282,8 +282,8 @@ inductive Rank where
     Visibility: public -/
 def Rank.Insts.CoreCmpPartialEqRank.eq
   (self : Rank) (other : Rank) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   ok (self1 = other1)
 
 /-- Trait implementation: [order::{impl core::cmp::PartialEq<order::Rank> for order::Rank}]
@@ -314,8 +314,8 @@ impl_def Rank.Insts.CoreCmpEq : core.cmp.Eq Rank := {
     Visibility: public -/
 def Rank.Insts.CoreCmpOrd.cmp
   (self : Rank) (other : Rank) : Result Ordering := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
+  let self1 := Aeneas.Std.Discriminant.read_discriminant self
+  let other1 := Aeneas.Std.Discriminant.read_discriminant other
   ok (core.cmp.impls.OrdIsize.cmp self1 other1)
 
 /-- [order::{impl core::cmp::PartialOrd<order::Rank> for order::Rank}::partial_cmp]:

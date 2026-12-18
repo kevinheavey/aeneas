@@ -129,4 +129,41 @@ def core.ops.function.FnShared {A F O : Type _} (inst : core.ops.function.Fn F A
   FnMutInst := core.ops.function.FnMutShared inst
   call := core.ops.function.FnShared.call inst
 
+@[expose, rust_fun
+  "core::convert::num::{core::convert::TryFrom<u32, u64, core::num::error::TryFromIntError>}::try_from"]
+def core.convert.num.TryFromU32U64.try_from (i : U64) :
+    Result (core.result.Result U32 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U32 i
+
+@[step]
+theorem core.convert.num.TryFromU32U64.try_from.step_spec (i : U64) :
+    core.convert.num.TryFromU32U64.try_from i
+    ⦃ (r : core.result.Result U32 core.num.error.TryFromIntError) =>
+      (i.val ≤ U32.max → ∃ x : U32, r = .Ok x ∧ x.val = i.val) ∧
+      (U32.max < i.val → r = .Err ()) ⦄ := by
+  unfold core.convert.num.TryFromU32U64.try_from core.num.tryFromUScalar
+  split <;> rename_i hb <;> simp only [WP.spec_ok]
+  · refine ⟨fun _ => ⟨_, rfl, ?_⟩, fun _ => by scalar_tac⟩
+    have h := UScalar.cast_inBounds_spec (src_ty := .U64) (tgt_ty := .U32) i (by scalar_tac)
+    simp only [lift, WP.spec_ok] at h
+    exact h
+  · refine ⟨fun _ => by scalar_tac, fun _ => trivial⟩
+
+@[expose, rust_fun "core::convert::num::{core::convert::From<i64, u32>}::from"
+  (canFail := false)]
+def core.convert.num.FromI64U32.from (n : U32) : I64 :=
+  I64.ofIntCore n.val (by
+    change -2^63 ≤ (n.val : Int) ∧ (n.val : Int) < 2^63
+    have h : n.val < 2^32 := n.bv.isLt
+    omega)
+
+@[simp, step_simps]
+theorem core.convert.num.FromI64U32.from_val_eq (n : U32) :
+    (core.convert.num.FromI64U32.from n).val = (n.val : Int) :=
+  I64.ofInt_val_eq _
+
+@[expose, reducible, rust_trait_impl "core::convert::From<i64, u32>"]
+def core.convert.num.FromI64U32 : core.convert.From I64 U32 where
+  «from» n := ok (core.convert.num.FromI64U32.from n)
+
 end Aeneas.Std

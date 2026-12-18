@@ -122,7 +122,8 @@ meta def generateReadDiscriminantCmds (declName : Name) (ty : ScalarTy) (discrVa
 
   -- Generate the syntax for function definition
   let ty ← mkScalarTy ty
-  let auxFunName := Name.mkStr declName "read_discriminant"
+  let fullName := `_root_ ++ declName
+  let auxFunName := Name.mkStr fullName "read_discriminant"
   let binders := header.binders
   let defStx ← `(@[expose] public def $(mkIdent auxFunName):ident
     $binders:bracketedBinder* : $ty := $body:term)
@@ -130,7 +131,10 @@ meta def generateReadDiscriminantCmds (declName : Name) (ty : ScalarTy) (discrVa
   -- Generate the syntax for the instance
   let binders := binders.extract 0 indVal.numParams
   let args := header.argNames.map mkIdent
-  let instStx ← `(@[expose] public instance $binders:bracketedBinder* :
+  -- The type name is fully qualified. An anonymous instance created
+  -- from a short name such as Arch can clash when two crates are imported.
+  let instName := Name.mkStr fullName "instDiscriminant"
+  let instStx ← `(@[expose] public instance $(mkIdent instName):ident $binders:bracketedBinder* :
       Aeneas.Std.Discriminant ($header.targetType) ($ty) where
       read_discriminant := @$(mkIdent auxFunName):ident $args*)
 
