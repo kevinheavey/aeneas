@@ -50,6 +50,7 @@ extract -control-function choose=choose -control-function 'classify=class*' -con
     -control-function cycle=cycle -control-function other=other::check \
     -control-function adv=advance -control-data adv \
     -control-function allowed=allowed -control-boolean allowed \
+    -control-function configured=configured -control-boolean configured \
     -control-function guarded=with_check -control-boolean guarded \
     -control-function fields=fields -control-data fields \
     -control-layout head=Padded -control-layout payload=Packed \
@@ -59,6 +60,11 @@ extract -control-function choose=choose -control-function 'classify=class*' -con
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# Shared projections in a loop over a promoted slice of byte strings.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/borrowed.llbc" -- \
+    --crate-name borrowed --crate-type lib --edition 2024 borrowed.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
+    -dest "$tmp/out" "$tmp/borrowed.llbc"
 # Dependency roots selected by name must survive trait-call simplification,
 # even when there is no incoming edge from the local crate.
 rustc --crate-name dep --crate-type lib --edition 2024 -Zalways-encode-mir \
@@ -99,7 +105,7 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
-cp FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
+cp BorrowedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -114,3 +120,5 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true RootProofs.lean
 "$lean" -DwarningAsError=true -o Focus.olean Focus.lean
 "$lean" -DwarningAsError=true FocusProofs.lean
+"$lean" -DwarningAsError=true -o Borrowed.olean Borrowed.lean
+"$lean" -DwarningAsError=true BorrowedProofs.lean

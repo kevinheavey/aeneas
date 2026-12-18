@@ -4,7 +4,7 @@ import Aeneas.Control.Data
 Short-circuit Boolean expressions in a region of a control projection.
 
 The input is a graph emitted with the -control-boolean option. Use
-explicit live-ins at the entry and summaries for external calls. Only
+explicit live-ins at the entry and summaries for named constants and calls. Only
 Boolean values of named places are tracked. As with other control views,
 the caller must account for aliasing, indirect effects and the meaning of
 the predicates. This is useful for isolating a decision inside a function
@@ -79,6 +79,7 @@ private def operand (e : Env) : Arg → Option Expr
 
 private def rhs (r : Region) (pc : Nat) (e : Env) (w : Write) : Option Expr :=
   match w.value with
+  | .use (.constant _) => r.external pc w
   | .use a => operand e a
   | .not a => (operand e a).map .neg
   | .binary op a b => do

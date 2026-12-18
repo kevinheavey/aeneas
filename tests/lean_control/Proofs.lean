@@ -112,6 +112,17 @@ example : project {bool_fn_allowed with edge? := fun _ => some (.jump 0)} args 8
   by decide +kernel
 example : project {bool_fn_allowed with edge? := fun _ => some .other} args = none :=
   by decide +kernel
+
+private def settings : Region where
+  inputs := [("_1", .input "ready")]
+  external _ w := match w.value with
+    | .use (.constant "const ENABLED") => some (.input "enabled")
+    | _ => none
+
+example : project bool_fn_configured args = none := by decide +kernel
+example : project bool_fn_configured settings =
+    some (.branch (.input "enabled") (.input "ready") (.const false)) := by decide +kernel
+
 end BooleanTests
 
 section

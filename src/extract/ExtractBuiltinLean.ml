@@ -1076,7 +1076,7 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Discriminant.lean", line: 28 *)
     mk_fun "core::intrinsics::discriminant_value"
       "core.intrinsics.discriminant_value";
-    (* file: "Aeneas/Std/SliceAdapters.lean", line: 271 *)
+    (* file: "Aeneas/Std/SliceAdapters.lean", line: 306 *)
     mk_fun "core::intrinsics::slice_prefix_mismatch"
       "core.intrinsics.slice_prefix_mismatch";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 345 *)

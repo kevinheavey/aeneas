@@ -411,58 +411,59 @@ let env_find_abs (env : env) (pred : abs -> bool) : abs option =
 let env_lookup_abs_opt (env : env) (abs_id : AbsId.id) : abs option =
   env_find_abs env (fun abs -> abs.abs_id = abs_id)
 
-(** Remove an abstraction from the context, as well as all the references to
-    this abstraction (for instance, remove the abs id from all the parent sets
-    of all the other abstractions). *)
-let env_remove_abs (span : Meta.span) (env : env) (abs_id : AbsId.id) :
-    env * abs option =
-  let rec remove (env : env) : env * abs option =
+(** Update an abstraction and every reference to its id in this frame. A join
+    can reorder the abstractions, so children can occur on either side of their
+    parent. When the id is unchanged there is no need to traverse the tail. *)
+let env_update_abs (span : Meta.span) (env : env) (abs_id : AbsId.id)
+    (replacement : abs option) : env * abs option =
+  let new_id = Option.map (fun (a : abs) -> a.abs_id) replacement in
+  let update_parent (a : abs) =
+    if new_id = Some abs_id || not (AbsId.Set.mem abs_id a.parents) then a
+    else
+      let parents = AbsId.Set.remove abs_id a.parents in
+      let parents =
+        match new_id with
+        | None -> parents
+        | Some id -> AbsId.Set.add id parents
+      in
+      { a with parents }
+  in
+  let rec tail = function
+    | ([] | EFrame :: _) as env -> env
+    | EAbs a :: env -> EAbs (update_parent a) :: tail env
+    | e :: env -> e :: tail env
+  in
+  let rec update (env : env) =
     match env with
     | [] -> [%craise] span "Unreachable"
     | EFrame :: _ -> (env, None)
-    | EBinding (bv, v) :: env ->
-        let env, abs_opt = remove env in
-        (EBinding (bv, v) :: env, abs_opt)
-    | EAbs abs :: env ->
-        if abs.abs_id = abs_id then (env, Some abs)
-        else
-          let env, abs_opt = remove env in
-          (* Update the parents set *)
-          let parents = AbsId.Set.remove abs_id abs.parents in
-          (EAbs { abs with parents } :: env, abs_opt)
-  in
-  remove env
-
-(** Substitue an abstraction in an environment.
-
-    Note that we substitute an abstraction (identified by its id) with a
-    different abstraction which **doesn't necessarily have the same id**.
-    Because of this, we also substitute the abstraction id wherever it is used
-    (i.e., in the parent sets of the other abstractions). *)
-let env_subst_abs (span : Meta.span) (env : env) (abs_id : AbsId.id)
-    (nabs : abs) : env * abs option =
-  let rec update (env : env) : env * abs option =
-    match env with
-    | [] -> [%craise] span "Unreachable"
-    | EFrame :: _ -> (* We're done *) (env, None)
-    | EBinding (bv, v) :: env ->
-        let env, opt_abs = update env in
-        (EBinding (bv, v) :: env, opt_abs)
-    | EAbs abs :: env ->
-        if abs.abs_id = abs_id then (EAbs nabs :: env, Some abs)
-        else
-          let env, opt_abs = update env in
-          (* Update the parents set *)
-          let parents = abs.parents in
-          let parents =
-            if AbsId.Set.mem abs_id parents then
-              let parents = AbsId.Set.remove abs_id parents in
-              AbsId.Set.add nabs.abs_id parents
-            else parents
-          in
-          (EAbs { abs with parents } :: env, opt_abs)
+    | EAbs a :: env when a.abs_id = abs_id ->
+        let env = if new_id = Some abs_id then env else tail env in
+        let env =
+          match replacement with
+          | None -> env
+          | Some b -> EAbs b :: env
+        in
+        (env, Some a)
+    | e :: env ->
+        let env, old = update env in
+        let e =
+          match e with
+          | EAbs a when Option.is_some old -> EAbs (update_parent a)
+          | _ -> e
+        in
+        (e :: env, old)
   in
   update env
+
+(** Remove an abstraction and its id from all parent sets. *)
+let env_remove_abs (span : Meta.span) (env : env) (abs_id : AbsId.id) =
+  env_update_abs span env abs_id None
+
+(** Substitute an abstraction, possibly changing its id. *)
+let env_subst_abs (span : Meta.span) (env : env) (abs_id : AbsId.id)
+    (nabs : abs) =
+  env_update_abs span env abs_id (Some nabs)
 
 let ctx_lookup_abs_opt (ctx : eval_ctx) (abs_id : AbsId.id) : abs option =
   env_lookup_abs_opt ctx.env abs_id

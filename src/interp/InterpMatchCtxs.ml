@@ -569,7 +569,11 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             let sv = match_rec sv0 sv1 in
             let av = match_arec av0 av1 in
             [%sanity_check_recover] M.recover M.span
-              (not (value_has_borrows sv.value));
+              ((not (value_has_borrows sv.value))
+              || sv0 = sv1
+                 && (not (concrete_loans_in_value sv))
+                 && (not (reserved_in_value sv))
+                 && not (value_has_mut_borrows (Some M.span) ctx0 sv.value));
             M.match_ashared_loans match_rec ctx0 ctx1 v0.ty pm0 id0 sv0 av0
               v1.ty pm1 id1 sv1 av1 ty sv av
         | AEndedSharedLoan (sv0, av0), AEndedSharedLoan (sv1, av1) ->
@@ -589,6 +593,11 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             [%ldebug "mut loans: matched children values"];
             M.match_amut_loans match_rec ctx0 ctx1 v0.ty pm0 id0 av0 v1.ty pm1
               id1 av1 ty av
+        | AIgnoredSharedLoan child0, AIgnoredSharedLoan child1
+          when child0 = child1
+               && not (ty_has_mut_borrows ctx0.type_ctx.type_infos child0.ty) ->
+            let child = match_arec child0 child1 in
+            { value = ALoan (AIgnoredSharedLoan child); ty }
         | AIgnoredMutLoan _, AIgnoredMutLoan _
         | AIgnoredSharedLoan _, AIgnoredSharedLoan _ ->
             (* Those should have been filtered when destructuring the abstractions -
@@ -1427,8 +1436,53 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
           then [ RStatic ]
           else []
         in
+        (* Recreate parent edges between the shared projections of a
+           single symbolic value on either side of the join. The two lifetimes of Iter<'a, &'b T>
+           refer to the same value, yet 'b must outlive 'a. *)
+        let projections ctx id =
+          if
+            List.length regions < 2
+            || ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty
+          then []
+          else
+            env_filter_map_abs
+              (fun a ->
+                List.find_map
+                  (fun (v : tavalue) ->
+                    match v.value with
+                    | ASymbolic
+                        (_, AProjLoans { proj; consumed = []; borrows = [] })
+                      when proj.sv_id = id ->
+                        Some (normalize_proj_ty a.regions.owned proj.proj_ty, a)
+                    | _ -> None)
+                  a.avalues)
+              ctx.env
+        in
+        let left = projections ctx0 id0 in
+        let right = projections ctx1 id1 in
+        let fresh =
+          List.map
+            (fun r ->
+              let key = normalize_proj_ty (RegionSet.singleton r) proj_ty in
+              ( r,
+                ctx0.fresh_abs_id (),
+                (List.assoc_opt key left, List.assoc_opt key right) ))
+            regions
+        in
+        let depends (a : abs option) (b : abs option) =
+          match (a, b) with
+          | Some a, Some b -> AbsId.Set.mem b.abs_id a.parents
+          | _ -> false
+        in
         List.iter
-          (fun r ->
+          (fun (r, abs_id, (l, rgt)) ->
+            let parents =
+              List.fold_left
+                (fun set (_, id, (l', r')) ->
+                  if depends l l' || depends rgt r' then AbsId.Set.add id set
+                  else set)
+                AbsId.Set.empty fresh
+            in
             let owned = RegionSet.singleton r in
             (* The abstraction expression continuation *)
             let cont : abs_cont option =
@@ -1474,10 +1528,10 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
             (* Create the abstraction *)
             let abs =
               {
-                abs_id = ctx0.fresh_abs_id ();
+                abs_id;
                 kind = S.fresh_abs_kind;
                 can_end = true;
-                parents = AbsId.Set.empty;
+                parents;
                 regions = { owned };
                 ended_subabs = AbsLevelSet.empty;
                 avalues;
@@ -1485,7 +1539,7 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
               }
             in
             push_abs abs)
-          regions;
+          fresh;
         svj)
       else
         (* Otherwise we simply introduce a fresh symbolic value, or reuse a

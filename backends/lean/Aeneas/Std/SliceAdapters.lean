@@ -265,6 +265,41 @@ def core.slice.Slice.starts_with {T : Type _} (eq : core.cmp.PartialEq T T)
       (.from (s.val.take needle.length) ((List.length_take_le _ _).trans needle.length_ineq))
   else ok false
 
+/-- The standard byte comparison observes exactly the two lists of octets. -/
+theorem core.slice.cmp.PartialEqSlice.eq_u8 (x y : Slice U8) :
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 x y =
+      ok (x.val.map UScalar.val == y.val.map UScalar.val) := by
+  have same : (x.val.map UScalar.val = y.val.map UScalar.val) ↔ x.val = y.val :=
+    (List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff
+  have h := core.slice.cmp.PartialEqSlice.eq_homo_spec core.cmp.PartialEqU8 x y
+    (fun a b => by
+      change ok (decide (a ≠ b)) ⦃ r => r ↔ a ≠ b ⦄
+      simp)
+  cases he : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 x y <;>
+    rw [he] at h <;> simp at h
+  rename_i b
+  congr 1
+  apply Bool.eq_iff_iff.mpr
+  simpa only [beq_iff_eq, same, Slice.eq_iff] using h
+
+theorem core.slice.Slice.starts_with_u8 (x y : Slice U8) :
+    core.slice.Slice.starts_with core.cmp.PartialEqU8 x y =
+      ok ((y.val.map UScalar.val).isPrefixOf (x.val.map UScalar.val)) := by
+  unfold core.slice.Slice.starts_with
+  split
+  · rw [core.slice.cmp.PartialEqSlice.eq_u8]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.isPrefixOf_iff_prefix, List.prefix_iff_eq_take, beq_iff_eq,
+      List.length_map, ← List.map_take, Slice.from_val, Slice.length]
+  · rename_i shorter
+    have ne : (y.val.map UScalar.val).isPrefixOf (x.val.map UScalar.val) = false := by
+      apply Bool.eq_false_iff.mpr
+      intro h
+      apply shorter
+      simpa using (List.isPrefixOf_iff_prefix.mp h).length_le
+    rw [ne]
+
 /-- Synthetic helper for rustc's byte string patterns. Only used where
 the result immediately branches on equality to zero. Never assigns an
 ordering or a magnitude to an arbitrary raw pointer comparison. -/

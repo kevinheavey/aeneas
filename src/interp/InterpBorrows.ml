@@ -2022,11 +2022,18 @@ let destructure_abs (span : Meta.span) (abs_kind : abs_kind) ~(can_end : bool)
             (* Push the avalues introduced because we decomposed the inner loans
                in the shared value - see the ASharedLoan case *)
             List.iter push avl
+        | AIgnoredSharedLoan child_av ->
+            (* An ignored shared projection may still have a reference
+               type after its contents have expired. Check that no active
+               borrows or loans would be discarded. *)
+            [%cassert] span
+              (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
+              "Nested mutable borrows are not supported yet";
+            list_avalues 0 push_fail child_av
         | AEndedMutLoan
             { child = child_av; given_back = _; given_back_meta = _ }
         | AEndedIgnoredMutLoan
-            { child = child_av; given_back = _; given_back_meta = _ }
-        | AIgnoredSharedLoan child_av ->
+            { child = child_av; given_back = _; given_back_meta = _ } ->
             (* We don't support nested borrows for now *)
             [%cassert] span
               (not
@@ -2219,14 +2226,19 @@ exception FoundAbsId of AbsId.id
     doesn't appear anywhere else in the context.
 
     This function may raise a [FoundAbsProj] exception. *)
-let find_first_endable_loan_proj_in_abs (span : Meta.span) (ctx : eval_ctx)
-    (abs : abs) : unit =
+let find_first_endable_loan_proj_in_abs ?(shared_only = false)
+    (span : Meta.span) (ctx : eval_ctx) (abs : abs) : unit =
   let visitor =
     object
       inherit [_] iter_abs as super
 
       method! visit_aproj env proj =
         match proj with
+        | AProjLoans { proj; consumed; borrows }
+          when shared_only
+               && (consumed <> [] || borrows <> []
+                  || ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty) ->
+            ()
         | AProjLoans proj ->
             (* Check if there are borrow projectors in the context
                or symbolic values with the same id *)
@@ -2386,6 +2398,40 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
     | AbsId abs_id -> not (AbsId.Set.mem abs_id frozen_abs)
     | _ -> true
   in
+  (* An ended shared loan can retain a copy of a shared borrow, e.g.
+     the &[u8] in an iterator's Option<&(&[u8], u8)>. Drop this dead
+     payload only when the child contains no projections and the value
+     does not itself contain any loans or mutable borrows. *)
+  let forget_ended (abs : abs) =
+    let rec visit (v : tavalue) : tavalue =
+      match v.value with
+      | AAdt adt ->
+          {
+            v with
+            value = AAdt { adt with fields = List.map visit adt.fields };
+          }
+      | ALoan (AIgnoredSharedLoan child) ->
+          { v with value = ALoan (AIgnoredSharedLoan (visit child)) }
+      | ALoan (AEndedSharedLoan (sv, child))
+        when is_aignored child.value
+             && ty_has_borrows (Some span) ctx.type_ctx.type_infos child.ty
+             && (not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
+             && (not (concrete_loans_in_value sv))
+             && (not (value_has_mut_borrows (Some span) ctx sv.value))
+             && not (reserved_in_value sv) ->
+          changed := true;
+          mk_aignored span v.ty None
+      | ALoan (ASharedLoan (PNone, l, sv, child))
+        when (not (AbsId.Set.is_empty abs.parents))
+             && is_aignored child.value
+             && (not (value_has_loans_or_borrows (Some span) ctx sv.value))
+             && lookup_shared_reserved_borrows l ctx = [] ->
+          changed := true;
+          mk_aignored span v.ty None
+      | _ -> v
+    in
+    { abs with avalues = List.map visit abs.avalues }
+  in
   let rec explore_env (ctx : eval_ctx) (env : env) : env =
     match env with
     | [] -> [] (* Done *)
@@ -2529,7 +2575,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
               | _ -> super#visit_ASharedLoan () pm l sv child
           end
         in
-        let abs = visitor#visit_abs () abs in
+        let abs = forget_ended (visitor#visit_abs () abs) in
         (* Check if it is possible to end the abstraction: if yes, raise an exception *)
         let opt_loan = get_first_non_ignored_aloan_in_abs span abs 0 (-1) in
         match opt_loan with
@@ -2568,6 +2614,14 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             find_first_endable_loan_proj_in_abs span ctx abs;
             (* Continue *)
             EAbs abs :: explore_env ctx env)
+    | EAbs abs :: env
+      when simplify_abs && abs.can_end
+           && not (AbsId.Set.mem abs.abs_id frozen_abs) ->
+        (* The parent is still live, so the abstraction must remain. A
+           shared projection with no readers can nevertheless end. *)
+        let abs = forget_ended abs in
+        find_first_endable_loan_proj_in_abs ~shared_only:true span ctx abs;
+        EAbs abs :: explore_env ctx env
     | b :: env -> b :: explore_env ctx env
   in
   let rec_call =
