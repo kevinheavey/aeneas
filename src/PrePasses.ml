@@ -420,6 +420,84 @@ let update_array_default (crate : crate) : crate =
     in
     visitor#visit_crate None crate
 
+(* A run of inclusive ranges is a chain of
+   [if lo <= x { if x <= hi { ... break } }]. Both failures reach the
+   next range. Plugging the full tail into each empty arm doubles the
+   continuation at every range. On a size-limit retry, materialize the
+   short-circuit test in a fresh bool, so there is only one fallthrough.
+   Keep the second comparison and the move of its result inside the
+   original guard. *)
+let factor_range_guards (body : expr_body) =
+  let locals = body.locals in
+  let extra = ref [] in
+  let _, fresh =
+    LocalId.mk_stateful_generator_starting_at_id
+      (LocalId.of_int (List.length locals.locals))
+  in
+  let ordered_if data =
+    match Charon.GAstUtils.switch_as_if data with
+    | Some (yes, no) -> BranchId.to_int yes = 0 && BranchId.to_int no = 1
+    | None -> false
+  in
+  let transform (outer : statement) =
+    match outer.kind with
+    | Switch
+        ( first,
+          [
+            ({
+               statements =
+                 [
+                   ({ kind = Assign (_, BinaryOp _); _ } as cmp);
+                   ({
+                      kind =
+                        Switch
+                          ( ({ scrutinee = SwitchValue op; _ } as second),
+                            ([ _; { statements = []; _ } ] as blocks) );
+                      _;
+                    } as inner);
+                 ];
+               _;
+             } as yes);
+            ({ statements = []; _ } as no);
+          ] )
+      when ordered_if first && ordered_if second ->
+        let ty = TScalar TBool in
+        let index = fresh () in
+        extra :=
+          {
+            index;
+            local_ty = ty;
+            name = None;
+            span = inner.span;
+            is_mutable = true;
+            borrowck_constraints = [];
+            drop_flag_for = None;
+          }
+          :: !extra;
+        let temp = { kind = PlaceLocal index; ty } in
+        let save op = { inner with kind = Assign (temp, Use (op, NoRetag)) } in
+        let yes = { yes with statements = [ cmp; save op ] } in
+        let no =
+          {
+            no with
+            statements = [ save (Constant { kind = CBool false; ty }) ];
+          }
+        in
+        let test = { second with scrutinee = SwitchValue (Move temp) } in
+        [
+          { outer with kind = StorageLive index };
+          { outer with kind = Switch (first, [ yes; no ]) };
+          { inner with kind = Switch (test, blocks) };
+          { inner with kind = StorageDead index };
+        ]
+    | _ -> [ outer ]
+  in
+  let rewritten = map_statement transform body.body in
+  if !extra = [] then None
+  else
+    let locals = { locals with locals = locals.locals @ List.rev !extra } in
+    Some { body with body = rewritten; locals }
+
 (** Charon's [--no-code-duplication] uses nested [loop]s as labels, even in
     completely acyclic functions. Resolve forward edges from the inside out. A
     switch whose live arms all leave through the same label can join *before*
@@ -557,12 +635,21 @@ let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
   in
   match f.body with
   | StructuredBody body when contains_loop body.body -> (
-      try
+      let run (body : expr_body) =
         match lower [] 0 body.body with
         | b, Stop ->
             check_size b;
             { f with body = StructuredBody { body with body = b } }
         | _ -> f
+      in
+      try
+        try run body
+        with Too_large -> (
+          match factor_range_guards body with
+          | None -> f
+          | Some smaller ->
+              budget := 50000;
+              run smaller)
       with Backedge | Too_large -> f)
   | _ -> f
 

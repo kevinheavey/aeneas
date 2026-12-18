@@ -32,3 +32,17 @@ example (a b c : Bool) (old : Option Std.U8) (dst : Std.U8)
 example (bit : Bool) :
     backedge_loop.body bit = ok (if bit then .cont false else .done false) := by
   cases bit <;> rfl
+
+example : bands 1#u32 = ok (some (1#u32, 0#u32)) := by
+  simp [bands]
+  rw [show 1#u32 - 1#u32 = ok 0#u32 by rfl, bind_ok]
+
+example : bands 18#u32 = ok (some (6#u32, 2#u32)) := by
+  simp [bands]
+  rw [show 18#u32 - 16#u32 = ok 2#u32 by rfl, bind_ok]
+
+example : bands 24#u32 = ok none := by simp [bands]
+example : bands 43#u32 = ok none := by simp [bands]
+example : bands 42#u32 = ok (some (12#u32, 2#u32)) := by
+  simp [bands]
+  rw [show 42#u32 - 40#u32 = ok 2#u32 by rfl, bind_ok]
