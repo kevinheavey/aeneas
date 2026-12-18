@@ -631,7 +631,7 @@ let () =
           exit 1);
       let m =
         if !opt_backend = Some Lean then (
-          try FearlessSimd.apply m
+          try FearlessSimd.apply (PrePasses.resolve_native_bytes m)
           with FearlessSimd.Unsupported msg ->
             log#error "%s" msg;
             exit 1)

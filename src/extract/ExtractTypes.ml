@@ -37,6 +37,17 @@ let extract_str (_span : Meta.span) (fmt : F.formatter) ~(inside : bool)
 let extract_literal (span : Meta.span) (fmt : F.formatter) ~(is_pattern : bool)
     ~(inside : bool) (cv : literal) : unit =
   match cv with
+  (* Lean's pointer-width notation requires representability on both
+     32-bit and 64-bit platforms. Larger target constants use a fixed-width
+     literal followed by the same cast as an explicit Rust conversion. *)
+  | VScalar (UnsignedInteger (Usize, n))
+    when backend () = Lean && (not is_pattern) && Z.numbits n > 32 ->
+      F.fprintf fmt "(UScalar.cast .Usize %s#u64)" (Z.to_string n)
+  | VScalar (SignedInteger (Isize, n))
+    when backend () = Lean && (not is_pattern) && not (Z.fits_int32 n) ->
+      let lit = Z.to_string n in
+      let lit = if Z.sign n < 0 then "(" ^ lit ^ ")" else lit in
+      F.fprintf fmt "(IScalar.cast .Isize %s#i64)" lit
   | VScalar sv -> (
       match backend () with
       | FStar -> F.pp_print_string fmt (Z.to_string (Scalars.get_val sv))

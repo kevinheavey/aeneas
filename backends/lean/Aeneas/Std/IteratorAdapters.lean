@@ -57,6 +57,98 @@ def core.slice.iter.IteratorSliceIter.find {T P : Type _}
     Result (Option T × core.slice.iter.Iter T) :=
   core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter T) pred i p
 
+/-- One step of Iterator::position. Thread the updated predicate through
+misses and consume the matching item before returning its relative index. -/
+@[expose]
+def core.iter.traits.iterator.Iterator.positionStep {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (pred : core.ops.function.FnMut P Item Bool) (state : I × P × Usize) :
+    Result (ControlFlow (I × P × Usize) (Option Usize × I)) := do
+  let (iter, f, i) := state
+  let (x, iter') ← it.next iter
+  match x with
+  | none => ok (.done (none, iter'))
+  | some a =>
+    let (hit, f') ← pred.call_mut f a
+    if hit then ok (.done (some i, iter'))
+    else
+      let j ← i + 1#usize
+      ok (.cont (iter', f', j))
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::position"]
+def core.iter.traits.iterator.Iterator.position.default {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (pred : core.ops.function.FnMut P Item Bool) (i : I) (p : P) :
+    Result (Option Usize × I) :=
+  loop (core.iter.traits.iterator.Iterator.positionStep it pred) (i, p, 0#usize)
+
+@[expose, rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::position"]
+def core.slice.iter.IteratorSliceIter.position {T P : Type _}
+    (pred : core.ops.function.FnMut P T Bool) (i : core.slice.iter.Iter T) (p : P) :
+    Result (Option Usize × core.slice.iter.Iter T) :=
+  core.iter.traits.iterator.Iterator.position.default (core.iter.traits.iterator.IteratorSliceIter T) pred i p
+
+open core.iter.traits.iterator.Iterator (positionStep) in
+private theorem positionLoop {T P : Type} (pred : core.ops.function.FnMut P T Bool)
+    (p : P) (key : T → Bool) (pure : ∀ x, pred.call_mut p x = ok (key x, p))
+    (s : Slice T) (i : Usize) (hi : i.val ≤ s.val.findIdx key) :
+    loop (positionStep (core.iter.traits.iterator.IteratorSliceIter T) pred) (⟨s, i.val⟩, p, i) =
+      if h : s.val.findIdx key < s.val.length then
+        ok (some (Usize.ofNatCore (s.val.findIdx key) (by have := s.property; scalar_tac)),
+            ⟨s, s.val.findIdx key + 1⟩)
+      else ok (none, ⟨s, s.val.length⟩) := by
+  have bound : s.val.findIdx key ≤ s.val.length := List.findIdx_le_length
+  let step := positionStep (core.iter.traits.iterator.IteratorSliceIter T) pred
+  rw [loop.eq_def]
+  by_cases h : i.val < s.val.length
+  · have hn : core.slice.iter.IteratorSliceIter.next ⟨s, i.val⟩ =
+        ok (some s.val[i.val], ⟨s, i.val+1⟩) := by
+      simp [core.slice.iter.IteratorSliceIter.next, h]
+      rfl
+    have hs : step (⟨s, i.val⟩, p, i) = (do
+        if key s.val[i.val] then ok (.done (some i, ⟨s, i.val+1⟩))
+        else
+          let j ← i + 1#usize
+          ok (.cont (⟨s, i.val+1⟩, p, j))) := by
+      simp [step, positionStep, hn, pure]
+    unfold step at hs
+    rw [hs]
+    by_cases he : i.val = s.val.findIdx key
+    · have hit := ((List.findIdx_eq (p := key) h).mp he.symm).1
+      have found : s.val.findIdx key < s.val.length := he ▸ h
+      rw [dite_eq_left found, ite_eq_left hit]
+      simp [he]
+      apply UScalar.eq_of_val_eq
+      simp [he]
+    · have miss := List.not_of_lt_findIdx (show i.val < s.val.findIdx key by omega)
+      have add : ∃ j, i + 1#usize = ok j ∧ j.val = i.val + 1 := by
+        have spec := Usize.add_spec (x := i) (y := 1#usize) (by have := s.property; scalar_tac)
+        cases eq : i + 1#usize <;> simp_all
+      obtain ⟨j, hj, hv⟩ := add
+      simp only [miss, Bool.false_eq_true, ite_false, hj, bind_ok, ← hv]
+      have hd : s.val.length - j.val < s.val.length - i.val := by omega
+      exact positionLoop pred p key pure s j (by omega)
+  · have hs : step (⟨s,i.val⟩, p, i) = ok (.done (none, ⟨s,i.val⟩)) := by
+      simp [step, positionStep, core.slice.iter.IteratorSliceIter.next, h]
+    unfold step at hs
+    rw [dite_eq_right (show ¬ s.val.findIdx key < s.val.length by omega)]
+    rw [hs]
+    simp [show i.val = s.val.length by omega]
+termination_by s.val.length - i.val
+decreasing_by exact hd
+
+/-- On a fresh slice, a pure predicate finds exactly the first match. -/
+theorem core.slice.iter.IteratorSliceIter.position_eq {T P : Type}
+    (pred : core.ops.function.FnMut P T Bool) (p : P) (key : T → Bool)
+    (pure : ∀ x, pred.call_mut p x = ok (key x, p)) (s : Slice T) :
+    core.slice.iter.IteratorSliceIter.position pred ⟨s, 0⟩ p =
+      if h : s.val.findIdx key < s.val.length then
+        ok (some (Usize.ofNatCore (s.val.findIdx key) (by have := s.property; scalar_tac)),
+            ⟨s, s.val.findIdx key + 1⟩)
+      else ok (none, ⟨s, s.val.length⟩) :=
+  positionLoop pred p key pure s 0#usize (by simp)
+
 @[rust_type "core::iter::adapters::filter_map::FilterMap"]
 structure core.iter.adapters.filter_map.FilterMap (I : Type u) (F : Type v) where
   inner : I

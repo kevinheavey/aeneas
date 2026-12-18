@@ -2765,6 +2765,86 @@ let normalize_closed_function_items (crate : crate) =
   in
   visitor#visit_crate () crate
 
+(** Resolve native byte order from the Rust target, never from the machine
+    running Aeneas. Only fixed-width integer methods on uniform targets qualify.
+    Reuse an existing explicit-endian method when both are called, so they never
+    get two bindings to the same Lean name. *)
+let resolve_native_bytes (crate : crate) : crate =
+  match crate.target_information with
+  | (_, info) :: others
+    when List.for_all
+           (fun (_, t) -> t.is_little_endian = info.is_little_endian)
+           others ->
+      let suffix = if info.is_little_endian then "le_bytes" else "be_bytes" in
+      let method_info (f : fun_decl) =
+        match f.item_meta.name with
+        | [
+         PeIdent ("core", _);
+         PeIdent ("num", _);
+         PeImpl (ImplElemTy { binder_value = TScalar (TInteger ty); _ });
+         PeIdent (op, _);
+        ]
+          when (not f.item_meta.is_local) && ty <> Unsigned Usize
+               && ty <> Signed Isize -> Some (ty, op)
+        | _ -> None
+      in
+      let explicit =
+        FunDecls.fold
+          (fun id f acc ->
+            match method_info f with
+            | Some (_, op) as key when String.ends_with ~suffix op ->
+                (key, id) :: acc
+            | _ -> acc)
+          crate.fun_decls []
+      in
+      let aliases = ref FunDeclId.TreeMap.empty in
+      let update (f : fun_decl) =
+        match method_info f with
+        | Some (ty, (("from_ne_bytes" | "to_ne_bytes") as op)) -> (
+            let dest =
+              (if op = "from_ne_bytes" then "from_" else "to_") ^ suffix
+            in
+            match List.assoc_opt (Some (ty, dest)) explicit with
+            | Some target ->
+                aliases := FunDeclId.TreeMap.add f.def_id target !aliases;
+                None
+            | None ->
+                let name =
+                  List.map
+                    (function
+                      | PeIdent (n, i) when n = op -> PeIdent (dest, i)
+                      | elem -> elem)
+                    f.item_meta.name
+                in
+                Some { f with item_meta = { f.item_meta with name } })
+        | _ -> Some f
+      in
+      let fun_decls = FunDecls.filter_map (fun _ -> update) crate.fun_decls in
+      let crate = { crate with fun_decls } in
+      if FunDeclId.TreeMap.is_empty !aliases then crate
+      else
+        let filter =
+          object
+            inherit [_] filter_decl_id
+
+            method! visit_fun_decl_id _ id =
+              if FunDeclId.TreeMap.mem id !aliases then None else Some id
+          end
+        in
+        let visitor =
+          object
+            inherit [_] map_crate
+
+            method! visit_fun_decl_id _ id =
+              Option.value (FunDeclId.TreeMap.find_opt id !aliases) ~default:id
+          end
+        in
+        let declarations =
+          Option.map (filter#visit_declaration_groups ()) crate.declarations
+        in
+        visitor#visit_crate () { crate with declarations }
+  | _ -> crate
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in

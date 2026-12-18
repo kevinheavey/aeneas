@@ -130,6 +130,52 @@ def core.array.equality.SharedSliceArray.eq {T U : Type _} {N : Usize} (cmp : co
     (s : Slice T) (a : Array U N) : Result Bool :=
   core.array.equality.SliceArray.eq cmp s a
 
+/-- A chunk of length zero is present even on an empty slice. -/
+@[expose, rust_fun "core::slice::{[@T]}::first_chunk"]
+def core.slice.Slice.first_chunk {T : Type _} (n : Usize) (s : Slice T) :
+    Result (Option (Array T n)) :=
+  if h : n.val ≤ s.val.length then
+    ok (some (Array.from (s.val.take n.val) (by simp; omega)))
+  else ok none
+
+@[expose, rust_fun "core::slice::{[@T]}::last_chunk"]
+def core.slice.Slice.last_chunk {T : Type _} (n : Usize) (s : Slice T) :
+    Result (Option (Array T n)) :=
+  if h : n.val ≤ s.val.length then
+    ok (some (Array.from (s.val.drop (s.val.length - n.val)) (by simp; omega)))
+  else ok none
+
+@[expose, rust_fun "core::slice::{[@T]}::split_first_chunk"]
+def core.slice.Slice.split_first_chunk {T : Type _} (n : Usize) (s : Slice T) :
+    Result (Option (Array T n × Slice T)) :=
+  if h : n.val ≤ s.val.length then
+    ok (some (Array.from (s.val.take n.val) (by simp; omega), s.drop n))
+  else ok none
+
+@[step]
+theorem core.slice.Slice.first_chunk.spec {T : Type _} (n : Usize) (s : Slice T) :
+    core.slice.Slice.first_chunk n s ⦃ r =>
+      (n.val ≤ s.val.length → ∃ a, r = some a ∧ a.val = s.val.take n.val) ∧
+      (s.val.length < n.val → r = none) ⦄ := by
+  unfold core.slice.Slice.first_chunk
+  split <;> simp_all [WP.spec_ok]
+
+@[step]
+theorem core.slice.Slice.last_chunk.spec {T : Type _} (n : Usize) (s : Slice T) :
+    core.slice.Slice.last_chunk n s ⦃ r =>
+      (n.val ≤ s.val.length → ∃ a, r = some a ∧ a.val = s.val.drop (s.val.length - n.val)) ∧
+      (s.val.length < n.val → r = none) ⦄ := by
+  unfold core.slice.Slice.last_chunk
+  split <;> simp_all [WP.spec_ok]
+
+@[step]
+theorem core.slice.Slice.split_first_chunk.spec {T : Type _} (n : Usize) (s : Slice T) :
+    core.slice.Slice.split_first_chunk n s ⦃ r =>
+      (n.val ≤ s.val.length → ∃ a, r = some (a, s.drop n) ∧ a.val = s.val.take n.val) ∧
+      (s.val.length < n.val → r = none) ⦄ := by
+  unfold core.slice.Slice.split_first_chunk
+  split <;> simp_all [WP.spec_ok]
+
 /-- Model of [slice::first_chunk_mut](https://doc.rust-lang.org/std/primitive.slice.html#method.first_chunk_mut).
 A successful borrow can only replace the first N elements. A missing
 borrow never changes the slice, including if the caller supplies a value

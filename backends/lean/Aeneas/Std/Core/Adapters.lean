@@ -8,6 +8,22 @@ public section
 namespace Aeneas.Std
 open Result
 
+@[expose, rust_fun "core::num::{u8}::to_ascii_lowercase"]
+def core.num.U8.to_ascii_lowercase (c : U8) : Result U8 :=
+  ok ⟨if c.bv > 64#8 && c.bv < 91#8 then c.bv ||| 32#8 else c.bv⟩
+
+set_option maxRecDepth 2048 in
+@[step]
+theorem core.num.U8.to_ascii_lowercase.spec (c : U8) :
+    core.num.U8.to_ascii_lowercase c ⦃ x =>
+      x.bv = if 65#8 ≤ c.bv ∧ c.bv ≤ 90#8 then c.bv + 32#8 else c.bv ⦄ := by
+  simp only [core.num.U8.to_ascii_lowercase, WP.spec_ok]
+  generalize c.bv = x
+  have check : ∀ v : Fin 256, let b := BitVec.ofFin v
+      (if b > 64#8 && b < 91#8 then b ||| 32#8 else b) =
+      (if 65#8 ≤ b ∧ b ≤ 90#8 then b + 32#8 else b) := by decide +kernel
+  exact check x.toFin
+
 -- Shared references erase to their referent. Neither operation calls Clone.
 @[expose, simp, rust_fun "core::option::{core::option::Option<@T>}::as_ref"]
 def core.option.Option.as_ref {T : Type _} (x : Option T) : Result (Option T) :=
