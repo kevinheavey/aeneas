@@ -73,6 +73,15 @@ extract -control-function choose=choose -control-function 'classify=class*' -con
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# Check the evaluated values of named constants with nested constructors.
+"$charon" rustc --preset=aeneas --sysroot default --consts values \
+    --dest-file "$tmp/evaluated.llbc" -- --crate-name evaluated --crate-type lib --edition 2024 evaluated.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar -checks \
+    -dest "$tmp/out" "$tmp/evaluated.llbc"
+if grep -Eq 'sorry|^axiom |^opaque |core.mem.size_of' "$tmp/out/Evaluated.lean"; then
+    echo "Expected a closed translation of the evaluated layout constants" >&2
+    exit 1
+fi
 # Shared projections in a loop over a promoted slice of byte strings.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/borrowed.llbc" -- \
     --crate-name borrowed --crate-type lib --edition 2024 borrowed.rs
@@ -118,7 +127,7 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
-cp BorrowedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
+cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -129,6 +138,8 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true Proofs.lean
 "$lean" -DwarningAsError=true -o Forward.olean Forward.lean
 "$lean" -DwarningAsError=true ForwardProofs.lean
+"$lean" -DwarningAsError=true -o Evaluated.olean Evaluated.lean
+"$lean" -DwarningAsError=true EvaluatedProofs.lean
 "$lean" -DwarningAsError=true -o Roots.olean Roots.lean
 "$lean" -DwarningAsError=true RootProofs.lean
 "$lean" -DwarningAsError=true -o Focus.olean Focus.lean

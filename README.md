@@ -213,6 +213,15 @@ control flow or excessive expansion, the ordinary loop checks still apply.
 [ForwardProofs.lean](tests/lean_control/ForwardProofs.lean) checks the
 result on arbitrary inputs and callbacks.
 
+When a named Rust constant is a record of target layout values, Charon's
+`--consts values` can evaluate it with rustc. The functional backend
+preserves the constructors, field order and types of evaluated records,
+tuples and enums with scalar fields. It checks these against the
+instantiated type declaration. This verifies the consumer of the values
+for the extraction target. The initializer itself is outside that proof.
+See [the layout example](tests/lean_control/evaluated.rs) and
+[its proof](tests/lean_control/EvaluatedProofs.lean).
+
 For a closure that Rust cannot name as a Charon entry point, run Charon
 on its enclosing function. Then pass a quoted path suffix to the Lean
 functional backend, for example

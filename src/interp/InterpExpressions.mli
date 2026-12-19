@@ -5,6 +5,10 @@ open Contexts
 open Cps
 open InterpPaths
 
+(** Check a scalar literal against its type and the target's integer bounds. *)
+val literal_to_tvalue :
+  Meta.span -> scalar_type -> literal -> eval_ctx -> tvalue
+
 (** Auxiliary function.
 
     Prepare the access to a place in a right-value (typically an operand) by
