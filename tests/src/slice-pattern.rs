@@ -45,7 +45,11 @@ fn run() {
 // Ending the first borrow leaves a projection with given-back loans.
 // Expanding a different symbolic value must leave that projection alone.
 pub fn read(y: u32) -> Result<u8, &'static str> {
-    if y > 255 { Err("large") } else { Ok(y as u8) }
+    if y > 255 {
+        Err("large")
+    } else {
+        Ok(y as u8)
+    }
 }
 
 pub fn write(xs: &mut [u8], i: usize, val: u8) -> Result<(), &'static str> {

@@ -11,11 +11,7 @@ pub fn floor(mut xs: &[u32], key: u32) -> Option<u32> {
     }
     while xs.len() > 1 {
         let mid = xs.len() / 2;
-        xs = std::hint::select_unpredictable(
-            xs[mid] <= key,
-            &xs[mid..],
-            &xs[..xs.len() - mid],
-        );
+        xs = std::hint::select_unpredictable(xs[mid] <= key, &xs[mid..], &xs[..xs.len() - mid]);
     }
     Some(*xs.first()?)
 }

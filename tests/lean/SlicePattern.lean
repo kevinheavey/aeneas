@@ -118,7 +118,7 @@ def widths : Result Unit := do
 #guard (widths).reducesTo ()
 
 /-- [slice_pattern::read]:
-    Source: 'tests/src/slice-pattern.rs', lines 47:0-49:1
+    Source: 'tests/src/slice-pattern.rs', lines 47:0-53:1
     Visibility: public -/
 def read (y : Std.U32) : Result (core.result.Result Std.U8 Str) := do
   if y > 255#u32
@@ -127,7 +127,7 @@ def read (y : Std.U32) : Result (core.result.Result Std.U8 Str) := do
        ok (core.result.Result.Ok i)
 
 /-- [slice_pattern::write]:
-    Source: 'tests/src/slice-pattern.rs', lines 51:0-54:1
+    Source: 'tests/src/slice-pattern.rs', lines 55:0-58:1
     Visibility: public -/
 def write
   (xs : Slice Std.U8) (i : Std.Usize) (val : Std.U8) :
@@ -154,7 +154,7 @@ def write
     ok (r1, xs1)
 
 /-- [slice_pattern::twice]:
-    Source: 'tests/src/slice-pattern.rs', lines 56:0-60:1
+    Source: 'tests/src/slice-pattern.rs', lines 60:0-64:1
     Visibility: public -/
 def twice
   (xs : Slice Std.U8) (i : Std.Usize) (y : Std.U32) :
@@ -200,7 +200,7 @@ def twice
     ok (r1, xs1)
 
 /-- [slice_pattern::check_twice]:
-    Source: 'tests/src/slice-pattern.rs', lines 74:0-82:1
+    Source: 'tests/src/slice-pattern.rs', lines 78:0-86:1
     Visibility: public -/
 def check_twice : Result Unit := do
   let xs := Array.repeat 2#usize 0#u8

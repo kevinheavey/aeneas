@@ -25,7 +25,9 @@ package «tests» {}
 @[default_target] lean_lib Bst
 @[default_target] lean_lib Builtin
 @[default_target] lean_lib BuiltinAuto
+@[default_target] lean_lib ByteWindows
 @[default_target] lean_lib CastSigned
+@[default_target] lean_lib CheckedNarrowing
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
 @[default_target] lean_lib Closures
@@ -43,6 +45,7 @@ package «tests» {}
 @[default_target] lean_lib DropBug
 @[default_target] lean_lib Dyn
 @[default_target] lean_lib DynamicSize
+@[default_target] lean_lib FilterMapBorrow
 @[default_target] lean_lib FnPtrGeneric
 @[default_target] lean_lib FromTo
 @[default_target] lean_lib GenericUnitOutput
@@ -75,6 +78,8 @@ package «tests» {}
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
+@[default_target] lean_lib IteratorBreak
+@[default_target] lean_lib IteratorCallbacks
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray
 @[default_target] lean_lib IteratorsScalar
@@ -98,7 +103,9 @@ package «tests» {}
 @[default_target] lean_lib Names
 @[default_target] lean_lib NamespaceShadow
 @[default_target] lean_lib NestedBorrows
+@[default_target] lean_lib NestedReturn
 @[default_target] lean_lib NestedSharedBorrows
+@[default_target] lean_lib NextPower
 @[default_target] lean_lib NoNestedBorrows
 @[default_target] lean_lib OpaqueMutRegion
 @[default_target] lean_lib Options
@@ -109,12 +116,17 @@ package «tests» {}
 @[default_target] lean_lib Print
 @[default_target] lean_lib Range
 @[default_target] lean_lib RenameAttribute
+@[default_target] lean_lib ReservedBranch
 @[default_target] lean_lib Results
 @[default_target] lean_lib RustBorrowCheckIssues
 @[default_target] lean_lib Scalars
+@[default_target] lean_lib SharedWindows
 @[default_target] lean_lib Simd
 @[default_target] lean_lib SlicePartition
+@[default_target] lean_lib SlicePattern
+@[default_target] lean_lib SlicePatterns
 @[default_target] lean_lib Slices
+@[default_target] lean_lib SparseIterators
 @[default_target] lean_lib Static
 @[default_target] lean_lib StdAdapters
 @[default_target] lean_lib StepBy

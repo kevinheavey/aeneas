@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace shared_windows
 
 /-- [shared_windows::floor]: loop body 0:
-    Source: 'tests/src/shared-windows.rs', lines 12:4-19:5
+    Source: 'tests/src/shared-windows.rs', lines 12:4-15:5
     Visibility: public -/
 @[rust_loop_body]
 def floor_loop.body
@@ -49,7 +49,7 @@ def floor_loop.body
   else ok (done xs)
 
 /-- [shared_windows::floor]: loop 0:
-    Source: 'tests/src/shared-windows.rs', lines 12:4-19:5
+    Source: 'tests/src/shared-windows.rs', lines 12:4-15:5
     Visibility: public -/
 @[rust_loop]
 def floor_loop
@@ -59,7 +59,7 @@ def floor_loop
     xs
 
 /-- [shared_windows::floor]:
-    Source: 'tests/src/shared-windows.rs', lines 8:0-21:1
+    Source: 'tests/src/shared-windows.rs', lines 8:0-17:1
     Visibility: public -/
 def floor (xs : Slice Std.U32) (key : Std.U32) : Result (Option Std.U32) := do
   let o ← core.slice.Slice.first xs
@@ -80,7 +80,7 @@ def floor (xs : Slice Std.U32) (key : Std.U32) : Result (Option Std.U32) := do
     core.option.FromResidual.from_residual Std.U32 residual
 
 /-- [shared_windows::windows]:
-    Source: 'tests/src/shared-windows.rs', lines 24:0-34:1
+    Source: 'tests/src/shared-windows.rs', lines 20:0-30:1
     Visibility: public -/
 def windows : Result Unit := do
   let s ← lift (Array.to_slice (Std.Array.empty Std.U32))

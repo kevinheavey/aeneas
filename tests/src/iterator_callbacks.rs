@@ -114,7 +114,9 @@ fn window<'a>(w: &Wrapped<'a>, start: Option<usize>, len: usize) -> Option<&'a [
 #[verify::test]
 pub fn borrowed_field() {
     let bytes = [1, 7, 9];
-    let w = Wrapped { view: View { data: &bytes } };
+    let w = Wrapped {
+        view: View { data: &bytes },
+    };
     assert!(window(&w, Some(1), 2).and_then(first) == Some(7));
     assert!(window(&w, Some(2), 2).is_none());
 }
@@ -123,7 +125,11 @@ fn collect_prefix(n: usize) -> Option<Vec<usize>> {
     (0..n)
         .map(|i| {
             assert!(i <= 2);
-            if i == 2 { None } else { Some(i) }
+            if i == 2 {
+                None
+            } else {
+                Some(i)
+            }
         })
         .collect()
 }
