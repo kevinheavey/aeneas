@@ -138,6 +138,22 @@ suffix. A star matches any text, which is useful for trait arguments.
 Each selection must have exactly one match. Omitting the selectors
 extracts all local functions with ULLBC bodies.
 
+When a closure number changes with unrelated edits, match its path with
+a wildcard and add a literal fragment of the source recorded by Charon.
+For example, the two filters in `tests/lean_control/flow.rs` have identical
+signatures. This command selects the second predicate by its comparison.
+
+```sh
+bin/aeneas -backend lean -lean-control \
+  -control-function 'pred=filters::{impl * for *::{closure*}}::call_once' \
+  -control-source 'pred=*x == 42' flow.ullbc
+```
+
+Each alias accepts one nonempty, case-sensitive fragment. A body without
+source text cannot match a fragment. The combined selection must still
+identify exactly one local body. The fragment only selects the body.
+All operations and edges come from ULLBC.
+
 For a selected function, add `-control-data dispatch` to also emit
 `Control_flow.data_fn_dispatch`. Each row records that block’s assignments
 and calls in order. The [operand types](backends/lean/Aeneas/Control/Data.lean)

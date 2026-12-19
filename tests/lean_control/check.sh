@@ -36,6 +36,19 @@ reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/fl
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
 reject 'Unknown -control-data' -control-function choose=choose -control-data missing "$tmp/flow.ullbc"
 reject 'Unknown -control-boolean' -control-function choose=choose -control-boolean missing "$tmp/flow.ullbc"
+# Both predicates have the same signature. A literal fragment narrows the
+# path, but an ambiguous fragment must never select the first match.
+filters='pred=filters::{impl * for *::{closure*}}::call_once'
+reject 'Ambiguous' -control-function "$filters" "$tmp/flow.ullbc"
+reject 'Ambiguous' -control-function "$filters" -control-source 'pred=*x' "$tmp/flow.ullbc"
+reject 'No local ULLBC body' -control-function "$filters" -control-source 'pred=4.' "$tmp/flow.ullbc"
+reject 'Unknown -control-source' -control-function x=choose -control-source y=choose "$tmp/flow.ullbc"
+reject 'Expected -control-source' -control-function x=choose -control-source x= "$tmp/flow.ullbc"
+reject 'Duplicate -control-source' -control-function "$filters" -control-source pred=42 \
+    -control-source pred=42 "$tmp/flow.ullbc"
+extract -control-function "$filters" -control-source 'pred=*x == 42' -control-data pred "$tmp/flow.ullbc"
+grep -Fq 'def data_fn_pred' "$tmp/out/Control_flow.lean"
+grep -Fq '.int .u8 (42)' "$tmp/out/Control_flow.lean"
 reject 'Expected -control-layout' -control-layout Padded "$tmp/flow.ullbc"
 reject 'No local type' -control-layout header=Missing "$tmp/flow.ullbc"
 reject 'Ambiguous local type' -control-layout 'header=P*' "$tmp/flow.ullbc"

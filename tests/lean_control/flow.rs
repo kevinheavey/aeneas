@@ -67,3 +67,7 @@ pub fn with_check(enabled: bool, text: &str) -> bool {
 pub fn configured<const ENABLED: bool>(ready: bool) -> bool {
     ENABLED && ready
 }
+
+pub fn filters(value: Option<u8>) -> Option<u8> {
+    value.filter(|x| *x != 7).filter(|x| *x == 42)
+}
