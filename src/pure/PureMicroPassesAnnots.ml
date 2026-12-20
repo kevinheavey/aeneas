@@ -61,6 +61,17 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
   let rec visit (ty : ty) (e : texpr) : texpr =
     [%ldebug "visit:\n- ty: " ^ ty_to_string ty ^ "\n- e: " ^ texpr_to_string e];
     match e.e with
+    | Qualif { id = AdtCons { variant_id = Some _; _ }; _ }
+      when Config.backend () = Lean -> (
+        (* A nullary variant has no payload to constrain its type parameters.
+           For example, after inlining a branch we can get [is_some None].
+           The formal parameter supplies [Option _], but the result is a
+           boolean so Lean cannot recover the missing element type. *)
+        match (ty, e.ty) with
+        | TAdt (_, expected), TAdt _
+          when List.mem hole expected.types
+               || List.mem cg_hole expected.const_generics -> mk_type_annot e
+        | _ -> e)
     | FVar _ | CVar _ | Const _ | EError _ | Qualif _ -> e
     | BVar _ -> [%internal_error] span
     | App _ -> visit_App ty e
