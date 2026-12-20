@@ -91,6 +91,40 @@ def alloc.vec.Vec.as_ref {T : Type _} (v : alloc.vec.Vec T) : Result (Slice T) :
 def core.convert.AsRefVec (T : Type _) : core.convert.AsRef (alloc.vec.Vec T) (Slice T) where
   as_ref := alloc.vec.Vec.as_ref
 
+/-- Model of the reflexive slice implementation of [`AsRef`](https://doc.rust-lang.org/core/convert/trait.AsRef.html).
+A slice already has the required representation. -/
+@[expose, simp, rust_fun "core::convert::{core::convert::AsRef<[@T], [@T]>}::as_ref"]
+def core.convert.AsRefSlice.as_ref {T : Type _} (s : Slice T) : Result (Slice T) :=
+  ok s
+
+@[step]
+theorem core.convert.AsRefSlice.as_ref.spec {T : Type _} (s : Slice T) :
+    core.convert.AsRefSlice.as_ref s ⦃ r => r = s ⦄ := by
+  simp
+
+@[expose, reducible, rust_trait_impl "core::convert::AsRef<[@T], [@T]>"]
+def core.convert.AsRefSlice (T : Type _) : core.convert.AsRef (Slice T) (Slice T) where
+  as_ref := core.convert.AsRefSlice.as_ref
+
+/-- [`AsRef` for a shared reference](https://doc.rust-lang.org/core/convert/trait.AsRef.html#generic-implementations)
+forwards to the underlying implementation, including any failure it returns.
+Shared references are erased in the Lean translation. -/
+@[expose, simp, step_simps, rust_fun "core::convert::{core::convert::AsRef<&'0 @T, @U>}::as_ref"]
+def core.convert.AsRefShared.as_ref {T U : Type _} (inst : core.convert.AsRef T U) (x : T) :
+    Result U :=
+  inst.as_ref x
+
+@[step]
+theorem core.convert.AsRefShared.as_ref.spec {T U : Type _} (inst : core.convert.AsRef T U)
+    (x : T) (post : U → Prop) (h : inst.as_ref x ⦃ post ⦄) :
+    core.convert.AsRefShared.as_ref inst x ⦃ post ⦄ :=
+  h
+
+@[expose, reducible, rust_trait_impl "core::convert::AsRef<&'0 @T, @U>"]
+def core.convert.AsRefShared {T U : Type _} (inst : core.convert.AsRef T U) :
+    core.convert.AsRef T U where
+  as_ref := core.convert.AsRefShared.as_ref inst
+
 -- As with DebugBool, formatting succeeds and the formatter is opaque.
 @[expose, rust_fun "core::fmt::num::{core::fmt::LowerHex<u64>}::fmt"]
 def core.fmt.LowerHexU64.format (_ : U64) (fmt : core.fmt.Formatter) :
