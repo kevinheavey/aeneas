@@ -78,4 +78,25 @@ def carve (cap_ref : Cap) (x : Std.U32) : Result Bool := do
   let iter ← alloc.vec.IntoIteratorSharedVec.into_iter c.children
   carve_loop iter x
 
+/-- [loop_shared_borrow_proj::Record]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 43:0-46:1
+    Visibility: public -/
+structure Record where
+  guard : Guard
+  ready : Bool
+
+/-- [loop_shared_borrow_proj::read_record]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 48:0-50:1 -/
+def read_record (record : Record) : Result Std.Usize := do
+  let c ← Guard.get record.guard
+  ok (alloc.vec.Vec.len c.children)
+
+/-- [loop_shared_borrow_proj::count]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 54:0-60:1
+    Visibility: public -/
+def count (record : Record) : Result Std.Usize := do
+  if record.ready
+  then read_record record
+  else ok 0#usize
+
 end loop_shared_borrow_proj

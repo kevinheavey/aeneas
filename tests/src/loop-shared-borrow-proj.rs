@@ -39,3 +39,22 @@ pub fn carve(cap_ref: &Cap, x: u32) -> bool {
     }
     true
 }
+
+pub struct Record<'a> {
+    pub guard: Guard<'a>,
+    pub ready: bool,
+}
+
+fn read_record(record: &Record<'_>) -> usize {
+    record.guard.get().children.len()
+}
+
+// Preparing the branch refreshes the symbolic Guard in the shared loan.
+// The call projects a borrow of that fresh symbol.
+pub fn count(record: &Record<'_>) -> usize {
+    if record.ready {
+        read_record(record)
+    } else {
+        0
+    }
+}
