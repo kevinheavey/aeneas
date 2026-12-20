@@ -46,7 +46,9 @@ package «tests» {}
 @[default_target] lean_lib DropBug
 @[default_target] lean_lib Dyn
 @[default_target] lean_lib DynamicSize
+@[default_target] lean_lib EnumWriteback
 @[default_target] lean_lib FilterMapBorrow
+@[default_target] lean_lib FlatMap
 @[default_target] lean_lib FnPtrGeneric
 @[default_target] lean_lib FromTo
 @[default_target] lean_lib GenericUnitOutput
@@ -119,6 +121,7 @@ package «tests» {}
 @[default_target] lean_lib RenameAttribute
 @[default_target] lean_lib ReservedBranch
 @[default_target] lean_lib Results
+@[default_target] lean_lib ReverseFind
 @[default_target] lean_lib RustBorrowCheckIssues
 @[default_target] lean_lib Scalars
 @[default_target] lean_lib SharedWindows

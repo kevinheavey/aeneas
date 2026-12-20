@@ -583,4 +583,117 @@ theorem Vec.retain_filter {T F : Type} (pred : core.ops.function.FnMut F T Bool)
 
 end alloc.vec
 
+/-- Forward state of Rust's `FlattenCompat<Map<I, F>, J>`. The outer
+iterator is fused. A completed inner iterator is discarded before polling
+the outer iterator again, even if the inner iterator is not fused. -/
+@[rust_type "core::iter::adapters::flatten::FlatMap"]
+structure core.iter.adapters.flatten.FlatMap (I U F B J : Type _) where
+  outer : Option I
+  callback : F
+  inner : Option J
+
+open core.iter.adapters.flatten core.iter.traits.iterator core.iter.traits.collect
+
+@[expose, trait_default, rust_fun "core::iter::traits::iterator::Iterator::flat_map"]
+def core.iter.traits.iterator.Iterator.flat_map.default {I U F A B J : Type _}
+    (_ : Iterator I A) (_ : IntoIterator U B J) (_ : core.ops.function.FnMut F A U)
+    (i : I) (f : F) : Result (FlatMap I U F B J) := ok ⟨some i, f, none⟩
+
+@[expose, rust_fun
+  "core::iter::adapters::flatten::{core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, @U, @F, @B, @J>, @B>}::next"]
+def core.iter.adapters.flatten.FlatMap.next {I U F A B J : Type _}
+    (it : Iterator I A) (into : IntoIterator U B J) (fn : core.ops.function.FnMut F A U)
+    (s : FlatMap I U F B J) : Result (Option B × FlatMap I U F B J) :=
+  loop (fun (st : FlatMap I U F B J) => do
+    match st.inner with
+    | some j =>
+      let (x, next) ← into.iteratorInst.next j
+      match x with
+      | some b => ok (.done (some b, { st with inner := some next }))
+      | none => ok (.cont { st with inner := none })
+    | none =>
+      match st.outer with
+      | none => ok (.done (none, st))
+      | some i =>
+        let (x, next) ← it.next i
+        match x with
+        | none => ok (.done (none, { st with outer := none }))
+        | some a =>
+          let (mapped, f) ← fn.call_mut st.callback a
+          let j ← into.into_iter mapped
+          ok (.cont ⟨some next, f, some j⟩)) s
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, @U, @F, @B, @J>, @B>"]
+def core.iter.traits.iterator.IteratorFlatMap {I U F A B J : Type _}
+    (it : Iterator I A) (into : IntoIterator U B J) (fn : core.ops.function.FnMut F A U) :
+    Iterator (FlatMap I U F B J) B where
+  next := FlatMap.next it into fn
+
+namespace core.iter.adapters.flatten.FlatMap
+
+variable {I U F A B J : Type _} (it : Iterator I A) (into : IntoIterator U B J)
+  (fn : core.ops.function.FnMut F A U)
+
+/-- Once the outer iterator returns none, even a non-fused iterator
+cannot resume on a subsequent call. -/
+theorem exhausted (f : F) :
+    next it into fn ⟨none, f, none⟩ = ok (none, ⟨none, f, none⟩) := by
+  unfold next
+  rw [loop.eq_1]
+  simp
+
+theorem finish (i i' : I) (f : F) (stop : it.next i = ok (none, i')) :
+    next it into fn ⟨some i, f, none⟩ = ok (none, ⟨none, f, none⟩) := by
+  unfold next
+  rw [loop.eq_1]
+  simp [stop]
+
+theorem mapNext (i i' : I) (f f' : F) (a : A) (u : U) (j : J)
+    (advance : it.next i = ok (some a, i')) (call : fn.call_mut f a = ok (u, f'))
+    (start : into.into_iter u = ok j) :
+    next it into fn ⟨some i, f, none⟩ = next it into fn ⟨some i', f', some j⟩ := by
+  unfold next
+  rw [loop.eq_1]
+  simp [advance, call, start]
+
+theorem yieldItem (i : Option I) (f : F) (j j' : J) (b : B)
+    (step : into.iteratorInst.next j = ok (some b, j')) :
+    next it into fn ⟨i, f, some j⟩ = ok (some b, ⟨i, f, some j'⟩) := by
+  unfold next
+  rw [loop.eq_1]
+  simp [step]
+
+theorem skipEmpty (i : Option I) (f : F) (j j' : J)
+    (step : into.iteratorInst.next j = ok (none, j')) :
+    next it into fn ⟨i, f, some j⟩ = next it into fn ⟨i, f, none⟩ := by
+  unfold next
+  rw [loop.eq_1]
+  simp [step]
+
+end core.iter.adapters.flatten.FlatMap
+
+-- Charon keeps the method syntax for a call on a type parameter. As for
+-- concrete calls, model iterators that use Rust's default implementation.
+abbrev core.iter.traits.iterator.Iterator.flat_map {I U F A B J : Type _}
+    (it : Iterator I A) (into : IntoIterator U B J) (fn : core.ops.function.FnMut F A U) :=
+  Iterator.flat_map.default it into fn
+
+/-- Reverse search consumes the matching item. Reuse the forward search loop
+with the iterator's back step to thread the predicate state through misses. -/
+@[expose, trait_default, rust_fun "core::iter::traits::double_ended::DoubleEndedIterator::rfind"]
+def core.iter.traits.double_ended.DoubleEndedIterator.rfind.default {I P T : Type _}
+    (it : core.iter.traits.double_ended.DoubleEndedIterator I T)
+    (pred : core.ops.function.FnMut P T Bool) (i : I) (p : P) : Result (Option T × I) :=
+  Iterator.find.default { it.iteratorInst with next := it.next_back } pred i p
+
+@[expose, rust_fun
+  "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, @Clause0_Clause0_Item>}::find"]
+def core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.find {I P T : Type _}
+    (it : core.iter.traits.double_ended.DoubleEndedIterator I T)
+    (pred : core.ops.function.FnMut P T Bool) (i : core.iter.adapters.rev.Rev I) (p : P) :
+    Result (Option T × core.iter.adapters.rev.Rev I) := do
+  let (found, rest) ← core.iter.traits.double_ended.DoubleEndedIterator.rfind.default it pred i.iter p
+  ok (found, ⟨rest⟩)
+
 end Aeneas.Std

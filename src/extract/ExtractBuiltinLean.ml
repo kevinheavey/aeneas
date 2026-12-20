@@ -53,6 +53,16 @@ let lean_builtin_types =
     mk_type "core::iter::adapters::filter_map::FilterMap"
       "core.iter.adapters.filter_map.FilterMap"
       ~kind:(KStruct [ ("inner", Some "inner"); ("f", Some "f") ]);
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 589 *)
+    mk_type "core::iter::adapters::flatten::FlatMap"
+      "core.iter.adapters.flatten.FlatMap"
+      ~kind:
+        (KStruct
+           [
+             ("outer", Some "outer");
+             ("callback", Some "callback");
+             ("inner", Some "inner");
+           ]);
     (* file: "Aeneas/Std/Core/Iter.lean", line: 1006 *)
     mk_type "core::iter::adapters::map::Map" "core.iter.adapters.map.Map"
       ~kind:(KStruct [ ("iter", Some "iter"); ("f", Some "f") ]);
@@ -1114,11 +1124,21 @@ let lean_builtin_funs =
       "core::iter::adapters::filter_map::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, \
        @F>, @B>}::next"
       "core.iter.adapters.filter_map.FilterMap.next";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 602 *)
+    mk_fun
+      "core::iter::adapters::flatten::{core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, \
+       @U, @F, @B, @J>, @B>}::next"
+      "core.iter.adapters.flatten.FlatMap.next";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 204 *)
     mk_fun
       "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
        @F>, @B>}::next"
       "core.iter.adapters.map.Map.next";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 690 *)
+    mk_fun
+      "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
+       @Clause0_Clause0_Item>}::find"
+      "core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.find";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 940 *)
     mk_fun
       "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
@@ -1386,6 +1406,9 @@ let lean_builtin_funs =
       "core::iter::traits::collect::{core::iter::traits::collect::IntoIterator<@I, \
        @Item, @I>}::into_iter"
       "core.iter.traits.collect.IntoIterator.Blanket.into_iter";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 684 *)
+    mk_fun "core::iter::traits::double_ended::DoubleEndedIterator::rfind"
+      "core.iter.traits.double_ended.DoubleEndedIterator.rfind.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 272 *)
     mk_fun "core::iter::traits::iterator::Iterator::any"
       "core.iter.traits.iterator.Iterator.any.default";
@@ -1410,6 +1433,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 287 *)
     mk_fun "core::iter::traits::iterator::Iterator::find_map"
       "core.iter.traits.iterator.Iterator.find_map.default";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 597 *)
+    mk_fun "core::iter::traits::iterator::Iterator::flat_map"
+      "core.iter.traits.iterator.Iterator.flat_map.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
@@ -2703,6 +2729,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, \
        @F>, @B>"
       "core.iter.traits.iterator.IteratorFilterMap";
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 626 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, \
+       @U, @F, @B, @J>, @B>"
+      "core.iter.traits.iterator.IteratorFlatMap";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 218 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
