@@ -551,4 +551,102 @@ def test_examples : Result Unit := do
 /- Unit test for [std_adapters::test_examples] -/
 #guard (test_examples).reducesTo ()
 
+/-- [std_adapters::reverse_chunks]: loop body 0:
+    Source: 'tests/src/std_adapters.rs', lines 164:4-166:5
+    Visibility: public -/
+@[rust_loop_body]
+def reverse_chunks_loop.body
+  {N : Std.Usize} (iter : core.slice.iter.IterMut (Array Std.U8 N))
+  (back : core.slice.iter.IterMut (Array Std.U8 N) → core.slice.iter.IterMut
+  (Array Std.U8 N)) :
+  Result (ControlFlow ((core.slice.iter.IterMut (Array Std.U8 N)) ×
+    (core.slice.iter.IterMut (Array Std.U8 N) → core.slice.iter.IterMut
+    (Array Std.U8 N))) (core.slice.iter.IterMut (Array Std.U8 N)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (let im := next_back iter1 none
+                      back im))
+  | some chunk =>
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut chunk)
+    let s1 ← lift (core.slice.Slice.reverse s)
+    let chunk1 := to_slice_mut_back s1
+    ok (cont (iter1, fun im => let im1 := next_back im (some chunk1)
+                               back im1))
+
+/-- [std_adapters::reverse_chunks]: loop 0:
+    Source: 'tests/src/std_adapters.rs', lines 164:4-166:5
+    Visibility: public -/
+@[rust_loop]
+def reverse_chunks_loop
+  {N : Std.Usize} (iter : core.slice.iter.IterMut (Array Std.U8 N))
+  (back : core.slice.iter.IterMut (Array Std.U8 N) → core.slice.iter.IterMut
+  (Array Std.U8 N)) :
+  Result (core.slice.iter.IterMut (Array Std.U8 N))
+  := do
+  loop
+    (fun (iter1, back1) => reverse_chunks_loop.body iter1 back1)
+    (iter, back)
+
+/-- [std_adapters::reverse_chunks]:
+    Source: 'tests/src/std_adapters.rs', lines 162:0-168:1
+    Visibility: public -/
+def reverse_chunks
+  (N : Std.Usize) (bytes : Slice Std.U8) : Result (Slice Std.U8) := do
+  let ((chunks, tail), as_chunks_mut_back) ←
+    core.slice.Slice.as_chunks_mut N bytes
+  let (iter, into_iter_back) ←
+    MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+      chunks
+  let back ← reverse_chunks_loop iter (fun im => im)
+  let tail1 ← lift (core.slice.Slice.reverse tail)
+  let chunks1 := into_iter_back back
+  ok (as_chunks_mut_back (chunks1, tail1))
+
+/-- [std_adapters::mutable_chunks]:
+    Source: 'tests/src/std_adapters.rs', lines 171:0-183:1
+    Visibility: public -/
+def mutable_chunks : Result Unit := do
+  let (s, _) ← lift (Array.to_slice_mut (Std.Array.empty Std.U8))
+  let _ ← reverse_chunks 3#usize s
+  let (s1, to_slice_mut_back) ←
+    lift (Array.to_slice_mut (Array.make 2#usize [ 1#u8, 2#u8 ]))
+  let s2 ← reverse_chunks 3#usize s1
+  let short := to_slice_mut_back s2
+  let i ← Array.index_usize short 0#usize
+  massert (i = 2#u8)
+  let i1 ← Array.index_usize short 1#usize
+  massert (i1 = 1#u8)
+  let (s3, to_slice_mut_back1) ←
+    lift (Array.to_slice_mut (Array.make 4#usize [ 1#u8, 2#u8, 3#u8, 4#u8 ]))
+  let s4 ← reverse_chunks 2#usize s3
+  let exact := to_slice_mut_back1 s4
+  let i2 ← Array.index_usize exact 0#usize
+  massert (i2 = 2#u8)
+  let i3 ← Array.index_usize exact 1#usize
+  massert (i3 = 1#u8)
+  let i4 ← Array.index_usize exact 2#usize
+  massert (i4 = 4#u8)
+  let i5 ← Array.index_usize exact 3#usize
+  massert (i5 = 3#u8)
+  let (s5, to_slice_mut_back2) ←
+    lift (Array.to_slice_mut
+      (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let s6 ← reverse_chunks 3#usize s5
+  let mixed := to_slice_mut_back2 s6
+  let i6 ← Array.index_usize mixed 0#usize
+  massert (i6 = 3#u8)
+  let i7 ← Array.index_usize mixed 1#usize
+  massert (i7 = 2#u8)
+  let i8 ← Array.index_usize mixed 2#usize
+  massert (i8 = 1#u8)
+  let i9 ← Array.index_usize mixed 3#usize
+  massert (i9 = 5#u8)
+  let i10 ← Array.index_usize mixed 4#usize
+  massert (i10 = 4#u8)
+  ok ()
+
+/- Unit test for [std_adapters::mutable_chunks] -/
+#guard (mutable_chunks).reducesTo ()
+
 end std_adapters

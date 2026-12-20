@@ -156,4 +156,35 @@ pub fn test_examples() {
 #[test]
 fn native() {
     test_examples();
+    mutable_chunks();
+}
+
+pub fn reverse_chunks<const N: usize>(bytes: &mut [u8]) {
+    let (chunks, tail) = bytes.as_chunks_mut::<N>();
+    for chunk in chunks {
+        chunk.reverse();
+    }
+    tail.reverse();
+}
+
+#[verify::test]
+pub fn mutable_chunks() {
+    let mut empty = [];
+    reverse_chunks::<3>(&mut empty);
+    let mut short = [1, 2];
+    reverse_chunks::<3>(&mut short);
+    assert!(short[0] == 2 && short[1] == 1);
+    let mut exact = [1, 2, 3, 4];
+    reverse_chunks::<2>(&mut exact);
+    assert!(exact[0] == 2 && exact[1] == 1 && exact[2] == 4 && exact[3] == 3);
+    let mut mixed = [1, 2, 3, 4, 5];
+    reverse_chunks::<3>(&mut mixed);
+    assert!(mixed[0] == 3 && mixed[1] == 2 && mixed[2] == 1 && mixed[3] == 5 && mixed[4] == 4);
+}
+
+#[test]
+#[should_panic(expected = "chunk size must be non-zero")]
+fn zero_width_panics() {
+    let mut empty = [];
+    reverse_chunks::<0>(&mut empty);
 }

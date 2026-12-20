@@ -80,6 +80,73 @@ def core.slice.Slice.as_chunks {T : Type _} (n : Usize) (s : Slice T) :
       rw [List.length_drop]
       exact Nat.le_trans (Nat.sub_le _ _) s.property))
 
+private theorem chunkListLength {T : Type _} {n : Usize} (xs : List (Array T n)) :
+    (xs.flatMap (·.val)).length = n.val * xs.length := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.flatMap_cons, List.length_append, x.property, ih, List.length_cons,
+      Nat.mul_succ, Nat.add_comm n.val]
+
+/-- [`as_chunks_mut`](https://doc.rust-lang.org/std/primitive.slice.html#method.as_chunks_mut)
+borrows the same complete arrays and remainder as `as_chunks`. Write back
+both disjoint regions in order. As for `split_at_mut`, Rust preserves both
+lengths, so keep the original slice for an ill-shaped backward argument. -/
+@[expose, rust_fun "core::slice::{[@T]}::as_chunks_mut"]
+def core.slice.Slice.as_chunks_mut {T : Type _} (n : Usize) (s : Slice T) :
+    Result ((Slice (Array T n) × Slice T) × ((Slice (Array T n) × Slice T) → Slice T)) :=
+  let back (p : Slice (Array T n) × Slice T) : Slice T :=
+    if h : p.1.val.length = s.val.length / n.val ∧ p.2.val.length = s.val.length % n.val then
+      .from (p.1.val.flatMap (·.val) ++ p.2.val) (by
+        rw [List.length_append, chunkListLength, h.1, h.2, Nat.div_add_mod]
+        exact s.property)
+    else s
+  do
+    let parts ← core.slice.Slice.as_chunks n s
+    ok (parts, back)
+
+private theorem chunkListPrefix {T : Type _} (xs : List T) (n k : Nat) :
+    (List.ofFn fun i : Fin k => (xs.drop (i.val * n)).take n).flatten = xs.take (k * n) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [List.ofFn_succ', List.concat_eq_append, List.flatten_append, Nat.succ_mul, List.take_add]
+    simp only [Fin.val_castSucc, Fin.val_last, List.flatten_cons, List.flatten_nil,
+      List.append_nil, ih]
+
+@[simp]
+theorem core.slice.Slice.as_chunks_mut.zero {T : Type _} (s : Slice T) :
+    core.slice.Slice.as_chunks_mut 0#usize s = fail .panic := by
+  simp [core.slice.Slice.as_chunks_mut, core.slice.Slice.as_chunks]
+
+@[step]
+theorem core.slice.Slice.as_chunks_mut.spec {T : Type _} (n : Usize) (s : Slice T)
+    (positive : 0 < n.val) :
+    core.slice.Slice.as_chunks_mut n s
+      ⦃ (p : Slice (Array T n) × Slice T) (back : (Slice (Array T n) × Slice T) → Slice T) =>
+        p.1.val.length = s.val.length / n.val ∧
+        p.2.val.length = s.val.length % n.val ∧
+        (∀ i (hi : i < p.1.val.length),
+          p.1.val[i].val = (s.val.drop (i * n.val)).take n.val) ∧
+        p.2.val = s.val.drop (p.1.val.length * n.val) ∧
+        p.1.val.flatMap (·.val) ++ p.2.val = s.val ∧
+        (∀ chunks rest, chunks.val.length = p.1.val.length → rest.val.length = p.2.val.length →
+          (back (chunks, rest)).val = chunks.val.flatMap (·.val) ++ rest.val) ⦄ := by
+  simp only [core.slice.Slice.as_chunks_mut, core.slice.Slice.as_chunks,
+    Nat.ne_of_gt positive, ↓reduceIte, Bind.bind, bind_ok, WP.spec_ok, WP.uncurry'_pair, Slice.from_val,
+    List.length_ofFn, List.length_drop]
+  have rem : s.val.length - s.val.length / n.val * n.val = s.val.length % n.val := by
+    rw [Nat.mul_comm, Nat.mod_eq_sub_mul_div]
+  refine ⟨trivial, rem, ?_, trivial, ?_, ?_⟩
+  · intro i hi
+    simp only [List.getElem_ofFn, Array.from_val]
+  · rw [List.flatMap_def, List.map_ofFn]
+    simp only [Function.comp_def, Array.from_val, chunkListPrefix,
+      List.take_append_drop]
+  · intro chunks rest hc hr
+    rw [rem] at hr
+    simp [hc, hr]
+
 @[expose, simp, rust_fun
   "alloc::vec::{core::convert::AsRef<alloc::vec::Vec<@T>, [@T]>}::as_ref"
   (keepParams := [true, false])]
