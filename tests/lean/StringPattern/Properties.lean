@@ -34,6 +34,12 @@ theorem starts_spec (s p : Str) :
   unfold starts
   step*
 
+theorem ends_spec (s p : Str) :
+    ends s p ⦃ b => b = (Slice.val p).isSuffixOf (Slice.val s) ⦄ := by
+  unfold ends
+  step*
+  simpa using b_post
+
 theorem trim_spec (s : Str) (chars : Slice Char) :
     trim s chars ⦃ t => t = Str.dropBytes s (skip (chars.val.map character) (Slice.val s)) ⦄ := by
   unfold trim

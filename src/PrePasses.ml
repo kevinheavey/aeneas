@@ -3691,6 +3691,83 @@ let model_str_patterns (crate : crate) : crate =
                   pat.item_meta.name d.impl_trait.generics
                   (ExtractBuiltin.builtin_trait_impls_map ()))
         in
+        (* [ends_with] additionally requires
+           [for<'a> P::Searcher<'a> : ReverseSearcher<'a>]. The registered
+           literal patterns all support reverse search. Keep the Pattern
+           dictionary, and discard the private searcher proof only at this
+           external operation and its direct, concrete calls. *)
+        let ends = NameMatcher.parse_pattern "core::str::{str}::ends_with" in
+        let reverse =
+          NameMatcher.parse_pattern "core::str::pattern::ReverseSearcher"
+        in
+        let crate =
+          match
+            FunDecls.values crate.fun_decls
+            |> List.find_opt (fun (f : fun_decl) ->
+                   (not f.item_meta.is_local)
+                   && ExtractName.match_name crate ends f.item_meta.name)
+          with
+          | None -> crate
+          | Some f ->
+              let p, rev =
+                match f.generics.trait_clauses with
+                | [ p; rev ] when p.trait.binder_value.id = pat.def_id ->
+                    (p, rev.trait.binder_value)
+                | _ -> raise Unsupported
+              in
+              (match
+                 ( TraitDecls.find_opt rev.id crate.trait_decls,
+                   rev.generics.types )
+               with
+              | Some d, [ TTraitType ({ kind = Clause (Free id, _); _ }, _, _) ]
+                when (not d.item_meta.is_local)
+                     && ExtractName.match_name crate reverse d.item_meta.name
+                     && id = p.clause_id -> ()
+              | _ -> raise Unsupported);
+              let concrete expected (r : poly_trait_ref) =
+                match r.binder_value.kind with
+                | TraitImpl t when r.binder_value.trait_decl_ref.id = expected
+                  -> (
+                    match TraitImpls.find_opt t.id crate.trait_impls with
+                    | Some d
+                      when d.impl_trait.id = expected
+                           && not d.item_meta.is_local -> d
+                    | _ -> raise Unsupported)
+                | _ -> raise Unsupported
+              in
+              let erase_reverse (args : generic_args) =
+                match args.trait_refs with
+                | [ pattern; searcher ]
+                  when builtin (concrete pat.def_id pattern) ->
+                    let _ = concrete rev.id searcher in
+                    { args with trait_refs = [ pattern ] }
+                | _ -> raise Unsupported
+              in
+              let visitor =
+                object
+                  inherit [_] map_crate as super
+
+                  method! visit_Call env call dest unwind =
+                    let call =
+                      match call.func with
+                      | FnOpRegular ({ kind = Fun id; generics } as fn)
+                        when id = f.def_id ->
+                          let generics = erase_reverse generics in
+                          { call with func = FnOpRegular { fn with generics } }
+                      | _ -> call
+                    in
+                    super#visit_Call env call dest unwind
+                end
+              in
+              let generics = { f.generics with trait_clauses = [ p ] } in
+              let fun_decls =
+                FunDecls.map
+                  (fun (g : fun_decl) ->
+                    if g.def_id = f.def_id then { g with generics } else g)
+                  crate.fun_decls
+              in
+              visitor#visit_crate () { crate with fun_decls }
+        in
         let keep id =
           match id with
           | IdTraitDecl t when t = pat.def_id -> true

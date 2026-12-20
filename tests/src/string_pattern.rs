@@ -23,6 +23,10 @@ pub fn starts(s: &str, prefix: &str) -> bool {
     s.starts_with(prefix)
 }
 
+pub fn ends(s: &str, suffix: &str) -> bool {
+    s.ends_with(suffix)
+}
+
 pub fn trim<'a>(s: &'a str, chars: &[char]) -> &'a str {
     s.trim_start_matches(chars)
 }
@@ -110,6 +114,17 @@ pub fn string_patterns() {
     assert!("éFoo".eq_ignore_ascii_case("éfOo"));
     assert!(!"É".eq_ignore_ascii_case("é"));
     assert!(!"Aa".eq_ignore_ascii_case("a"));
+    assert!(ends("-macos_version_min", "_version_min"));
+    assert!(!ends("_version_min=x", "_version_min"));
+    assert!(!ends("ab", "cab"));
+    assert!(ends("", ""));
+    assert!(ends("é", ""));
+    assert!(ends("abé", "bé"));
+    assert!("abé".ends_with('é'));
+    assert!(!"abé".ends_with('b'));
+    assert!("abé".ends_with(['!', 'é']));
+    assert!("abé".ends_with(&['é', '!']));
+    assert!(!"abé".ends_with(['a', 'b']));
 }
 
 #[cfg(test)]

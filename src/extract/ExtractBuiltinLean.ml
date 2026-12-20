@@ -2516,9 +2516,11 @@ let lean_builtin_funs =
     mk_fun "core::str::{str}::bytes" "core.str.Str.bytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
-    (* file: "Aeneas/Std/StringPattern.lean", line: 90 *)
+    (* file: "Aeneas/Std/StringPattern.lean", line: 96 *)
     mk_fun "core::str::{str}::contains" "core.str.Str.contains";
-    (* file: "Aeneas/Std/StringPattern.lean", line: 108 *)
+    (* file: "Aeneas/Std/StringPattern.lean", line: 88 *)
+    mk_fun "core::str::{str}::ends_with" "core.str.Str.ends_with";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 114 *)
     mk_fun "core::str::{str}::eq_ignore_ascii_case"
       "core.str.Str.eq_ignore_ascii_case";
     (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
@@ -2527,13 +2529,13 @@ let lean_builtin_funs =
     mk_fun "core::str::{str}::len" "core.str.Str.len";
     (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
     mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
-    (* file: "Aeneas/Std/StringPattern.lean", line: 94 *)
+    (* file: "Aeneas/Std/StringPattern.lean", line: 100 *)
     mk_fun "core::str::{str}::split_once" "core.str.Str.split_once";
     (* file: "Aeneas/Std/StringPattern.lean", line: 82 *)
     mk_fun "core::str::{str}::starts_with" "core.str.Str.starts_with";
-    (* file: "Aeneas/Std/StringPattern.lean", line: 86 *)
+    (* file: "Aeneas/Std/StringPattern.lean", line: 92 *)
     mk_fun "core::str::{str}::strip_prefix" "core.str.Str.strip_prefix";
-    (* file: "Aeneas/Std/StringPattern.lean", line: 100 *)
+    (* file: "Aeneas/Std/StringPattern.lean", line: 106 *)
     mk_fun "core::str::{str}::trim_start_matches"
       "core.str.Str.trim_start_matches";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)

@@ -51,20 +51,26 @@ def contains (s : Str) (needle : Str) : Result Bool := do
 def starts (s : Str) («prefix» : Str) : Result Bool := do
   core.str.Str.starts_with core.str.pattern.PatternStr s «prefix»
 
-/-- [string_pattern::trim]:
+/-- [string_pattern::ends]:
     Source: 'tests/src/string_pattern.rs', lines 26:0-28:1
+    Visibility: public -/
+def ends (s : Str) (suffix : Str) : Result Bool := do
+  core.str.Str.ends_with core.str.pattern.PatternStr s suffix
+
+/-- [string_pattern::trim]:
+    Source: 'tests/src/string_pattern.rs', lines 30:0-32:1
     Visibility: public -/
 def trim (s : Str) (chars : Slice Char) : Result Str := do
   core.str.Str.trim_start_matches core.str.pattern.PatternSliceChar s chars
 
 /-- [string_pattern::equal]:
-    Source: 'tests/src/string_pattern.rs', lines 30:0-32:1
+    Source: 'tests/src/string_pattern.rs', lines 34:0-36:1
     Visibility: public -/
 def equal (s : Str) (other : Str) : Result Bool := do
   core.str.Str.eq_ignore_ascii_case s other
 
 /-- [string_pattern::examples]:
-    Source: 'tests/src/string_pattern.rs', lines 35:0-70:1
+    Source: 'tests/src/string_pattern.rs', lines 39:0-74:1
     Visibility: public -/
 def examples : Result Unit := do
   let b ← contains (toStr "bananas") (toStr "nana")
@@ -148,7 +154,7 @@ def examples : Result Unit := do
 #guard (examples).reducesTo ()
 
 /-- [string_pattern::string_patterns]:
-    Source: 'tests/src/string_pattern.rs', lines 73:0-113:1
+    Source: 'tests/src/string_pattern.rs', lines 77:0-128:1
     Visibility: public -/
 def string_patterns : Result Unit := do
   let b ←
@@ -262,6 +268,39 @@ def string_patterns : Result Unit := do
             let b26 ←
               core.str.Str.eq_ignore_ascii_case (toStr "Aa") (toStr "a")
             massert (¬ b26)
+            let b27 ←
+              ends (toStr "-macos_version_min") (toStr "_version_min")
+            massert b27
+            let b28 ← ends (toStr "_version_min=x") (toStr "_version_min")
+            massert (¬ b28)
+            let b29 ← ends (toStr "ab") (toStr "cab")
+            massert (¬ b29)
+            let b30 ← ends (toStr "") (toStr "")
+            massert b30
+            let b31 ← ends (toStr "é") (toStr "")
+            massert b31
+            let b32 ← ends (toStr "abé") (toStr "bé")
+            massert b32
+            let b33 ←
+              core.str.Str.ends_with core.str.pattern.PatternChar (toStr
+                "abé") 'é'
+            massert b33
+            let b34 ←
+              core.str.Str.ends_with core.str.pattern.PatternChar (toStr
+                "abé") 'b'
+            massert (¬ b34)
+            let b35 ←
+              core.str.Str.ends_with (core.str.pattern.PatternArrayChar
+                2#usize) (toStr "abé") (Array.make 2#usize [ '!', 'é' ])
+            massert b35
+            let b36 ←
+              core.str.Str.ends_with (core.str.pattern.PatternRefArrayChar
+                2#usize) (toStr "abé") (Array.make 2#usize [ 'é', '!' ])
+            massert b36
+            let b37 ←
+              core.str.Str.ends_with (core.str.pattern.PatternArrayChar
+                2#usize) (toStr "abé") (Array.make 2#usize [ 'a', 'b' ])
+            massert (¬ b37)
 
 /- Unit test for [string_pattern::string_patterns] -/
 #guard (string_patterns).reducesTo ()

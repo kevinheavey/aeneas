@@ -83,6 +83,12 @@ open pattern
 def Str.starts_with {P : Type _} (inst : Pattern P) (s : Std.Str) (p : P) : Result Bool :=
   .ok (width (inst.literals p) (Slice.val s)).isSome
 
+/-- A suffix is a complete UTF-8 literal ending at the last byte.
+    Character sets contribute one alternative per character. -/
+@[expose, rust_fun "core::str::{str}::ends_with"]
+def Str.ends_with {P : Type _} (inst : Pattern P) (s : Std.Str) (p : P) : Result Bool :=
+  .ok ((inst.literals p).any fun lit => lit.isSuffixOf (Slice.val s))
+
 @[expose, rust_fun "core::str::{str}::strip_prefix"]
 def Str.strip_prefix {P : Type _} (inst : Pattern P) (s : Std.Str) (p : P) : Result (Option Std.Str) :=
   .ok ((width (inst.literals p) (Slice.val s)).map (Std.Str.dropBytes s))
@@ -116,6 +122,15 @@ variable {P : Type _} (inst : Pattern P) (s : Std.Str) (p : P)
 theorem Str.starts_with.spec :
     Str.starts_with inst s p ⦃ b => b = (width (inst.literals p) (Slice.val s)).isSome ⦄ := by
   simp [Str.starts_with]
+
+@[step]
+theorem Str.ends_with.spec :
+    Str.ends_with inst s p ⦃ b => b = ((inst.literals p).any fun lit => lit.isSuffixOf (Slice.val s)) ⦄ := by
+  simp [Str.ends_with]
+
+theorem Str.ends_with_iff :
+    Str.ends_with inst s p = .ok true ↔ ∃ lit ∈ inst.literals p, lit <:+ Slice.val s := by
+  simp [Str.ends_with, List.isSuffixOf_iff_suffix]
 
 @[step]
 theorem Str.strip_prefix.spec :
