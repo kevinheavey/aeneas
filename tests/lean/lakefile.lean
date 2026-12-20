@@ -38,6 +38,7 @@ package «tests» {}
 @[default_target] lean_lib ConstantsLean
 @[default_target] lean_lib ConstShadow
 @[default_target] lean_lib ConstTraitValues
+@[default_target] lean_lib CursorSharedProjection
 @[default_target] lean_lib Curve25519
 @[default_target] lean_lib Default
 @[default_target] lean_lib DefaultedMethod
@@ -139,6 +140,8 @@ package «tests» {}
 @[default_target] lean_lib ReverseFind
 @[default_target] lean_lib RustBorrowCheckIssues
 @[default_target] lean_lib Scalars
+@[default_target] lean_lib ScanLiterals
+@[default_target] lean_lib SharedResult
 @[default_target] lean_lib SharedWindows
 @[default_target] lean_lib Simd
 @[default_target] lean_lib SlicePartition
@@ -146,6 +149,7 @@ package «tests» {}
 @[default_target] lean_lib SlicePatterns
 @[default_target] lean_lib SlicePatternTail
 @[default_target] lean_lib Slices
+@[default_target] lean_lib SliceStrip
 @[default_target] lean_lib SparseIterators
 @[default_target] lean_lib Static
 @[default_target] lean_lib StaticRefArray

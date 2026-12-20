@@ -3,6 +3,7 @@ public import Aeneas.Std.Core.Cmp
 public import Aeneas.Std.Core.Ops
 public import Aeneas.Std.Core.Result
 public import Aeneas.Std.Scalar.CoreConvertNum
+public import Aeneas.Std.Scalar.Bitwise
 public section
 
 namespace Aeneas.Std
@@ -207,5 +208,19 @@ theorem core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from.step_spec (
     core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from i
       ⦃ r => ∃ x : Usize, r = .Ok x ∧ x.val = i.val ⦄ := by
   simp [core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from]
+
+/-- Rust forwards a borrowed left operand by copying the byte. -/
+@[expose, rust_fun "core::ops::bit::{core::ops::bit::BitAnd<&'0 u8, u8, u8>}::bitand"]
+def core.ops.bit.BitAndSharedU8.bitand (x y : U8) : Result U8 :=
+  ok (x &&& y)
+
+@[expose, reducible, rust_trait_impl "core::ops::bit::BitAnd<&'0 u8, u8, u8>"]
+def core.ops.bit.BitAndSharedU8 : core.ops.bit.BitAnd U8 U8 U8 where
+  bitand := core.ops.bit.BitAndSharedU8.bitand
+
+@[step]
+theorem core.ops.bit.BitAndSharedU8.spec (x y : U8) :
+    core.ops.bit.BitAndSharedU8.bitand x y ⦃ z => z.val = x.val &&& y.val ⦄ := by
+  simp [core.ops.bit.BitAndSharedU8.bitand]
 
 end Aeneas.Std

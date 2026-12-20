@@ -1030,14 +1030,16 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
      not spell out the return. Pass that return down through tail switches
      only, never through a backedge. The normal lowering can then run the
      arm's own epilogue on breaks and skip it on early returns. Charon
-     can share drops of outer locals along with that return. Include them
-     in the fallthrough path, in order, before leaving the arm. *)
+     can also share drops and the assignments that build the final
+     success value. Keep them in order on the fallthrough path. The
+     return introduced in the arm prevents running them twice. *)
   let rec arm_join join (ss : statement list) =
     match ss with
     | [] -> join
     | [ { kind = Return; _ } ] -> Some ss
-    | ({ kind = StorageDead _ | Drop _ | Nop; _ } as st) :: rest ->
-        Option.map (List.cons st) (arm_join join rest)
+    | ({ kind = StorageLive _ | StorageDead _ | Assign _ | Drop _ | Nop; _ } as
+       st)
+      :: rest -> Option.map (List.cons st) (arm_join join rest)
     | _ -> None
   in
   let rec inside nested parent join (b : block) =
@@ -1739,39 +1741,73 @@ let refresh_statement_ids (_ : crate) (f : fun_decl) : fun_decl =
   in
   { f with body }
 
+(** Count explicit uses of each local, including writes. Never treat the return
+    place as a temporary. *)
+let place_counts (body : block) =
+  let counts =
+    lazy
+      (let counts = Hashtbl.create 16 in
+       let visitor =
+         object
+           inherit [_] iter_statement as super
+
+           method! visit_place env p =
+             (match p.kind with
+             | PlaceLocal i ->
+                 Hashtbl.replace counts i
+                   (1 + Option.value ~default:0 (Hashtbl.find_opt counts i))
+             | _ -> ());
+             super#visit_place env p
+         end
+       in
+       visitor#visit_block () body;
+       counts)
+  in
+  (* The return place also has an implicit use at every return. *)
+  fun i ->
+    if i = LocalId.zero then None else Hashtbl.find_opt (Lazy.force counts) i
+
 (** With [--consts values], Charon can expose a string literal as a reference to
     a promoted static byte array, via a pair of temporary raw pointers. Recover
     the original string only for this closed expression. Require known immutable
     bytes, matching lengths, valid UTF-8 and no other uses of either pointer.
     Never discard the assertion that uses the result or assume that arbitrary
     raw pointers are valid. *)
-let recover_promoted_strings (crate : crate) (f : fun_decl) : fun_decl =
+let recover_literal_and_slice_metadata (crate : crate) (f : fun_decl) : fun_decl
+    =
   if !Config.opt_backend <> Some Lean then f
   else
     let recover (body : _ gexpr_body) =
-      let counts =
-        lazy
-          (let counts = Hashtbl.create 16 in
-           let visitor =
-             object
-               inherit [_] iter_statement as super
-
-               method! visit_place env p =
-                 (match p.kind with
-                 | PlaceLocal i ->
-                     Hashtbl.replace counts i
-                       (1 + Option.value ~default:0 (Hashtbl.find_opt counts i))
-                 | _ -> ());
-                 super#visit_place env p
-             end
-           in
-           visitor#visit_block () body.body;
-           counts)
-      in
-      (* The return place also has an implicit use at every return. *)
-      let uses i =
-        if i = LocalId.zero then None
-        else Hashtbl.find_opt (Lazy.force counts) i
+      let uses = place_counts body.body in
+      (* A slice pattern on a field, e.g. [Some([x, ..])], may copy
+         the metadata from a temporary raw reborrow. When this is its
+         only use, read the length directly from the *same* shared slice.
+         Never turn a general raw pointer into a slice. *)
+      let length (a : statement) (b : statement) =
+        match (a.kind, b.kind) with
+        | ( Assign
+              ( ({
+                   kind = PlaceLocal id;
+                   ty = TRawPtr ((TSlice _ as t), RShared);
+                 } as tmp),
+                RawPtr
+                  ( {
+                      kind =
+                        PlaceProjection
+                          (({ ty = TRef (_, inner, RShared); _ } as p), Deref);
+                      _;
+                    },
+                    RShared,
+                    (Read { kind = PlaceProjection (source, PtrMetadata); _ } as
+                     metadata) ) ),
+            Assign
+              ( out,
+                Use
+                  (Copy ({ kind = PlaceProjection (ptr, PtrMetadata); _ }, _), _)
+              ) )
+          when p = source && inner = t && ptr = tmp && uses id = Some 2 ->
+            Some { b with kind = Assign (out, Use (metadata, NoRetag)) }
+        | _ -> None
       in
       let literal id ty (len : constant_expr) =
         match (GlobalDecls.find_opt id crate.global_decls, ty, len.kind) with
@@ -1920,7 +1956,13 @@ let recover_promoted_strings (crate : crate) (f : fun_decl) : fun_decl =
               | st :: rest as xs -> (
                   match literal xs with
                   | Some (str, tail) -> str :: walk tail
-                  | None -> self#visit_statement env st :: walk rest)
+                  | None -> (
+                      match rest with
+                      | b :: tail -> (
+                          match length st b with
+                          | Some len -> len :: walk tail
+                          | None -> self#visit_statement env st :: walk rest)
+                      | [] -> [ self#visit_statement env st ]))
             in
             { block with statements = walk block.statements }
         end
@@ -3055,6 +3097,78 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
       else f
   | _ -> f
 
+(** Rust promotes the right operand of [s == b"abc"] or [s == "abc"] to a double
+    reference. A call returning it would leave nested shared loans in a region
+    abstraction at loop joins. Keep the immutable literal and both borrows as
+    concrete locals instead. Only inline closed constructors with no
+    computation, generics to instantiate or non-local reads other than the
+    string literal itself. *)
+let shared_literal (crate : crate) (fresh : ty -> place) (dest : place)
+    (init : fun_decl) =
+  let byte = function
+    | Constant { kind = CInteger (UnsignedInteger (U8, _)); _ } -> true
+    | _ -> false
+  in
+  let borrow p = RvRef (p, BShared, Constant mk_unit_const) in
+  match (dest.ty, init.body) with
+  | TRef (_, (TRef (_, inner, RShared) as nested), RShared), StructuredBody body
+    when init.signature.inputs = [] -> (
+      let code =
+        List.filter_map
+          (fun (st : statement) ->
+            match st.kind with
+            | StorageLive _ | Nop -> None
+            | k -> Some k)
+          body.body.statements
+      in
+      match code with
+      | [
+       Assign
+         ( ({ kind = PlaceLocal _; ty } as array),
+           (Aggregate
+              ( AggregatedArray
+                  ( TScalar (TInteger (Unsigned U8)),
+                    { kind = CInteger (UnsignedInteger (Usize, _)); _ },
+                    None ),
+                bytes ) as data) );
+       Assign
+         ( ({ kind = PlaceLocal _; _ } as lit),
+           RvRef (src, BShared, Constant meta) );
+       Assign
+         ({ kind = PlaceLocal ret; _ }, RvRef (mid, BShared, Constant meta'));
+       Return;
+      ]
+        when ret = LocalId.zero && array = src && lit = mid && ty = inner
+             && meta = mk_unit_const && meta' = mk_unit_const
+             && List.for_all byte bytes ->
+          let arr = fresh inner in
+          let tmp = fresh nested in
+          Some ([ Assign (arr, data); Assign (tmp, borrow arr) ], borrow tmp)
+      | [
+       Assign
+         ( ({ kind = PlaceLocal _; _ } as lit),
+           (RvRef
+              ( {
+                  kind = PlaceGlobal { id; generics };
+                  ty = TAdt { builtin = Some TStr; _ } as t;
+                },
+                BShared,
+                Constant { kind = CInteger (UnsignedInteger (Usize, _)); _ } )
+            as data) );
+       Assign ({ kind = PlaceLocal ret; _ }, RvRef (mid, BShared, Constant meta));
+       Return;
+      ]
+        when ret = LocalId.zero && lit = mid && t = inner
+             && meta = mk_unit_const
+             && generics = empty_generic_args -> (
+          match GlobalDecls.find_opt id crate.global_decls with
+          | Some { value = { kind = CStr _; _ }; _ } ->
+              let tmp = fresh nested in
+              Some ([ Assign (tmp, data) ], borrow tmp)
+          | _ -> None)
+      | _ -> None)
+  | _ -> None
+
 (** Replace the reads of anonymous constants (i.e., the promoted constants) with
     calls to their initializers. Ex.:
 
@@ -3126,6 +3240,73 @@ let anon_consts_to_calls (crate : crate) : crate =
           new_locals := local :: !new_locals;
           local.index
         in
+        let fresh ty : place = { kind = PlaceLocal (fresh_local ty); ty } in
+        let uses = place_counts body.body in
+        let prelude = ref [] in
+        (* At the use site rustc emits [tmp = read CONST; arg = &*tmp].
+           Once the initializer is known to be a closed literal we can
+           construct the inner reference in fresh locals before the loop
+           and reborrow it at the original point. The intermediate double
+           reference has no other uses. *)
+        let inline (a : statement) (b : statement) =
+          match (a.kind, b.kind) with
+          | ( Assign
+                ( ({ kind = PlaceLocal id; _ } as tmp),
+                  Use (Read { kind = PlaceGlobal g; _ }, _) ),
+              Assign
+                ( dst,
+                  RvRef
+                    ( { kind = PlaceProjection (source, Deref); _ },
+                      BShared,
+                      Constant meta ) ) )
+            when source = tmp && meta = mk_unit_const && uses id = Some 2 ->
+              Option.bind (GlobalDecls.find_opt g.id anon_consts) (fun init ->
+                  Option.bind (FunDecls.find_opt init crate.fun_decls) (fun f ->
+                      Option.map
+                        (fun (before, value) ->
+                          List.iter
+                            (fun kind ->
+                              prelude :=
+                                { a with kind; comments_before = [] }
+                                :: !prelude)
+                            before;
+                          { b with kind = Assign (dst, value) })
+                        (shared_literal crate fresh dst f)))
+          | _ -> None
+        in
+        let prepare =
+          object (self)
+            inherit [_] map_statement
+
+            method! visit_block env b =
+              let rec walk = function
+                | [] -> []
+                | [ a ] -> [ self#visit_statement env a ]
+                | a :: b :: rest -> (
+                    match inline a b with
+                    | Some st -> st :: walk rest
+                    | None -> self#visit_statement env a :: walk (b :: rest))
+              in
+              { b with statements = walk b.statements }
+          end
+        in
+        let has_loop () =
+          let visitor =
+            object
+              inherit [_] iter_statement
+              method! visit_Loop _ _ = raise Found
+            end
+          in
+          try
+            visitor#visit_block () body.body;
+            false
+          with Found -> true
+        in
+        let block =
+          if !Config.opt_backend = Some Lean && has_loop () then
+            prepare#visit_block () body.body
+          else body.body
+        in
         let update_statement (st : statement) : statement list =
           let span = st.span in
           let new_statements = ref [] in
@@ -3135,7 +3316,7 @@ let anon_consts_to_calls (crate : crate) : crate =
               =
             match GlobalDecls.find_opt gref.id anon_consts with
             | Some init_id ->
-                let dest = { kind = PlaceLocal (fresh_local ty); ty } in
+                let dest = fresh ty in
                 let call =
                   {
                     func =
@@ -3186,7 +3367,13 @@ let anon_consts_to_calls (crate : crate) : crate =
           let st = visitor#visit_statement () st in
           List.rev (st :: !new_statements)
         in
-        let body_body = map_statement update_statement body.body in
+        let body_body = map_statement update_statement block in
+        let body_body =
+          {
+            body_body with
+            statements = List.rev_append !prelude body_body.statements;
+          }
+        in
         let body =
           StructuredBody
             {
@@ -3889,7 +4076,7 @@ let apply_passes (crate : crate) : crate =
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
-      ("recover_promoted_strings", recover_promoted_strings);
+      ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);
       ("refresh_statement_ids", refresh_statement_ids);
