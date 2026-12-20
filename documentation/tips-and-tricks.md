@@ -30,7 +30,7 @@ matures, **use `-loops-to-rec`** for any project where you need to write proofs.
 | Goal Shape                      | Try First                        | Then Try                                                 |
 |---------------------------------|----------------------------------|----------------------------------------------------------|
 | Monadic function call           | `step`                           | `step with specific_theorem`                             |
-| Arithmetic (Nat/Int)            | `scalar_tac` or `agrind`         | `grind`                                                  |
+| Linear arithmetic (Nat/Int)     | `omega`                          | `agrind` or `grind`                                      |
 | Arithmetic (nonlinear)          | `scalar_tac +nonLin`             | manual `have` + `scalar_tac`                             |
 | Scalar bounds (UScalar/IScalar) | `scalar_tac`                     | `agrind`                                                 |
 | Bitwise operations              | `bv_tac 32`                      | `bvify` + `bv_tac`                                       |
@@ -39,7 +39,7 @@ matures, **use `-loops-to-rec`** for any project where you need to write proofs.
 | If-then-else                    | `simp_ifs`                       | `split`                                                  |
 | Conjunction goal                | `split_conjs <;> try agrind`     | focus on hard goals manually                             |
 | Boolean/prop                    | `simp_bool_prop`                 | `tauto`                                                  |
-| Concrete computation            | `decide`                         | `native_decide`                                          |
+| Concrete computation            | `decide`                         | `decide +kernel`                                         |
 | General automation              | `agrind`                         | `simp [*]; agrind`                                       |
 
 ## Standard Library: Don't Unfold, Find Lemmas
@@ -118,13 +118,13 @@ simp [*]; agrind    -- or: simp [*]; grind
 ### 5. `grind` Explodes (Takes Too Long)
 **Symptom:** `grind` causes a timeout or uses too many heartbeats.
 **Cause:** `grind` has less controlled context expansion than `agrind`.
-**Fix:** Always prefer `agrind` over `grind`.
+**Fix:** Try `agrind` to restrict the set of lemmas considered.
 
 ## Useful Tactic Patterns
 
 ### `scalar_tac` and `agrind` understand Rust models
 
-`scalar_tac`, `agrind`, and `grind` know how to reason about the models of Rust definitions like `Array`, `Slice`, machine integers (`Usize`, `U32`, `UScalar`, `IScalar`, etc.). For instance, they can see through `Slice.length`. **NEVER use `omega`** — it cannot reason about scalars, does not know `U32.max`, list lengths, etc.
+`scalar_tac`, `agrind`, and `grind` know how to reason about the models of Rust definitions like `Array`, `Slice`, machine integers (`Usize`, `U32`, `UScalar`, `IScalar`, etc.). For instance, they can see through `Slice.length`. Once the goal reduces to linear arithmetic on natural numbers or integers, `omega` often suffices.
 
 ### Proof style: maintainability
 
@@ -405,7 +405,10 @@ When working with Rust constants/globals translated by Aeneas:
   - `@[simp_lists_simps]` if they involve lists/arrays
 
 - **Monadic constants** (in the `Result` monad): Treat them like functions and prove a `@[step]` theorem.
-  - First prove a raw equation: `theorem MyConst_eq : MyConst = ok value := by native_decide`
+  - For a computable constant with decidable equality, try
+    `theorem MyConst_eq : MyConst = ok value := by decide +kernel`.
+    The alternative `native_decide` adds a native evaluation axiom.
+    Use `#print axioms MyConst_eq` to check the dependencies.
   - Then prove the step form: `@[step] theorem MyConst : MyConst ⦃ fun res => res = value ⦄ := by rw [MyConst_eq]; simp [WP.spec_ok]`
   - Now `step` (and `step*`) will handle the constant automatically.
 

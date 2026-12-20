@@ -418,7 +418,7 @@ This is more effective than calling `agrind` on the conjunction directly: each c
 
 ## What To Do Next (Decision Tree)
 
-When you're stuck after a tactic, use `lean_goal` (via lean-lsp-mcp) to inspect the current proof state, then follow this guide:
+If a tactic leaves a goal open, inspect the proof state in an editor or with `trace_state`.
 
 **The goal has a monadic bind (`let x ← f args; ...`):**
 → `step` (or `step with <thm>` if auto-resolution fails)
@@ -426,7 +426,7 @@ When you're stuck after a tactic, use `lean_goal` (via lean-lsp-mcp) to inspect 
 → If no spec exists: you need to write one first.
 
 **The goal is arithmetic (`a + b ≤ c`, `x < 2^32`, etc.):**
-→ Linear: `scalar_tac` or `agrind` (NEVER `omega`)
+→ For linear arithmetic on `Nat` and `Int`, try `omega`. For Rust scalar bounds, try `scalar_tac` or `agrind`.
 → Nonlinear: `scalar_tac +nonLin`
 → Simplification needed first: `simp_scalar` then `scalar_tac`
 
