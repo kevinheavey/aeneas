@@ -1292,6 +1292,41 @@ type extract_file_info = {
           of the file *)
 }
 
+(** [Format] clamps indentation even in vertical boxes. A long chain of string
+    tests can then print the arguments of a Lean application at the column of
+    the function, which Lean parses as separate do statements. Reserve one
+    indent per nested switch and room for the declaration, branch result,
+    binding and application. Keep the usual margin on shallow files, and do not
+    count sequential let-bindings as branches. *)
+let set_lean_branch_indent (ctx : gen_ctx) (fmt : Format.formatter) =
+  let depth = ref 0 in
+  let visitor =
+    object
+      inherit [_] Pure.iter_expr as super
+
+      method! visit_Switch level scrutinee branches =
+        let level = level + 1 in
+        depth := Stdlib.max !depth level;
+        super#visit_Switch level scrutinee branches
+    end
+  in
+  let visit (decl : Pure.fun_decl) =
+    Option.iter
+      (fun (body : Pure.fun_body) -> visitor#visit_texpr 0 body.body)
+      decl.body
+  in
+  FunDeclId.Map.iter
+    (fun _ { f; loops; bodies } ->
+      visit f;
+      List.iter visit loops;
+      List.iter visit bodies)
+    ctx.trans_funs;
+  let old_indent = Format.pp_get_max_indent fmt () in
+  let max_indent = ctx.indent_incr * (!depth + 4) in
+  if max_indent > old_indent then
+    let margin = Format.pp_get_margin fmt () + max_indent - old_indent in
+    Format.pp_set_geometry fmt ~max_indent ~margin
+
 let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
     : unit =
   (* Open the file and create the formatter *)
@@ -1433,6 +1468,7 @@ let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
   (* From now onwards, we use the formatter *)
   (* Set the margin *)
   Format.pp_set_margin fmt 80;
+  if Config.backend () = Lean then set_lean_branch_indent ctx fmt;
 
   (* Create a vertical box *)
   Format.pp_open_vbox fmt 0;
