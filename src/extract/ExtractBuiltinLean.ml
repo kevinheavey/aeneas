@@ -1629,6 +1629,9 @@ let lean_builtin_funs =
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 83 *)
     mk_fun "core::num::{i128}::checked_shl" "I128.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 64 *)
+    mk_fun "core::num::{i128}::saturating_mul" "I128.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 52 *)
     mk_fun "core::num::{i128}::wrapping_div" "core.num.I128.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 89 *)
@@ -1643,6 +1646,9 @@ let lean_builtin_funs =
     mk_fun "core::num::{i16}::cast_unsigned" "core.num.I16.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 71 *)
     mk_fun "core::num::{i16}::checked_shl" "I16.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 55 *)
+    mk_fun "core::num::{i16}::saturating_mul" "I16.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 49 *)
     mk_fun "core::num::{i16}::wrapping_div" "core.num.I16.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 86 *)
@@ -1657,6 +1663,9 @@ let lean_builtin_funs =
     mk_fun "core::num::{i32}::cast_unsigned" "core.num.I32.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 75 *)
     mk_fun "core::num::{i32}::checked_shl" "I32.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 58 *)
+    mk_fun "core::num::{i32}::saturating_mul" "I32.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 50 *)
     mk_fun "core::num::{i32}::wrapping_div" "core.num.I32.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 87 *)
@@ -1671,6 +1680,9 @@ let lean_builtin_funs =
     mk_fun "core::num::{i64}::cast_unsigned" "core.num.I64.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 79 *)
     mk_fun "core::num::{i64}::checked_shl" "I64.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 61 *)
+    mk_fun "core::num::{i64}::saturating_mul" "I64.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 51 *)
     mk_fun "core::num::{i64}::wrapping_div" "core.num.I64.wrapping_div";
     (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 19 *)
@@ -1687,6 +1699,8 @@ let lean_builtin_funs =
     mk_fun "core::num::{i8}::cast_unsigned" "core.num.I8.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 67 *)
     mk_fun "core::num::{i8}::checked_shl" "I8.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 52 *)
+    mk_fun "core::num::{i8}::saturating_mul" "I8.saturating_mul" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 48 *)
     mk_fun "core::num::{i8}::wrapping_div" "core.num.I8.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 85 *)
@@ -1701,6 +1715,9 @@ let lean_builtin_funs =
     mk_fun "core::num::{isize}::cast_unsigned" "core.num.Isize.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 87 *)
     mk_fun "core::num::{isize}::checked_shl" "Isize.checked_shl" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 67 *)
+    mk_fun "core::num::{isize}::saturating_mul" "Isize.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 53 *)
     mk_fun "core::num::{isize}::wrapping_div" "core.num.Isize.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 90 *)
@@ -1735,6 +1752,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 83 *)
     mk_fun "core::num::{u128}::next_power_of_two"
       "core.num.U128.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 46 *)
+    mk_fun "core::num::{u128}::saturating_mul" "U128.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 46 *)
     mk_fun "core::num::{u128}::wrapping_add_signed" "U128.wrapping_add_signed"
       ~can_fail:false;
@@ -1772,6 +1792,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 71 *)
     mk_fun "core::num::{u16}::next_power_of_two"
       "core.num.U16.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 37 *)
+    mk_fun "core::num::{u16}::saturating_mul" "U16.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 34 *)
     mk_fun "core::num::{u16}::wrapping_add_signed" "U16.wrapping_add_signed"
       ~can_fail:false;
@@ -1809,6 +1832,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 75 *)
     mk_fun "core::num::{u32}::next_power_of_two"
       "core.num.U32.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 40 *)
+    mk_fun "core::num::{u32}::saturating_mul" "U32.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 38 *)
     mk_fun "core::num::{u32}::wrapping_add_signed" "U32.wrapping_add_signed"
       ~can_fail:false;
@@ -1848,6 +1874,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 79 *)
     mk_fun "core::num::{u64}::next_power_of_two"
       "core.num.U64.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 43 *)
+    mk_fun "core::num::{u64}::saturating_mul" "U64.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 42 *)
     mk_fun "core::num::{u64}::wrapping_add_signed" "U64.wrapping_add_signed"
       ~can_fail:false;
@@ -1890,6 +1919,8 @@ let lean_builtin_funs =
     mk_fun "core::num::{u8}::is_power_of_two" "core.num.U8.is_power_of_two";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 67 *)
     mk_fun "core::num::{u8}::next_power_of_two" "core.num.U8.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 34 *)
+    mk_fun "core::num::{u8}::saturating_mul" "U8.saturating_mul" ~can_fail:false;
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 12 *)
     mk_fun "core::num::{u8}::to_ascii_lowercase"
       "core.num.U8.to_ascii_lowercase";
@@ -1931,6 +1962,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 87 *)
     mk_fun "core::num::{usize}::next_power_of_two"
       "core.num.Usize.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 49 *)
+    mk_fun "core::num::{usize}::saturating_mul" "Usize.saturating_mul"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 50 *)
     mk_fun "core::num::{usize}::wrapping_add_signed" "Usize.wrapping_add_signed"
       ~can_fail:false;

@@ -140,6 +140,7 @@ package «tests» {}
 @[default_target] lean_lib Results
 @[default_target] lean_lib ReverseFind
 @[default_target] lean_lib RustBorrowCheckIssues
+@[default_target] lean_lib SaturatingMul
 @[default_target] lean_lib Scalars
 @[default_target] lean_lib ScanLiterals
 @[default_target] lean_lib SharedResult
