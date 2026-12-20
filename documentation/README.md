@@ -1,6 +1,6 @@
 # Aeneas Documentation
 
-Aeneas translates Rust programs to into pure functional programs (primarily Lean) for formal verification.
+Aeneas translates Rust programs into pure functional programs, primarily in Lean, for formal verification.
 
 - [Getting Started](getting-started.md) — Rust to LLBC to Lean to first proof
 - [Aeneas Overview](aeneas-overview.md) — How Aeneas works, translation model, workflow
@@ -11,4 +11,7 @@ Aeneas translates Rust programs to into pure functional programs (primarily Lean
 - [Adding Standard Library Models](std-models.md) — Models of the Rust standard library, with their tests and specifications
 - [Glossary](glossary.md) — Aeneas-specific terms
 
-For AI agent instructions see the [skills/](skills/) folder.
+The [build instructions](../README.md#installation--build) and [Makefile](../Makefile)
+cover compiler builds and tests. The [error handlers](../src/Errors.ml) and
+[PPX extensions](../src/aeneas-ppx/AeneasPpx.ml) show how diagnostics record
+source locations.

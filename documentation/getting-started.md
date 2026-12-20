@@ -7,11 +7,17 @@ A complete walkthrough from Rust source code to a verified Lean proof using Aene
 1. **Lean 4** — matching the toolchain in `backends/lean/lean-toolchain`
 2. **Charon** — Rust compiler frontend that produces LLBC ([github.com/AeneasVerif/charon](https://github.com/AeneasVerif/charon))
 3. **Aeneas** — translates LLBC to Lean (`./bin/aeneas`)
-4. **lean-lsp-mcp** — MCP server for interactive proof development (`pip install lean-lsp-mcp`)
 
 ## Step 1: Translate Rust to LLBC
 
-From your Rust crate root (where `Cargo.toml` lives):
+The example uses a Rust library crate named `my_crate` with this function in
+`src/lib.rs`.
+
+```rust
+pub fn add_overflow(a: u32, b: u32) -> u32 { a + b }
+```
+
+Run Charon from the directory containing `Cargo.toml`.
 
 ```bash
 charon cargo --preset=aeneas --dest-file=my_crate.llbc
@@ -84,13 +90,9 @@ package «my-crate» {}
 lean_lib «MyCrate»
 ```
 
-**Handle the `_Template` files:**
-```bash
-cd proofs/MyCrate/Code
-cp FunsExternal_Template.lean FunsExternal.lean
-cp TypesExternal_Template.lean TypesExternal.lean
-```
-Then fill in the external definitions in those files. These model functions that Aeneas couldn't translate (e.g., FFI, std library internals).
+The addition example needs no external models. If Aeneas generates any
+`_Template.lean` files for your crate, copy them to the same directory
+without the `_Template` suffix and fill in the external definitions.
 
 ## Step 4: Write Your First Spec
 
@@ -100,9 +102,7 @@ Create `proofs/MyCrate/Properties/Basic.lean`:
 import Aeneas
 import MyCrate.Code.Funs
 
-open MyCrate
-
-#setup_aeneas_simps
+open Aeneas Aeneas.Std Result MyCrate
 
 -- Suppose the generated code contains:
 --   def add_overflow (a : U32) (b : U32) : Result U32 := a + b
@@ -112,39 +112,52 @@ theorem add_overflow_spec (a b : U32) (h : a.val + b.val ≤ U32.max) :
   add_overflow a b ⦃ c => c.val = a.val + b.val ⦄ := by
   unfold add_overflow
   step
+  assumption
 ```
 
 Key elements:
 - **`import Aeneas`** — brings in all Aeneas tactics and primitives
-- **`#setup_aeneas_simps`** — configures simp lemmas for Aeneas patterns
+- **`step`** applies the addition specification using the bound `h`.
+  **`assumption`** closes the goal with the resulting equality.
 - **`@[step]`** — registers the theorem for the `step` tactic
 - **`⦃ c => ... ⦄`** — weakest-precondition notation: "the function succeeds and the result `c` satisfies..."
 
-## Step 5: For AI Agents: Develop the Proof Incrementally
+## Step 5: Check the proof and its assumptions
 
-Use the `lean-lsp-mcp` MCP server for interactive proof development. It provides
-tools like `lean_goal`, `lean_edit`, and `lean_diagnostic_messages` for inspecting
-proof state and iterating on proofs with sub-second feedback.
+Inspect the goals in a Lean editor or add `trace_state` inside the proof
+and run Lean. To see which axioms the theorem depends on, add this command
+after its declaration.
 
-Install it with `pip install lean-lsp-mcp` (or `uvx lean-lsp-mcp`). See the
-[lean-lsp-mcp skill file](skills/lean-lsp-mcp.instructions.md) for the full
-tool reference and workflow.
+```lean
+#print axioms add_overflow_spec
+```
 
-Zero errors + zero sorry = proof complete.
+From the `proofs/` directory, build the imports and check the file.
+
+```bash
+lake build MyCrate.Code.Funs
+lake env lean MyCrate/Properties/Basic.lean
+```
+
+Review the reported assumptions and check what the theorem covers. Here
+`h` rules out overflow, so the theorem only covers sums that fit in a `u32`.
 
 ## Step 6: Build the Full Project
 
+Add `import MyCrate.Properties.Basic` to `proofs/MyCrate.lean` and run the
+build from the `proofs/` directory.
+
 ```bash
-cd proofs && lake build
+lake build
 ```
 
 ## Checklist
 
 - [ ] `charon cargo --preset=aeneas` produces `.llbc` without errors
 - [ ] `aeneas -backend lean` generates `Types.lean` + `Funs.lean`
-- [ ] `_Template` files renamed and filled in
+- [ ] Any generated `_Template` files have been copied and filled in
 - [ ] `lean-toolchain` matches Aeneas backend
 - [ ] `lakefile.lean` has `require aeneas from ...`
 - [ ] `lake build` succeeds (generated code compiles)
 - [ ] First `@[step]` theorem type-checks
-- [ ] `lean-lsp-mcp` tools can open and query files
+- [ ] The theorem statement and its axiom dependencies have been reviewed

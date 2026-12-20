@@ -30,7 +30,7 @@ step as ⟨ r, h_len, h_val ⟩ -- name result + both conjuncts
 
 Each name binds one component of the postcondition's top-level structure
 (conjunction components, existential witnesses). If unsure how many components
-there are, use `lean_goal` after a plain `step` to inspect the unnamed
+there are, inspect the goals after a plain `step` to see the unnamed
 hypotheses, then add names to `step as ⟨...⟩` to match. If you provide too
 many names, Lean warns `"Too many ids provided"` — remove the excess.
 
@@ -210,7 +210,9 @@ A variant of `grind` that uses theorems tagged with `@[agrind]` instead of `@[gr
 **Tag lemmas:** Use `@[agrind]` or `@[agrind =]` to register lemmas for agrind.
 
 ### `omega`
-**⚠️ NEVER use `omega` in Aeneas proofs.** It cannot reason about scalars (U8, U32, etc.), does not know `U32.max`, list lengths, etc. Use `scalar_tac`, `agrind`, or `grind` instead.
+Use `omega` for linear arithmetic over `Nat` and `Int`, including bounds on
+list lengths. For a Rust scalar, first expose the relevant bounds on its
+value or use a tactic such as `scalar_tac` that knows the scalar model.
 
 ### `simp` / `simp_all`
 Standard Lean simplifier. 
