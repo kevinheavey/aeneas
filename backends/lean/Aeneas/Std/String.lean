@@ -50,4 +50,14 @@ def core.str.traits.PartialEqStr.eq (a b : Str) : Result Bool := .ok (decide (a 
 def core.cmp.PartialEqStr : core.cmp.PartialEq Str Str where
   eq := core.str.traits.PartialEqStr.eq
 
+/-- Aeneas erases the box. Copying a string into an owned allocation
+preserves all bytes, including embedded NULs. -/
+@[expose, rust_fun "alloc::boxed::convert::{core::convert::From<Box<str>, &'0 str>}::from"]
+def alloc.boxed.FromStr.from (s : Str) : Result Str := .ok s
+
+@[step]
+theorem alloc.boxed.FromStr.from_spec (s : Str) :
+    alloc.boxed.FromStr.from s ⦃ t => t = s ⦄ := by
+  simp [alloc.boxed.FromStr.from]
+
 end Aeneas.Std

@@ -14,6 +14,7 @@ public import Aeneas.Std.BTreeMapSpec
 public import Aeneas.Std.Core.TupleEq
 public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters
+public import Aeneas.Std.ParseInt
 public import Aeneas.Std.Primitives
 public import Aeneas.Std.PrimitivesLemmas
 public import Aeneas.Std.RawPtr

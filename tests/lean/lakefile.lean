@@ -130,6 +130,7 @@ package «tests» {}
 @[default_target] lean_lib OrderedMap
 @[default_target] lean_lib OverflowingOps
 @[default_target] lean_lib Paper
+@[default_target] lean_lib ParseInt
 @[default_target] lean_lib PartitionVec
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print

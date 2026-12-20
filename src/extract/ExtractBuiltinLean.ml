@@ -100,6 +100,21 @@ let lean_builtin_types =
       ~kind:(KStruct [ ("fst", Some "fst"); ("snd", Some "snd") ]);
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 309 *)
     mk_type "core::iter::sources::once::Once" "core.iter.sources.once.Once";
+    (* file: "Aeneas/Std/ParseInt.lean", line: 9 *)
+    mk_type "core::num::error::IntErrorKind" "core.num.error.IntErrorKind"
+      ~kind:
+        (KEnum
+           [
+             ("Empty", Some "Empty");
+             ("InvalidDigit", Some "InvalidDigit");
+             ("PosOverflow", Some "PosOverflow");
+             ("NegOverflow", Some "NegOverflow");
+             ("Zero", Some "Zero");
+             ("NotAPowerOfTwo", Some "NotAPowerOfTwo");
+           ]);
+    (* file: "Aeneas/Std/ParseInt.lean", line: 13 *)
+    mk_type "core::num::error::ParseIntError" "core.num.error.ParseIntError"
+      ~kind:(KStruct [ ("kind", Some "kind") ]);
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 815 *)
     mk_type "core::num::error::TryFromIntError" "core.num.error.TryFromIntError";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 34 *)
@@ -286,6 +301,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 15 *)
     mk_fun "alloc::alloc::{core::clone::Clone<alloc::alloc::Global>}::clone"
       "alloc.alloc.CloneGlobal.clone";
+    (* file: "Aeneas/Std/String.lean", line: 55 *)
+    mk_fun
+      "alloc::boxed::convert::{core::convert::From<Box<str>, &'0 str>}::from"
+      "alloc.boxed.FromStr.from";
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 43 *)
     mk_fun "alloc::boxed::{core::clone::Clone<Box<@T>>}::clone"
       "alloc.boxed.CloneBox.clone"
@@ -1586,6 +1605,9 @@ let lean_builtin_funs =
     mk_fun
       "core::num::error::{core::fmt::Debug<core::num::error::TryFromIntError>}::fmt"
       "core.num.error.DebugTryFromIntError.fmt";
+    (* file: "Aeneas/Std/ParseInt.lean", line: 17 *)
+    mk_fun "core::num::error::{core::num::error::ParseIntError}::kind"
+      "core.num.error.ParseIntError.getKind";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 44 *)
     mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::get"
       "core.num.nonzero.NonZero.get";
@@ -1815,6 +1837,8 @@ let lean_builtin_funs =
     mk_fun "core::num::{u64}::checked_shl" "U64.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 34 *)
     mk_fun "core::num::{u64}::div_ceil" "core.num.U64.div_ceil";
+    (* file: "Aeneas/Std/ParseInt.lean", line: 93 *)
+    mk_fun "core::num::{u64}::from_str_radix" "core.num.U64.from_str_radix";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 145 *)
     mk_fun "core::num::{u64}::ilog2" "core.num.U64.ilog2";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 793 *)
