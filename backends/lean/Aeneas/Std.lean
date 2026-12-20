@@ -8,6 +8,9 @@ public import Aeneas.Std.IteratorFold
 public import Aeneas.Std.IteratorPartition
 public import Aeneas.Std.IteratorQuantifiers
 public import Aeneas.Std.RangeClone
+public import Aeneas.Std.RangeBounds
+public import Aeneas.Std.BTreeMap
+public import Aeneas.Std.BTreeMapSpec
 public import Aeneas.Std.Core.TupleEq
 public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters

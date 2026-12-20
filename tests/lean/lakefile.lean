@@ -125,6 +125,7 @@ package «tests» {}
 @[default_target] lean_lib OptionReplace
 @[default_target] lean_lib Options
 @[default_target] lean_lib Order
+@[default_target] lean_lib OrderedMap
 @[default_target] lean_lib OverflowingOps
 @[default_target] lean_lib Paper
 @[default_target] lean_lib PartitionVec

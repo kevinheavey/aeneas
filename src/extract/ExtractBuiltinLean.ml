@@ -6,6 +6,16 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 12 *)
     mk_type "alloc::alloc::Global" "alloc.alloc.Global"
       ~kind:(KEnum [ ("Mk", Some "mk") ]);
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 30 *)
+    mk_type "alloc::collections::btree::map::BTreeMap"
+      "alloc.collections.btree.map.BTreeMap"
+      ~kind:
+        (KStruct
+           [ ("entries", Some "entries"); ("allocated", Some "allocated") ]);
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 35 *)
+    mk_type "alloc::collections::btree::map::Range"
+      "alloc.collections.btree.map.Range"
+      ~kind:(KStruct [ ("entries", Some "entries") ]);
     (* file: "Aeneas/Std/Alloc/String.lean", line: 8 *)
     mk_type "alloc::string::String" "String";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 30 *)
@@ -98,6 +108,15 @@ let lean_builtin_types =
     mk_type "core::ops::control_flow::ControlFlow"
       "core.ops.control_flow.ControlFlow"
       ~kind:(KEnum [ ("Continue", Some "Continue"); ("Break", Some "Break") ]);
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 13 *)
+    mk_type "core::ops::range::Bound" "core.ops.range.Bound"
+      ~kind:
+        (KEnum
+           [
+             ("Included", Some "Included");
+             ("Excluded", Some "Excluded");
+             ("Unbounded", Some "Unbounded");
+           ]);
     (* file: "Aeneas/Std/Range.lean", line: 16 *)
     mk_type "core::ops::range::Range" "core.ops.range.Range"
       ~kind:(KStruct [ ("start", Some "start"); ("end", Some "end") ]);
@@ -117,6 +136,10 @@ let lean_builtin_types =
            ]);
     (* file: "Aeneas/Std/Range.lean", line: 22 *)
     mk_type "core::ops::range::RangeTo" "core.ops.range.RangeTo"
+      ~kind:(KStruct [ ("end", Some "end") ]);
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 9 *)
+    mk_type "core::ops::range::RangeToInclusive"
+      "core.ops.range.RangeToInclusive"
       ~kind:(KStruct [ ("end", Some "end") ]);
     (* file: "Aeneas/Std/Core/Core.lean", line: 14 *)
     mk_type "core::option::Option" "Option" ~prefix_variant_names:false
@@ -287,6 +310,76 @@ let lean_builtin_funs =
       "alloc.boxed.Box.deref_mut"
       ~keep_params:(Some [ true; false ])
       ~can_fail:false;
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 110 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::contains_key"
+      "alloc.collections.btree.map.BTreeMap.contains_key";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 67 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::first_key_value"
+      "alloc.collections.btree.map.BTreeMap.first_key_value";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 102 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::get"
+      "alloc.collections.btree.map.BTreeMap.get";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 94 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::get_key_value"
+      "alloc.collections.btree.map.BTreeMap.get_key_value";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 118 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::insert"
+      "alloc.collections.btree.map.BTreeMap.insert";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 62 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::is_empty"
+      "alloc.collections.btree.map.BTreeMap.is_empty";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 73 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::last_key_value"
+      "alloc.collections.btree.map.BTreeMap.last_key_value";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 56 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::len"
+      "alloc.collections.btree.map.BTreeMap.len";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 184 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::range"
+      "alloc.collections.btree.map.BTreeMap.range";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 128 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, @A>}::remove"
+      "alloc.collections.btree.map.BTreeMap.remove";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 39 *)
+    mk_fun
+      "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, \
+       @V, alloc::alloc::Global>}::new"
+      "alloc.collections.btree.map.BTreeMap.new";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 44 *)
+    mk_fun
+      "alloc::collections::btree::map::{core::default::Default<alloc::collections::btree::map::BTreeMap<@K, \
+       @V, alloc::alloc::Global>>}::default"
+      "alloc.collections.btree.map.BTreeMap.default";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 202 *)
+    mk_fun
+      "alloc::collections::btree::map::{core::iter::traits::double_ended::DoubleEndedIterator<alloc::collections::btree::map::Range<'a, \
+       @K, @V>, (&'_ @K, &'_ @V)>}::next_back"
+      "alloc.collections.btree.map.Range.next_back";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 197 *)
+    mk_fun
+      "alloc::collections::btree::map::{core::iter::traits::iterator::Iterator<alloc::collections::btree::map::Range<'a, \
+       @K, @V>, (&'a @K, &'a @V)>}::next"
+      "alloc.collections.btree.map.Range.next";
     (* file: "Aeneas/Std/Alloc/Slice.lean", line: 26 *)
     mk_fun "alloc::slice::{[@T]}::into_vec" "alloc.slice.Slice.into_vec"
       ~keep_params:(Some [ true; false ])
@@ -1868,6 +1961,76 @@ let lean_builtin_funs =
     mk_fun
       "core::ops::range::{core::clone::Clone<core::ops::range::Range<@Idx>>}::clone"
       "core.ops.range.CloneRange.clone";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 121 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<(core::ops::range::Bound<@T>, \
+       core::ops::range::Bound<@T>), @T>}::end_bound"
+      "core.ops.range.BoundsPair.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 116 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<(core::ops::range::Bound<@T>, \
+       core::ops::range::Bound<@T>), @T>}::start_bound"
+      "core.ops.range.BoundsPair.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 74 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::Range<@T>, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRange.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 69 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::Range<@T>, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRange.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 29 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeFrom<@T>, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRangeFrom.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 24 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeFrom<@T>, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRangeFrom.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 106 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeFull, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRangeFull.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 101 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeFull, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRangeFull.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 91 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeInclusive<@T>, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRangeInclusive.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 84 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeInclusive<@T>, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRangeInclusive.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 44 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeTo<@T>, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRangeTo.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 39 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeTo<@T>, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRangeTo.start_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 59 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeToInclusive<@T>, \
+       @T>}::end_bound"
+      "core.ops.range.BoundsRangeToInclusive.end_bound";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 54 *)
+    mk_fun
+      "core::ops::range::{core::ops::range::RangeBounds<core::ops::range::RangeToInclusive<@T>, \
+       @T>}::start_bound"
+      "core.ops.range.BoundsRangeToInclusive.start_bound";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 525 *)
     mk_fun
       "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"
@@ -2426,6 +2589,9 @@ let lean_builtin_funs =
 
 let lean_builtin_trait_decls =
   [
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 17 *)
+    mk_trait_decl "core::alloc::AllocatorClone" "core.alloc.AllocatorClone"
+      ~parent_clauses:[ "cloneCloneInst" ];
     (* file: "Aeneas/Std/Core/Alloc.lean", line: 13 *)
     mk_trait_decl "core::alloc::global::GlobalAlloc"
       "core.alloc.global.GlobalAlloc"
@@ -2608,6 +2774,9 @@ let lean_builtin_trait_decls =
     mk_trait_decl "core::ops::index::IndexMut" "core.ops.index.IndexMut"
       ~parent_clauses:[ "indexInst" ]
       ~methods:[ ("index_mut", "index_mut") ];
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 19 *)
+    mk_trait_decl "core::ops::range::RangeBounds" "core.ops.range.RangeBounds"
+      ~methods:[ ("start_bound", "start_bound"); ("end_bound", "end_bound") ];
     (* file: "Aeneas/Std/Core/Ops.lean", line: 74 *)
     mk_trait_decl "core::ops::try_trait::FromResidual"
       "core.ops.try_trait.FromResidual"
@@ -2634,6 +2803,9 @@ let lean_builtin_trait_decls =
 
 let lean_builtin_trait_impls =
   [
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 21 *)
+    mk_trait_impl "core::alloc::AllocatorClone<alloc::alloc::Global>"
+      "core.alloc.AllocatorCloneGlobal";
     (* file: "Aeneas/Std/Core/Borrow.lean", line: 27 *)
     mk_trait_impl "core::borrow::Borrow<@T, @T>" "core.borrow.Borrow.Blanket";
     (* file: "Aeneas/Std/Core/Core.lean", line: 127 *)
@@ -2747,6 +2919,11 @@ let lean_builtin_trait_impls =
       "core.default.DefaultArrayEmpty";
     (* file: "Aeneas/Std/Array/Array.lean", line: 461 *)
     mk_trait_impl "core::default::Default<[@T; @N]>" "core.default.DefaultArray";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 49 *)
+    mk_trait_impl
+      "core::default::Default<alloc::collections::btree::map::BTreeMap<@K, @V, \
+       alloc::alloc::Global>>"
+      "alloc.collections.btree.map.BTreeMap.instDefault";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 172 *)
     mk_trait_impl "core::fmt::Debug<&'0 @T>" "core.fmt.DebugShared";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 178 *)
@@ -2862,11 +3039,21 @@ let lean_builtin_trait_impls =
        alloc::vec::into_iter::IntoIter<@T, @A>>"
       "core.iter.traits.collect.IntoIteratorVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 213 *)
+    mk_trait_impl
+      "core::iter::traits::double_ended::DoubleEndedIterator<alloc::collections::btree::map::Range<'a, \
+       @K, @V>, (&'a @K, &'a @V)>"
+      "alloc.collections.btree.map.Range.doubleEnded";
     (* file: "Aeneas/Std/RangeIter.lean", line: 555 *)
     mk_trait_impl
       "core::iter::traits::double_ended::DoubleEndedIterator<core::ops::range::Range<@A>, \
        @A>"
       "core.ops.range.Range.Insts.DoubleEndedIterator";
+    (* file: "Aeneas/Std/BTreeMap.lean", line: 207 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<alloc::collections::btree::map::Range<'a, \
+       @K, @V>, (&'a @K, &'a @V)>"
+      "alloc.collections.btree.map.Range.iterator";
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 23 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<alloc::vec::into_iter::IntoIter<@T, \
@@ -3015,6 +3202,36 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @T, @O>"
       "alloc.vec.Vec.IndexMut"
       ~keep_params:(Some [ true; true; false; true ]);
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 126 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<(core::ops::range::Bound<@T>, \
+       core::ops::range::Bound<@T>), @T>"
+      "core.ops.range.BoundsPair";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 79 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::Range<@T>, @T>"
+      "core.ops.range.BoundsRange";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 34 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::RangeFrom<@T>, @T>"
+      "core.ops.range.BoundsRangeFrom";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 111 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::RangeFull, @T>"
+      "core.ops.range.BoundsRangeFull";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 96 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::RangeInclusive<@T>, @T>"
+      "core.ops.range.BoundsRangeInclusive";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 49 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::RangeTo<@T>, @T>"
+      "core.ops.range.BoundsRangeTo";
+    (* file: "Aeneas/Std/RangeBounds.lean", line: 64 *)
+    mk_trait_impl
+      "core::ops::range::RangeBounds<core::ops::range::RangeToInclusive<@T>, \
+       @T>"
+      "core.ops.range.BoundsRangeToInclusive";
     (* file: "Aeneas/Std/Slice.lean", line: 442 *)
     mk_trait_impl
       "core::slice::index::SliceIndex<core::ops::range::Range<usize>, [@T], \
