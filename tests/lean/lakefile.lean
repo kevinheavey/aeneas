@@ -137,6 +137,7 @@ package «tests» {}
 @[default_target] lean_lib StdAdapters
 @[default_target] lean_lib StepBy
 @[default_target] lean_lib StepOverflowing
+@[default_target] lean_lib StringBytes
 @[default_target] lean_lib StringChars
 @[default_target] lean_lib SwitchTest
 @[default_target] lean_lib TargetFeatures

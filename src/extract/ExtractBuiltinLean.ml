@@ -216,6 +216,8 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/SliceIter.lean", line: 30 *)
     mk_type "core::slice::iter::IterMut" "core.slice.iter.IterMut"
       ~mut_regions:[ 0 ];
+    (* file: "Aeneas/Std/StringIter.lean", line: 71 *)
+    mk_type "core::str::iter::Bytes" "core.str.iter.Bytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 9 *)
     mk_type "core::str::iter::Chars" "core.str.iter.Chars";
     (* file: "Aeneas/Std/Core/Atomic.lean", line: 8 *)
@@ -1671,6 +1673,10 @@ let lean_builtin_funs =
     mk_fun "core::num::{u8}::div_ceil" "core.num.U8.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 136 *)
     mk_fun "core::num::{u8}::ilog2" "core.num.U8.ilog2";
+    (* file: "Aeneas/Std/StringIter.lean", line: 63 *)
+    mk_fun "core::num::{u8}::is_ascii_digit" "core.num.U8.is_ascii_digit";
+    (* file: "Aeneas/Std/StringIter.lean", line: 67 *)
+    mk_fun "core::num::{u8}::is_ascii_hexdigit" "core.num.U8.is_ascii_hexdigit";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 784 *)
     mk_fun "core::num::{u8}::is_multiple_of" "core.num.U8.is_multiple_of";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 17 *)
@@ -2192,6 +2198,11 @@ let lean_builtin_funs =
       "core::slice::{[@T]}::{core::ops::function::FnOnce<@,\
       \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"
       "core.ops.function.LendingSlice.call_once";
+    (* file: "Aeneas/Std/StringIter.lean", line: 89 *)
+    mk_fun
+      "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, \
+       u8>}::all"
+      "core.str.iter.IteratorBytes.all";
     (* file: "Aeneas/Std/StringIter.lean", line: 18 *)
     mk_fun
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, \
@@ -2205,8 +2216,16 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/String.lean", line: 46 *)
     mk_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"
       "core.str.traits.PartialEqStr.eq";
+    (* file: "Aeneas/Std/StringIter.lean", line: 35 *)
+    mk_fun "core::str::{str}::as_bytes" "core.str.Str.as_bytes";
+    (* file: "Aeneas/Std/StringIter.lean", line: 75 *)
+    mk_fun "core::str::{str}::bytes" "core.str.Str.bytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
+    (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
+    mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
+    (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
+    mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
     mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
       "core.tuple.PartialEqPair.eq";

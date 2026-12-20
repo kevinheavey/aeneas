@@ -7,14 +7,35 @@ open Config
 include ExtractBase
 module T = Types
 
+(** Lean accepts two-digit hex escapes for ASCII controls, but not OCaml's
+    decimal byte escapes. Preserve UTF-8 sequences intact: escaping each byte
+    separately in Lean would change the Unicode scalar values. *)
+let lean_literal (quote : char) (s : string) : string =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b quote;
+  String.iter
+    (function
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c when c = quote ->
+          Buffer.add_char b '\\';
+          Buffer.add_char b c
+      | ('\000' .. '\031' | '\127') as c ->
+          Printf.bprintf b "\\x%02x" (Char.code c)
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b quote;
+  Buffer.contents b
+
 (** Print a string literal (without any conversion to [str]) *)
 let extract_pure_string (fmt : F.formatter) (s : string) : unit =
-  let chars = StringUtils.string_to_chars s in
-  (* Using the OCaml escape conventions for now.
-
-     TODO: does this really work? *)
-  let s = String.concat "" (List.map Char.escaped chars) in
-  F.pp_print_string fmt ("\"" ^ s ^ "\"")
+  if backend () = Lean then F.pp_print_string fmt (lean_literal '"' s)
+  else
+    let chars = StringUtils.string_to_chars s in
+    let s = String.concat "" (List.map Char.escaped chars) in
+    F.pp_print_string fmt ("\"" ^ s ^ "\"")
 
 let extract_str (_span : Meta.span) (fmt : F.formatter) ~(inside : bool)
     (s : string) : unit =
@@ -89,20 +110,24 @@ let extract_literal (span : Meta.span) (fmt : F.formatter) ~(is_pattern : bool)
         | Coq | FStar | Lean -> if b then "true" else "false"
       in
       F.pp_print_string fmt b
-  | VChar c when Uchar.is_char c -> (
-      let c = Uchar.to_char c in
+  | VChar c when backend () = Lean || Uchar.is_char c -> (
       match backend () with
+      | Lean ->
+          let b = Buffer.create 4 in
+          Buffer.add_utf_8_uchar b c;
+          F.pp_print_string fmt (lean_literal '\'' (Buffer.contents b))
       | HOL4 ->
           (* [#"a"] is a notation for [CHR 97] (97 is the ASCII code for 'a') *)
-          F.pp_print_string fmt ("#\"" ^ String.make 1 c ^ "\"")
-      | FStar | Lean -> F.pp_print_string fmt ("'" ^ String.make 1 c ^ "'")
+          F.pp_print_string fmt ("#\"" ^ String.make 1 (Uchar.to_char c) ^ "\"")
+      | FStar ->
+          F.pp_print_string fmt ("'" ^ String.make 1 (Uchar.to_char c) ^ "'")
       | Coq ->
           if inside then F.pp_print_string fmt "(";
           F.pp_print_string fmt "char_of_byte";
           F.pp_print_space fmt ();
           (* Convert the the char to ascii *)
           let c =
-            let i = Char.code c in
+            let i = Uchar.to_int c in
             let x0 = i / 16 in
             let x1 = i mod 16 in
             "Coq.Init.Byte.x" ^ string_of_int x0 ^ string_of_int x1
