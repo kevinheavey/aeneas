@@ -88,6 +88,45 @@ private theorem chunkListLength {T : Type _} {n : Usize} (xs : List (Array T n))
     simp only [List.flatMap_cons, List.length_append, x.property, ih, List.length_cons,
       Nat.mul_succ, Nat.add_comm n.val]
 
+private theorem chunkAt {T : Type _} {n : Usize} (chunks : List (Array T n))
+    (i : Nat) (hi : i < chunks.length) :
+    ((chunks.flatMap (·.val)).drop (i * n.val)).take n.val = chunks[i].val := by
+  induction chunks generalizing i with
+  | nil => simp at hi
+  | cons x xs ih =>
+    cases i with
+    | zero =>
+      simp only [List.flatMap_cons, Nat.zero_mul, List.drop_zero, List.getElem_cons_zero]
+      exact List.take_left' x.property
+    | succ i =>
+      rw [List.flatMap_cons, List.getElem_cons_succ, Nat.succ_mul, Nat.add_comm,
+        ← List.drop_drop, List.drop_left' x.property]
+      exact ih i (by simpa using hi)
+
+/-- Splitting the concatenation of complete records recovers each
+record in order with no remainder. -/
+theorem core.slice.Slice.as_chunks.exact {T : Type _} (n : Usize)
+    (s : Slice T) (chunks : Slice (Array T n)) (positive : 0 < n.val)
+    (packed : s.val = chunks.val.flatMap (·.val)) :
+    core.slice.Slice.as_chunks n s = ok (chunks, Slice.from [] (by simp)) := by
+  have len : s.val.length = n.val * chunks.val.length := by rw [packed, chunkListLength]
+  have count : s.val.length / n.val = chunks.val.length := by
+    rw [len, Nat.mul_div_cancel_left _ positive]
+  simp only [core.slice.Slice.as_chunks, Nat.ne_of_gt positive, ite_false]
+  apply congrArg ok
+  apply Prod.ext
+  · apply Slice.ext
+    rw [Slice.from_val]
+    apply List.ext_getElem
+    · rw [List.length_ofFn, count]
+    · intro i hi hj
+      rw [List.getElem_ofFn, Array.eq_iff, Array.from_val]
+      change (s.val.drop (i * n.val)).take n.val = chunks.val[i].val
+      rw [packed]
+      exact chunkAt chunks.val i hj
+  · apply Slice.ext
+    simp only [Slice.from_val, count, Nat.mul_comm chunks.val.length, ← len, List.drop_length]
+
 /-- [`as_chunks_mut`](https://doc.rust-lang.org/std/primitive.slice.html#method.as_chunks_mut)
 borrows the same complete arrays and remainder as `as_chunks`. Write back
 both disjoint regions in order. As for `split_at_mut`, Rust preserves both
