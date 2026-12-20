@@ -610,6 +610,16 @@ uscalar_no_usize @[expose] def core.num.«%S».from_be_bytes (a : Array U8 (%Siz
 iscalar_no_isize @[expose] def core.num.«%S».from_be_bytes (a : Array U8 (%Size)#usize) : «%S» :=
   ⟨ (BitVec.fromBEBytes (List.map U8.bv a.val)).cast (by simp) ⟩
 
+/-! The translator selects one of these operations from the Rust target's
+byte order. Both directions perform the same permutation of the bits. -/
+uscalar_no_usize @[expose, step_pure_def] def core.num.«%S».native_identity (x : «%S») : «%S» := x
+iscalar_no_isize @[expose, step_pure_def] def core.num.«%S».native_identity (x : «%S») : «%S» := x
+
+uscalar_no_usize @[expose, step_pure_def] def core.num.«%S».swap_bytes (x : «%S») : «%S» :=
+  core.num.«%S».from_be_bytes (core.num.«%S».to_le_bytes x)
+iscalar_no_isize @[expose, step_pure_def] def core.num.«%S».swap_bytes (x : «%S») : «%S» :=
+  core.num.«%S».from_be_bytes (core.num.«%S».to_le_bytes x)
+
 /-!
 # Progress theorems: To Little-Endian
 -/

@@ -26,6 +26,21 @@ pub fn round_trip(n: i64) -> i64 {
     i64::from_ne_bytes(n.to_ne_bytes())
 }
 
+// Each pair must select the same operation, even with swap_bytes in scope.
+pub fn byte_order(x: u64) -> (u64, u64, u64, u64, u64) {
+    (
+        u64::from_le(x),
+        x.to_le(),
+        u64::from_be(x),
+        x.to_be(),
+        x.swap_bytes(),
+    )
+}
+
+pub fn signed(x: i64) -> (i64, i64, i64) {
+    (i64::from_le(x), i64::from_be(x), x.wrapping_neg())
+}
+
 #[cfg(target_pointer_width = "64")]
 pub fn wide() -> (usize, isize) {
     (0xf1357aea2e62a9c5usize, -0x123456789isize)
@@ -49,6 +64,20 @@ pub fn checks() {
     #[cfg(target_endian = "big")]
     assert!(host == 0x01020304);
     assert!(round_trip(-99) == -99);
+
+    let (a, b, c, d, swapped) = byte_order(0x0102030405060708);
+    assert!(swapped == 0x0807060504030201 && a == b && c == d);
+    #[cfg(target_endian = "little")]
+    assert!(a == 0x0102030405060708 && c == swapped);
+    #[cfg(target_endian = "big")]
+    assert!(a == swapped && c == 0x0102030405060708);
+    let (little, big, negated) = signed(i64::MIN);
+    assert!(negated == i64::MIN);
+    #[cfg(target_endian = "little")]
+    assert!(little == i64::MIN && big == 128);
+    #[cfg(target_endian = "big")]
+    assert!(little == 128 && big == i64::MIN);
+    assert!(signed(-17).2 == 17);
 }
 
 #[test]

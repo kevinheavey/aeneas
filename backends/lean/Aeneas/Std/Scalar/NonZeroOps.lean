@@ -16,6 +16,10 @@ def core.hint.must_use {T : Type _} (x : T) : Result T := ok x
 def core.num.U64.wrapping_neg (x : U64) : Result U64 :=
   ok (UScalar.wrapping_sub 0#u64 x)
 
+@[expose, rust_fun "core::num::{i64}::wrapping_neg"]
+def core.num.I64.wrapping_neg (x : I64) : Result I64 :=
+  ok (IScalar.wrapping_sub 0#i64 x)
+
 @[expose, rust_const
   "core::num::nonzero::{core::num::nonzero::NonZero<u64, core::num::niche_types::NonZeroU64Inner>}::MIN"]
 def core.num.nonzero.NonZeroU64.MIN : core.num.nonzero.NonZero U64 core.num.niche_types.NonZeroU64Inner :=

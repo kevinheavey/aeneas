@@ -838,6 +838,22 @@ let mk_builtin_funs () : (pattern * Pure.builtin_fun_info) list =
           (fun ty name ->
             "core.num." ^ StringUtils.capitalize_first_letter ty ^ "." ^ name)
           [ (false, "trailing_zeros"); (false, "count_ones") ]
+      (* PrePasses.resolve_native_bytes lowers fixed-width endian conversions.
+         Pointer-sized integers need the target width as well. *)
+      @ List.concat_map
+          (fun ty ->
+            List.map
+              (fun op ->
+                mk_fun
+                  ("core::num::{" ^ ty ^ "}::" ^ op)
+                  ~extract_name:
+                    (Some
+                       ("core.num."
+                       ^ StringUtils.capitalize_first_letter ty
+                       ^ "." ^ op))
+                  ~can_fail:false ())
+              [ "native_identity"; "swap_bytes" ])
+          (List.filter (fun ty -> ty <> "usize" && ty <> "isize") all_int_names)
       (* PartialEq, Eq, PartialOrd, Ord *)
       @ mk_scalar_funs
           (fun ty fun_name ->

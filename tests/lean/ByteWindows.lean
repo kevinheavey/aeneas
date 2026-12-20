@@ -123,15 +123,38 @@ def round_trip (n : Std.I64) : Result Std.I64 := do
   let a ← lift (core.num.I64.to_le_bytes n)
   ok (core.num.I64.from_le_bytes a)
 
+/-- [byte_windows::byte_order]:
+    Source: 'tests/src/byte-windows.rs', lines 30:0-38:1
+    Visibility: public -/
+def byte_order
+  (x : Std.U64) :
+  Result (Std.U64 × Std.U64 × Std.U64 × Std.U64 × Std.U64)
+  := do
+  let i ← lift (core.num.U64.native_identity x)
+  let i1 ← lift (core.num.U64.native_identity x)
+  let i2 ← lift (core.num.U64.swap_bytes x)
+  let i3 ← lift (core.num.U64.swap_bytes x)
+  let i4 ← lift (core.num.U64.swap_bytes x)
+  ok (i, i1, i2, i3, i4)
+
+/-- [byte_windows::signed]:
+    Source: 'tests/src/byte-windows.rs', lines 40:0-42:1
+    Visibility: public -/
+def signed (x : Std.I64) : Result (Std.I64 × Std.I64 × Std.I64) := do
+  let i ← lift (core.num.I64.native_identity x)
+  let i1 ← lift (core.num.I64.swap_bytes x)
+  let i2 ← core.num.I64.wrapping_neg x
+  ok (i, i1, i2)
+
 /-- [byte_windows::wide]:
-    Source: 'tests/src/byte-windows.rs', lines 30:0-32:1
+    Source: 'tests/src/byte-windows.rs', lines 45:0-47:1
     Visibility: public -/
 def wide : Result (Std.Usize × Std.Isize) := do
   ok ((UScalar.cast .Usize 17380933483125451205#u64),
     (IScalar.cast .Isize (-4886718345)#i64))
 
 /-- [byte_windows::checks]:
-    Source: 'tests/src/byte-windows.rs', lines 35:0-52:1
+    Source: 'tests/src/byte-windows.rs', lines 50:0-81:1
     Visibility: public -/
 def checks : Result Unit := do
   let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
@@ -171,6 +194,18 @@ def checks : Result Unit := do
   massert (host = le)
   let i2 ← round_trip (-99)#i64
   massert (i2 = (-99)#i64)
+  let (a3, b8, c1, d, swapped) ← byte_order 72623859790382856#u64
+  massert (swapped = 578437695752307201#u64)
+  massert (a3 = b8)
+  massert (c1 = d)
+  massert (a3 = 72623859790382856#u64)
+  massert (c1 = swapped)
+  let (little, big, negated) ← signed core.num.I64.MIN
+  massert (negated = core.num.I64.MIN)
+  massert (little = core.num.I64.MIN)
+  massert (big = 128#i64)
+  let (_, _, i3) ← signed (-17)#i64
+  massert (i3 = 17#i64)
 
 /- Unit test for [byte_windows::checks] -/
 #guard (checks).reducesTo ()

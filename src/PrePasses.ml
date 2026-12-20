@@ -3111,8 +3111,9 @@ let normalize_closed_function_items (crate : crate) =
 
 (** Resolve native byte order from the Rust target, never from the machine
     running Aeneas. Only fixed-width integer methods on uniform targets qualify.
-    Reuse an existing explicit-endian method when both are called, so they never
-    get two bindings to the same Lean name. *)
+    Scalar conversions in either direction are the identity in native order and
+    a byte swap in the opposite order. Coalesce aliases, including an explicit
+    call of [swap_bytes], before registering the Lean names. *)
 let resolve_native_bytes (crate : crate) : crate =
   match crate.target_information with
   | (_, info) :: others
@@ -3132,27 +3133,40 @@ let resolve_native_bytes (crate : crate) : crate =
                && ty <> Signed Isize -> Some (ty, op)
         | _ -> None
       in
-      let explicit =
-        FunDecls.fold
-          (fun id f acc ->
-            match method_info f with
-            | Some (_, op) as key when String.ends_with ~suffix op ->
-                (key, id) :: acc
-            | _ -> acc)
-          crate.fun_decls []
+      let scalar little =
+        if little = info.is_little_endian then "native_identity"
+        else "swap_bytes"
       in
+      let resolve = function
+        | "from_ne_bytes" -> Some ("from_" ^ suffix)
+        | "to_ne_bytes" -> Some ("to_" ^ suffix)
+        | "from_le" | "to_le" -> Some (scalar true)
+        | "from_be" | "to_be" -> Some (scalar false)
+        | _ -> None
+      in
+      let conversion f =
+        Option.bind (method_info f) (fun (ty, op) ->
+            Option.map (fun dest -> (ty, op, dest)) (resolve op))
+      in
+      let bindings = Hashtbl.create 16 in
+      FunDecls.iter
+        (fun id f ->
+          match method_info f with
+          | Some ((_, op) as key)
+            when op = "swap_bytes" || String.ends_with ~suffix op ->
+              Hashtbl.replace bindings key id
+          | _ -> ())
+        crate.fun_decls;
       let aliases = ref FunDeclId.TreeMap.empty in
       let update (f : fun_decl) =
-        match method_info f with
-        | Some (ty, (("from_ne_bytes" | "to_ne_bytes") as op)) -> (
-            let dest =
-              (if op = "from_ne_bytes" then "from_" else "to_") ^ suffix
-            in
-            match List.assoc_opt (Some (ty, dest)) explicit with
+        match conversion f with
+        | Some (ty, op, dest) -> (
+            match Hashtbl.find_opt bindings (ty, dest) with
             | Some target ->
                 aliases := FunDeclId.TreeMap.add f.def_id target !aliases;
                 None
             | None ->
+                Hashtbl.add bindings (ty, dest) f.def_id;
                 let name =
                   List.map
                     (function
