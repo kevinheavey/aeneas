@@ -90,6 +90,13 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
   let rec to_inputs (rid : RegionId.id) (v : tvalue) : tavalue list * tevalue =
     match v.value with
     | VLiteral _ -> ([], { value = EValue (ctx.env, v); ty = v.ty })
+    | VAdt { fields = []; _ } when not (ty_is_unit v.ty) ->
+        (* A fieldless constructor is itself the value being written back.
+           An EAdt with no children has no loan projection, so the backward
+           translation would filter it out and bind the result to unit. *)
+        [%cassert] span (ty_no_regions v.ty)
+          "Nested borrows are not supported yet";
+        ([], { value = EValue (ctx.env, v); ty = v.ty })
     | VAdt { variant_id; fields } ->
         [%cassert] span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
