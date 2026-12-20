@@ -81,7 +81,12 @@ let rec apply_proj_borrows_on_shared_borrow (span : Meta.span) (ctx : eval_ctx)
           else asb
         in
         asb
-    | VLoan _, _ -> [%craise] span "Unreachable"
+    | VLoan (VSharedLoan (_, inner)), _ ->
+        (* Another read can already be borrowing a field of the shared
+           value. Follow that loan without consuming it. Only the borrows
+           inside its contents are relevant to this projection. *)
+        apply_proj_borrows_on_shared_borrow span ctx regions inner ty
+    | VLoan (VMutLoan _), _ -> [%craise] span "Unreachable"
     | VSymbolic s, _ ->
         [%ldebug "symbolic"];
         (* Check that the projection doesn't contain ended regions *)

@@ -102,3 +102,35 @@ pub fn shared_reborrow_from_input_test() {
     let r = shared_reborrow_from_input(&x);
     assert!(*r == 2);
 }
+
+// Joining the two Option variants would project an outer borrow of
+// S and the inner reference it carries. Interpret the arms separately.
+pub fn optional_shared(flag: bool, s: &S<'_>) -> u8 {
+    let selected = if flag { Some(s) } else { None };
+    match selected {
+        Some(header) => *header.r,
+        None => 9,
+    }
+}
+
+#[verify::test]
+pub fn optional_shared_test() {
+    let s = S { r: &3 };
+    assert!(optional_shared(true, &s) == 3);
+    assert!(optional_shared(false, &s) == 9);
+}
+
+pub struct Names<'a> {
+    pub names: Vec<&'a [u32]>,
+    pub active: bool,
+}
+
+fn enabled(t: &Names<'_>) -> bool {
+    t.active
+}
+
+// The field is on loan when the whole struct is borrowed again.
+pub fn count_names(t: &Names<'_>) -> usize {
+    let names = &t.names;
+    if enabled(t) { names.len() } else { 0 }
+}

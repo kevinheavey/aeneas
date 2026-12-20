@@ -573,7 +573,11 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
               || sv0 = sv1
                  && (not (concrete_loans_in_value sv))
                  && (not (reserved_in_value sv))
-                 && not (value_has_mut_borrows (Some M.span) ctx0 sv.value));
+                 (* Matching the same symbol under the same shared
+                    loan cannot thaw a hidden mutable borrow. Continue
+                    to exclude concrete mutable and reserved borrows. *)
+                 && ((not (concrete_borrows_in_value sv))
+                    || not (value_has_mut_borrows (Some M.span) ctx0 sv.value)));
             M.match_ashared_loans match_rec ctx0 ctx1 v0.ty pm0 id0 sv0 av0
               v1.ty pm1 id1 sv1 av1 ty sv av
         | AEndedSharedLoan (sv0, av0), AEndedSharedLoan (sv1, av1) ->
@@ -595,7 +599,16 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
               id1 av1 ty av
         | AIgnoredSharedLoan child0, AIgnoredSharedLoan child1
           when child0 = child1
-               && not (ty_has_mut_borrows ctx0.type_ctx.type_infos child0.ty) ->
+               && ((not (ty_has_mut_borrows ctx0.type_ctx.type_infos child0.ty))
+                  ||
+                  (* A fresh symbolic loan under a shared borrow stays
+                     frozen. Even if it contains mutable references, two
+                     identical, unconsumed projections can be matched. *)
+                  match child0.value with
+                  | ASymbolic
+                      (PNone, AProjLoans { consumed = []; borrows = []; _ }) ->
+                      true
+                  | _ -> false) ->
             let child = match_arec child0 child1 in
             { value = ALoan (AIgnoredSharedLoan child); ty }
         | AIgnoredMutLoan _, AIgnoredMutLoan _
@@ -710,12 +723,12 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
     let project (r : region) =
       let regions = RegionSet.singleton r in
       let avl0, output0 =
-        convert_value_to_output_avalues span ctx0 PLeft v0 regions
-          ty_with_regions
+        convert_value_to_output_avalues span ~recover:S.recover ctx0 PLeft v0
+          regions ty_with_regions
       in
       let avl1, output1 =
-        convert_value_to_output_avalues span ctx1 PRight v1 regions
-          ty_with_regions
+        convert_value_to_output_avalues span ~recover:S.recover ctx1 PRight v1
+          regions ty_with_regions
       in
       let av : tavalue =
         let proj : symbolic_proj =

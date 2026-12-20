@@ -257,9 +257,9 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
   (* Return *)
   List.rev !absl
 
-let convert_value_to_output_avalues (span : Meta.span) (ctx : eval_ctx)
-    (pm : proj_marker) (v : tvalue) (regions : region_set) (proj_ty : ty) :
-    tavalue list * tevalue =
+let convert_value_to_output_avalues (span : Meta.span) ~(recover : bool)
+    (ctx : eval_ctx) (pm : proj_marker) (v : tvalue) (regions : region_set)
+    (proj_ty : ty) : tavalue list * tevalue =
   [%ltrace tvalue_to_string ctx v];
 
   let keep_region (r : region) =
@@ -273,14 +273,15 @@ let convert_value_to_output_avalues (span : Meta.span) (ctx : eval_ctx)
     match (v.value, proj_ty) with
     | VLiteral _, _ -> ()
     | VAdt { variant_id; fields }, TAdt tref ->
-        [%cassert] span (ty_no_regions v.ty)
+        [%cassert_recover] recover span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
         let field_types =
           ctx_adt_get_instantiated_field_types span ctx tref variant_id
         in
         List.iter2 check_inputs fields field_types
     | VBottom, _ -> [%internal_error] span
-    | VBorrow _, _ -> [%craise] span "Nested borrows are not supported yet"
+    | VBorrow _, _ ->
+        [%craise_recover] recover span "Nested borrows are not supported yet"
     | VLoan _, _ -> [%internal_error] span
     | VSymbolic _, _ ->
         if ty_no_regions v.ty then () else [%craise] span "Not implemented yet"
@@ -305,7 +306,7 @@ let convert_value_to_output_avalues (span : Meta.span) (ctx : eval_ctx)
             ty = proj_ty;
           } )
     | VBorrow bc, TRef (rid, ref_ty, kind) ->
-        [%cassert] span (ty_no_regions ref_ty)
+        [%cassert_recover] recover span (ty_no_regions ref_ty)
           "Nested borrows are not supported yet";
         if keep_region rid then
           match bc with
@@ -319,7 +320,7 @@ let convert_value_to_output_avalues (span : Meta.span) (ctx : eval_ctx)
               ([ value ], ev)
           | VMutBorrow (bid, bv) ->
               (* We don't support nested borrows for now *)
-              [%cassert] span
+              [%cassert_recover] recover span
                 (not (value_has_borrows (Some span) ctx bv.value))
                 "Nested borrows are not supported yet";
               (* Create an avalue to push - note that we use [AIgnore] for the inner avalue *)
@@ -348,7 +349,7 @@ let convert_value_to_output_avalues (span : Meta.span) (ctx : eval_ctx)
     | VSymbolic sv, _ ->
         (* Check that there are no nested borrows in the symbolic value -
            we don't support this case yet *)
-        [%cassert] span
+        [%cassert_recover] recover span
           (not
              (ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty))
           "Nested borrows are not supported yet";

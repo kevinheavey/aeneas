@@ -31,9 +31,11 @@ val convert_value_to_abstractions :
     borrows but no loans), and output and input expressions, so that we can put
     it in a region abstraction.
 
-    We use this when performing joins. *)
+    We use this when performing joins. If [recover] is set, an unsupported
+    nested projection lets the caller evaluate the branches separately. *)
 val convert_value_to_output_avalues :
   Meta.span ->
+  recover:bool ->
   eval_ctx ->
   proj_marker ->
   tvalue ->

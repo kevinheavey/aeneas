@@ -99,4 +99,67 @@ def count (record : Record) : Result Std.Usize := do
   then read_record record
   else ok 0#usize
 
+/-- [loop_shared_borrow_proj::Pages]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 62:0-65:1
+    Visibility: public -/
+structure Pages where
+  entries : alloc.vec.Vec (Slice Std.U32)
+  ready : Bool
+
+/-- [loop_shared_borrow_proj::page_count]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 67:0-69:1 -/
+def page_count (pages : Pages) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len pages.entries)
+
+/-- [loop_shared_borrow_proj::active_pages]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 73:0-79:1
+    Visibility: public -/
+def active_pages (pages : Pages) : Result Std.Usize := do
+  if pages.ready
+  then page_count pages
+  else ok 0#usize
+
+/-- [loop_shared_borrow_proj::count_pages]: loop body 0:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 85:4-89:5
+    Visibility: public -/
+@[rust_loop_body]
+def count_pages_loop.body
+  (v : alloc.vec.Vec (Slice Std.U32)) (b : Bool)
+  (iter : core.ops.range.Range Std.Usize) (sum : Std.Usize) :
+  Result (ControlFlow ((core.ops.range.Range Std.Usize) × Std.Usize)
+    Std.Usize)
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok (done sum)
+  | some _ =>
+    if b
+    then
+      let i ← page_count { entries := v, ready := b }
+      let sum1 ← lift (core.num.Usize.wrapping_add sum i)
+      ok (cont (iter1, sum1))
+    else ok (cont (iter1, sum))
+
+/-- [loop_shared_borrow_proj::count_pages]: loop 0:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 85:4-89:5
+    Visibility: public -/
+@[rust_loop]
+def count_pages_loop
+  (iter : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec (Slice Std.U32))
+  (b : Bool) (sum : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (iter1, sum1) => count_pages_loop.body v b iter1 sum1)
+    (iter, sum)
+
+/-- [loop_shared_borrow_proj::count_pages]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 83:0-91:1
+    Visibility: public -/
+@[reducible]
+def count_pages (pages : Pages) (n : Std.Usize) : Result Std.Usize := do
+  count_pages_loop { start := 0#usize, «end» := n } pages.entries pages.ready
+    0#usize
+
 end loop_shared_borrow_proj

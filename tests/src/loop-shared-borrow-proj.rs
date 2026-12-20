@@ -58,3 +58,34 @@ pub fn count(record: &Record<'_>) -> usize {
         0
     }
 }
+
+pub struct Pages<'a> {
+    pub entries: Vec<&'a mut [u32]>,
+    pub ready: bool,
+}
+
+fn page_count(pages: &Pages<'_>) -> usize {
+    pages.entries.len()
+}
+
+// The field contains mutable references, but the reborrow of pages
+// and the projection created by page_count can only be shared.
+pub fn active_pages(pages: &Pages<'_>) -> usize {
+    if pages.ready {
+        page_count(pages)
+    } else {
+        0
+    }
+}
+
+// Matching the loop's back edge must preserve the shared projection and
+// its unconsumed loan. No update to the page contents is possible here.
+pub fn count_pages(pages: &Pages<'_>, n: usize) -> usize {
+    let mut sum = 0usize;
+    for _ in 0..n {
+        if pages.ready {
+            sum = sum.wrapping_add(page_count(pages));
+        }
+    }
+    sum
+}

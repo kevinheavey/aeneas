@@ -129,4 +129,45 @@ def shared_reborrow_from_input_test : Result Unit := do
 /- Unit test for [nested_shared_borrows::shared_reborrow_from_input_test] -/
 #guard (shared_reborrow_from_input_test).reducesTo ()
 
+/-- [nested_shared_borrows::optional_shared]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 108:0-114:1
+    Visibility: public -/
+def optional_shared (flag : Bool) (s : S) : Result Std.U8 := do
+  if flag
+  then ok s.r
+  else ok 9#u8
+
+/-- [nested_shared_borrows::optional_shared_test]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 117:0-121:1
+    Visibility: public -/
+def optional_shared_test : Result Unit := do
+  let i ← optional_shared true { r := 3#u8 }
+  massert (i = 3#u8)
+  let i1 ← optional_shared false { r := 3#u8 }
+  massert (i1 = 9#u8)
+
+/- Unit test for [nested_shared_borrows::optional_shared_test] -/
+#guard (optional_shared_test).reducesTo ()
+
+/-- [nested_shared_borrows::Names]
+    Source: 'tests/src/nested-shared-borrows.rs', lines 123:0-126:1
+    Visibility: public -/
+structure Names where
+  names : alloc.vec.Vec (Slice Std.U32)
+  active : Bool
+
+/-- [nested_shared_borrows::enabled]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 128:0-130:1 -/
+def enabled (t : Names) : Result Bool := do
+  ok t.active
+
+/-- [nested_shared_borrows::count_names]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 133:0-136:1
+    Visibility: public -/
+def count_names (t : Names) : Result Std.Usize := do
+  let b ← enabled t
+  if b
+  then ok (alloc.vec.Vec.len t.names)
+  else ok 0#usize
+
 end nested_shared_borrows

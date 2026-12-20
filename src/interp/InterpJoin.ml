@@ -110,16 +110,31 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
             ctx.fresh_region_id sv.sv_ty
         in
         let ty = Substitute.ty_subst_rids span subst ty in
-        let shared rs =
-          ty_has_regions_in_set infos rs ty
-          && not (ty_has_mut_borrow_for_region_in_set infos rs ty)
+        (* Even an &mut in a field of this value is frozen by the outer
+           shared reference. Keep the enclosing shared projection around
+           both ends of its reborrow. A bare mutable loan would consume a
+           value at the end of the identity, which has no continuation. *)
+        let outer = TRef (RVar (Free nrid), ty, RShared) in
+        let frozen rs = ty_has_mut_borrow_for_region_in_set infos rs ty in
+        let loan rs : tavalue =
+          let child = mk_aproj_loans PNone nid ty in
+          if frozen rs then
+            { value = ALoan (AIgnoredSharedLoan child); ty = outer }
+          else child
         in
-        if shared owned then loans := mk_aproj_loans PNone nid ty :: !loans;
+        let borrow rs : tavalue =
+          if frozen rs then
+            let proj = AsbProjReborrows { sv_id = id; proj_ty = ty } in
+            { value = ABorrow (AProjSharedBorrow [ proj ]); ty = outer }
+          else mk_aproj_borrows PNone id ty
+        in
+        if ty_has_regions_in_set infos owned ty then
+          loans := loan owned :: !loans;
         List.iter
           (fun r ->
-            if shared (RegionSet.singleton (RVar (Free r))) then
-              push_identity r
-                [ mk_aproj_borrows PNone id ty; mk_aproj_loans PNone nid ty ])
+            let rs = RegionSet.singleton (RVar (Free r)) in
+            if ty_has_regions_in_set infos rs ty then
+              push_identity r [ borrow rs; loan rs ])
           fresh);
       nid
     in
