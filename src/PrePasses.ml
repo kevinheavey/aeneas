@@ -1739,6 +1739,198 @@ let refresh_statement_ids (_ : crate) (f : fun_decl) : fun_decl =
   in
   { f with body }
 
+(** With [--consts values], Charon can expose a string literal as a reference to
+    a promoted static byte array, via a pair of temporary raw pointers. Recover
+    the original string only for this closed expression. Require known immutable
+    bytes, matching lengths, valid UTF-8 and no other uses of either pointer.
+    Never discard the assertion that uses the result or assume that arbitrary
+    raw pointers are valid. *)
+let recover_promoted_strings (crate : crate) (f : fun_decl) : fun_decl =
+  if !Config.opt_backend <> Some Lean then f
+  else
+    let recover (body : _ gexpr_body) =
+      let counts =
+        lazy
+          (let counts = Hashtbl.create 16 in
+           let visitor =
+             object
+               inherit [_] iter_statement as super
+
+               method! visit_place env p =
+                 (match p.kind with
+                 | PlaceLocal i ->
+                     Hashtbl.replace counts i
+                       (1 + Option.value ~default:0 (Hashtbl.find_opt counts i))
+                 | _ -> ());
+                 super#visit_place env p
+             end
+           in
+           visitor#visit_block () body.body;
+           counts)
+      in
+      (* The return place also has an implicit use at every return. *)
+      let uses i =
+        if i = LocalId.zero then None
+        else Hashtbl.find_opt (Lazy.force counts) i
+      in
+      let literal id ty (len : constant_expr) =
+        match (GlobalDecls.find_opt id crate.global_decls, ty, len.kind) with
+        | ( Some
+              {
+                global_kind = Static (false, true, false);
+                value = { kind = data; ty = arr };
+                _;
+              },
+            TArray (TScalar (TInteger (Unsigned U8)), n, _),
+            CInteger (UnsignedInteger (Usize, count)) )
+          when arr = ty && n = len -> (
+            let byte (c : constant_expr) =
+              match c.kind with
+              | CInteger (UnsignedInteger (U8, n))
+                when Z.sign n >= 0 && Z.leq n (Z.of_int 255) ->
+                  Char.chr (Z.to_int n)
+              | _ -> raise Exit
+            in
+            try
+              let s =
+                match data with
+                | CArray bytes when Z.equal count (Z.of_int (List.length bytes))
+                  -> String.of_seq (Seq.map byte (List.to_seq bytes))
+                | CRepeat (c, m, _)
+                  when m = len
+                       && Z.sign count >= 0
+                       && Z.leq count (Z.of_int 65536) ->
+                    String.make (Z.to_int count) (byte c)
+                | _ -> raise Exit
+              in
+              if String.is_valid_utf_8 s then Some s else None
+            with Exit -> None)
+        | _ -> None
+      in
+      let recover (a : statement) (b : statement) (c : statement) =
+        match (a.kind, b.kind, c.kind) with
+        | ( Assign
+              ( { kind = PlaceLocal p; _ },
+                RawPtr
+                  ( { kind = PlaceGlobal { id; generics }; ty },
+                    RShared,
+                    Constant unit ) ),
+            Assign
+              ( ({
+                   kind = PlaceLocal q;
+                   ty =
+                     TRawPtr ((TAdt { builtin = Some TStr; _ } as str), RShared);
+                 } as ptr),
+                UnaryOp
+                  ( Cast (CastUnsize (dst, MetaLength len, [])),
+                    Move { kind = PlaceLocal source; _ } ) ),
+            Assign
+              ( ({ kind = PlaceLocal _; ty = TRef (_, pointee, RShared) } as
+                 target),
+                RvRef
+                  ( { kind = PlaceProjection (base, Deref); _ },
+                    BShared,
+                    Read { kind = PlaceProjection (meta, PtrMetadata); _ } ) ) )
+          when p = source && base = ptr && meta = ptr && str = pointee
+               && dst = ptr.ty && unit = mk_unit_const
+               && generics = empty_generic_args
+               && uses p = Some 2
+               && uses q = Some 3 ->
+            Option.map
+              (fun s ->
+                let value : constant_expr = { kind = CStr s; ty = target.ty } in
+                { c with kind = Assign (target, Use (Constant value, NoRetag)) })
+              (literal id ty len)
+        | _ -> None
+      in
+      (* For a one-byte string Charon takes the address of element zero
+         instead of the whole array. Resolve just this standard index
+         operation on a singleton, with no escaping references. *)
+      let singleton (borrow : statement) (index : statement) (raw : statement) =
+        match (borrow.kind, index.kind, raw.kind) with
+        | ( Assign
+              ( ({ kind = PlaceLocal x; _ } as arg),
+                RvRef
+                  ( ({
+                       kind = PlaceGlobal _;
+                       ty =
+                         TArray
+                           ( TScalar (TInteger (Unsigned U8)),
+                             { kind = CInteger (UnsignedInteger (Usize, n)); _ },
+                             _ );
+                     } as array),
+                    BShared,
+                    Constant meta ) ),
+            Call
+              ( {
+                  func = FnOpRegular { kind = Fun fid; _ };
+                  args =
+                    [
+                      Move src;
+                      Constant
+                        { kind = CInteger (UnsignedInteger (Usize, i)); _ };
+                    ];
+                  _;
+                },
+                ({ kind = PlaceLocal y; _ } as dst),
+                _ ),
+            Assign
+              ( p,
+                RawPtr
+                  ({ kind = PlaceProjection (base, Deref); _ }, RShared, unit)
+              ) )
+          when Z.equal n Z.one && Z.equal i Z.zero && meta = mk_unit_const
+               && arg = src && base = dst
+               && uses x = Some 2
+               && uses y = Some 2 -> (
+            match FunDecls.find_opt fid crate.fun_decls with
+            | Some d
+              when (not d.item_meta.is_local)
+                   && ExtractName.match_name crate
+                        (NameMatcher.parse_pattern
+                           "core::array::{core::ops::index::Index<[@T; @N], \
+                            @I, @O>}::index")
+                        d.item_meta.name ->
+                Some
+                  { raw with kind = Assign (p, RawPtr (array, RShared, unit)) }
+            | _ -> None)
+        | _ -> None
+      in
+      let visitor =
+        object (self)
+          inherit [_] map_statement
+
+          method! visit_block env block =
+            let literal = function
+              | a :: b :: c :: rest -> (
+                  match recover a b c with
+                  | Some st -> Some (st, rest)
+                  | None -> (
+                      match rest with
+                      | d :: e :: tail ->
+                          Option.bind (singleton a b c) (fun raw ->
+                              Option.map
+                                (fun st -> (st, tail))
+                                (recover raw d e))
+                      | _ -> None))
+              | _ -> None
+            in
+            let rec walk = function
+              | [] -> []
+              | st :: rest as xs -> (
+                  match literal xs with
+                  | Some (str, tail) -> str :: walk tail
+                  | None -> self#visit_statement env st :: walk rest)
+            in
+            { block with statements = walk block.statements }
+        end
+      in
+      { body with body = visitor#visit_block () body.body }
+    in
+    match f.body with
+    | StructuredBody b -> { f with body = StructuredBody (recover b) }
+    | _ -> f
+
 (** We simplify statements of the shape:
     {[
       x := from_str<'_>(const ("Error"));
@@ -3499,6 +3691,7 @@ let apply_passes (crate : crate) : crate =
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
+      ("recover_promoted_strings", recover_promoted_strings);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);
       ("refresh_statement_ids", refresh_statement_ids);

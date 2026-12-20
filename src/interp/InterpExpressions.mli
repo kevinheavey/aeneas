@@ -9,6 +9,10 @@ open InterpPaths
 val literal_to_tvalue :
   Meta.span -> scalar_type -> literal -> eval_ctx -> tvalue
 
+(** Check and expand a literal or repeated array of scalars. *)
+val scalar_array_elements :
+  Meta.span -> eval_ctx -> constant_expr -> tvalue list
+
 (** Auxiliary function.
 
     Prepare the access to a place in a right-value (typically an operand) by

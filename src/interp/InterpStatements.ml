@@ -662,11 +662,26 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
         match init with
         | Some _ -> S.synthesize_global_eval gref sval
         | None ->
-            (* The global has no initializer: its value is a constant *)
-            let value = evaluated_global span ctx subst global.value in
-            [%cassert] span (value.ty = ty) "Incorrect evaluated global type";
-            fun e ->
-              SymbolicAst.IntroSymbolic (ctx, None, sval, VaSingleValue value, e)
+            (* With [--consts values], even assertion messages can be
+               stored as globals with array values and no initializer. *)
+            let value : SymbolicAst.value_aggregate =
+              match global.value.kind with
+              | CArray _ | CRepeat _ ->
+                  let array_ty =
+                    Subst.erase_regions_substitute_types subst global.value.ty
+                  in
+                  [%cassert] span (array_ty = ty)
+                    "Incorrect evaluated array type";
+                  VaArray
+                    (scalar_array_elements span ctx
+                       { global.value with ty = array_ty })
+              | _ ->
+                  let value = evaluated_global span ctx subst global.value in
+                  [%cassert] span (value.ty = ty)
+                    "Incorrect evaluated global type";
+                  VaSingleValue value
+            in
+            fun e -> SymbolicAst.IntroSymbolic (ctx, None, sval, value, e)
       in
       (ctx, mk_tvalue_from_symbolic_value sval, ty, cc)
 

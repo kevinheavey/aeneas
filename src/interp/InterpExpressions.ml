@@ -398,6 +398,48 @@ let prepare_eval_operand_reorganize (config : config) (span : Meta.span)
       let greedy_expand = false in
       access_rplace_reorganize config span greedy_expand access p ctx
 
+(** Rustc may store the same byte string as an array or a repeated element, both
+    in operands and in evaluated globals. Use the same element and length checks
+    in both places. *)
+let scalar_array_elements (span : Meta.span) (ctx : eval_ctx)
+    (cv : constant_expr) : tvalue list =
+  match cv.ty with
+  | TArray (TScalar elt, len, _) ->
+      let size (c : constant_expr) =
+        match c.kind with
+        | CInteger n -> get_val n
+        | _ -> [%craise] span "Expected a literal array length"
+      in
+      let element (c : constant_expr) =
+        [%cassert] span (c.ty = TScalar elt)
+          "Incorrect constant array element type";
+        match c.kind with
+        | CBool _ | CInteger _ | CChar _ ->
+            literal_to_tvalue span elt (constant_expr_as_literal c) ctx
+        | _ -> [%craise] span "Expected a scalar literal"
+      in
+      let values =
+        match cv.kind with
+        | CArray xs -> List.map element xs
+        | CRepeat (c, n, _) ->
+            (* The LLBC representation is compact even for huge
+                      lengths. Bound the size of the generated term. *)
+            let n = size n in
+            [%cassert] span
+              (Z.leq Z.zero n && Z.leq n (Z.of_int 65536))
+              "Constant array too large to expand";
+            let v = element c in
+            List.init (Z.to_int n) (fun _ -> v)
+        | _ -> [%internal_error] span
+      in
+      [%cassert] span
+        (Z.equal (size len) (Z.of_int (List.length values)))
+        "Incorrect constant array length";
+      values
+  | _ ->
+      [%craise] span
+        ("Unsupported array constant of type " ^ ty_to_string ctx cv.ty)
+
 (** Evaluate an operand, without reorganizing the context before *)
 let eval_operand_value (config : config) (span : Meta.span) (op : operand)
     (ctx : eval_ctx) :
@@ -421,50 +463,13 @@ let eval_operand_value (config : config) (span : Meta.span) (op : operand)
               [%craise] span
                 ("Unsupported type for scalar constant: "
                ^ ty_to_string ctx cv.ty))
-      | CArray _ | CRepeat _ -> (
-          (* rustc may store the same byte-string literal as an array or
-             as a repeated element. Reuse the aggregate-array translation. *)
-          match cv.ty with
-          | TArray (TScalar elt, len, _) ->
-              let size (c : constant_expr) =
-                match c.kind with
-                | CInteger n -> get_val n
-                | _ -> [%craise] span "Expected a literal array length"
-              in
-              let element (c : constant_expr) =
-                [%cassert] span (c.ty = TScalar elt)
-                  "Incorrect constant array element type";
-                match c.kind with
-                | CBool _ | CInteger _ | CChar _ ->
-                    literal_to_tvalue span elt (constant_expr_as_literal c) ctx
-                | _ -> [%craise] span "Expected a scalar literal"
-              in
-              let values =
-                match cv.kind with
-                | CArray xs -> List.map element xs
-                | CRepeat (c, n, _) ->
-                    (* The LLBC representation is compact even for huge
-                      lengths. Bound the size of the generated term. *)
-                    let n = size n in
-                    [%cassert] span
-                      (Z.leq Z.zero n && Z.leq n (Z.of_int 65536))
-                      "Constant array too large to expand";
-                    let v = element c in
-                    List.init (Z.to_int n) (fun _ -> v)
-                | _ -> [%internal_error] span
-              in
-              [%cassert] span
-                (Z.equal (size len) (Z.of_int (List.length values)))
-                "Incorrect constant array length";
-              let sv = mk_fresh_symbolic_value span ctx cv.ty in
-              let cf e =
-                SymbolicAst.IntroSymbolic (ctx, None, sv, VaArray values, e)
-              in
-              (mk_tvalue_from_symbolic_value sv, ctx, cf)
-          | _ ->
-              [%craise] span
-                ("Unsupported array constant of type " ^ ty_to_string ctx cv.ty)
-          )
+      | CArray _ | CRepeat _ ->
+          let values = scalar_array_elements span ctx cv in
+          let sv = mk_fresh_symbolic_value span ctx cv.ty in
+          let cf e =
+            SymbolicAst.IntroSymbolic (ctx, None, sv, VaArray values, e)
+          in
+          (mk_tvalue_from_symbolic_value sv, ctx, cf)
       | CStr v -> (
           [%ldebug "string constant"];
           (* FIXME: the str type is not in [scalar_type] *)

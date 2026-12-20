@@ -3676,45 +3676,48 @@ let extract_trait_impl (ctx : extraction_ctx) (fmt : F.formatter)
     List.iter
       (fun (const_id, _, gref) ->
         let item_name = ctx_get_trait_const span trait_decl_id const_id ctx in
-        (* Lookup the information about the explicit/implicit parameters *)
-        let explicit =
-          match GlobalDeclId.Map.find_opt gref.global_id ctx.trans_globals with
-          | None ->
-              (* The declaration might be missing if there was an error *) None
-          | Some d -> Some d.explicit_info
-        in
-        let print_params () =
-          extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty ~explicit
-            gref.global_generics
-        in
-        let global_decl =
-          [%unwrap_with_span] span
-            (GlobalDeclId.Map.find_opt gref.global_id ctx.trans_globals)
-            "Internal error"
-        in
-        let needs_brackets =
-          (not global_decl.can_fail)
-          &&
-          match explicit with
-          | Some explicit ->
-              PureUtils.explicit_info_has_explicit explicit
-              || gref.global_generics.trait_refs <> []
-          | None -> gref.global_generics <> empty_generic_args
-        in
         let ty () =
           F.pp_print_space fmt ();
-          if not global_decl.can_fail then (
-            let ok =
-              match backend () with
-              | Lean -> "ok"
-              | _ -> "Ok"
-            in
-            F.pp_print_string fmt ok;
-            F.pp_print_space fmt ());
-          if needs_brackets then F.pp_print_string fmt "(";
-          F.pp_print_string fmt (ctx_get_global span gref.global_id ctx);
-          print_params ();
-          if needs_brackets then F.pp_print_string fmt ")"
+          let print_ok () =
+            F.pp_print_string fmt (if backend () = Lean then "ok" else "Ok");
+            F.pp_print_space fmt ()
+          in
+          match GlobalDeclId.Map.find_opt gref.global_id ctx.trans_globals with
+          | None -> (
+              (* With Charon [--consts values], an associated constant may
+                 already be a scalar literal. Such globals have no initializer
+                 or translated definition. Inline the value in the dictionary,
+                 just as the interpreter does for a direct read. *)
+              let global =
+                [%unwrap_with_span] span
+                  (Charon.GAstUtils.GlobalDecls.find_opt gref.global_id
+                     ctx.crate.global_decls)
+                  "Missing declaration for an associated constant"
+              in
+              match
+                ( Charon.GAstUtils.init_fun_id_of_global global,
+                  global.value.kind )
+              with
+              | None, (CBool _ | CInteger _ | CChar _) ->
+                  print_ok ();
+                  extract_literal span fmt ~is_pattern:false ~inside:true
+                    (SymbolicToPureTypes.translate_literal
+                       (TypesUtils.constant_expr_as_literal global.value))
+              | _ ->
+                  [%craise] span
+                    "Expected a translated or scalar associated constant")
+          | Some d ->
+              let needs_brackets =
+                (not d.can_fail)
+                && (PureUtils.explicit_info_has_explicit d.explicit_info
+                   || gref.global_generics.trait_refs <> [])
+              in
+              if not d.can_fail then print_ok ();
+              if needs_brackets then F.pp_print_string fmt "(";
+              F.pp_print_string fmt (ctx_get_global span gref.global_id ctx);
+              extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty
+                ~explicit:(Some d.explicit_info) gref.global_generics;
+              if needs_brackets then F.pp_print_string fmt ")"
         in
 
         extract_trait_impl_item ctx fmt item_name ty)
