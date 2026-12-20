@@ -75,6 +75,42 @@ theorem Vec.extend_vec {T : Type} (v w : Vec T)
     Vec.extend (IntoIteratorVec T) v w = ok (Vec.from (v.val ++ w.val) size) := by
   simpa [Vec.extend, IntoIteratorVec.into_iter, into_iter.IntoIter] using drainVec w.val w.property v size
 
+private theorem drainArray {T : Type} (n : Usize) (xs : List T) (v : Vec T)
+    (room : (v.val ++ xs).length ≤ Usize.max) :
+    loop (Vec.extendStep (IteratorIntoIterArray T n)) (v, ⟨xs⟩) =
+      ok (Vec.from (v.val ++ xs) room) := by
+  induction xs generalizing v with
+  | nil =>
+    rw [loop.eq_def]
+    simp [Vec.extendStep, core.array.iter.IntoIter.next]
+  | cons x xs ih =>
+    have space : (v.val ++ [x]).length ≤ Usize.max := by simp at room ⊢; omega
+    let v' := Vec.from (v.val ++ [x]) space
+    have more : (v'.val ++ xs).length ≤ Usize.max := by simpa [v'] using room
+    have push : v.push x = ok v' := pushEq v x space
+    have step : Vec.extendStep (IteratorIntoIterArray T n) (v,⟨x::xs⟩) =
+        ok (.cont (v',⟨xs⟩)) := by
+      simp [Vec.extendStep, core.array.iter.IntoIter.next, push]
+    rw [loop.eq_def, step]
+    simpa [v'] using ih v' more
+
+theorem Vec.extend_array {T : Type} {n : Usize} (v : Vec T) (a : Array T n)
+    (room : (v.val ++ a.val).length ≤ Usize.max) :
+    Vec.extend (IntoIteratorArray T n) v a = ok (Vec.from (v.val ++ a.val) room) := by
+  simpa [Vec.extend,core.array.iter.IntoIter.into_iter] using drainArray n a.val v room
+
+/-- For a successful identity clone each source item is appended once. -/
+@[step]
+theorem Vec.extend_from_slice_spec {T : Type _} (clone : core.clone.Clone T)
+    (v : Vec T) (s : Slice T) (copy : ∀ x ∈ s.val, clone.clone x = ok x)
+    (room : v.val.length + s.val.length ≤ Usize.max) :
+    Vec.extend_from_slice clone v s ⦃ w => w.val = v.val ++ s.val ⦄ := by
+  unfold Vec.extend_from_slice
+  rw [dite_eq_left room]
+  apply WP.spec_bind (List.clone_spec copy)
+  rintro a ⟨eq,_⟩
+  simp [eq]
+
 theorem Vec.extend_one {T : Type} (v : Vec T) (x : T) :
     Vec.extend (IntoIterator.Blanket (IteratorOnce T)) v ⟨some x⟩ = v.push x := by
   simp only [Vec.extend, IntoIterator.Blanket.into_iter, bind_ok]

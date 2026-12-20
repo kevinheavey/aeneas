@@ -108,6 +108,15 @@ theorem IteratorBytes.all_eq {F : Type _} (pred : core.ops.function.FnMut F U8 B
 
 end core.str.iter
 
+/-- Rust counts UTF-8 bytes, including embedded zero bytes. -/
+@[expose, rust_fun "core::str::{str}::len"]
+def core.str.Str.len (s : Str) : Result Usize := .ok (Slice.len s)
+
+@[step]
+theorem core.str.Str.len_spec (s : Str) :
+    core.str.Str.len s ⦃ n => n.val = (Slice.val s).length ⦄ := by
+  simp [core.str.Str.len, Slice.len]
+
 example : core.str.Str.split_at (toStr "é42") 1#usize = .fail .panic := by
   have bad : ¬ Str.boundary (toStr "é42") 1 := by decide +kernel
   simp [core.str.Str.split_at, bad]

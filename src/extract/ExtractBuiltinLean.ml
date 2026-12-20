@@ -1458,10 +1458,13 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 597 *)
     mk_fun "core::iter::traits::iterator::Iterator::flat_map"
       "core.iter.traits.iterator.Iterator.flat_map.default";
+    (* file: "Aeneas/Std/IteratorFold.lean", line: 10 *)
+    mk_fun "core::iter::traits::iterator::Iterator::fold"
+      "core.iter.traits.iterator.Iterator.fold.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 123 *)
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 159 *)
     mk_fun "core::iter::traits::iterator::Iterator::partition"
       "core.iter.traits.iterator.Iterator.partition.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 78 *)
@@ -1509,6 +1512,8 @@ let lean_builtin_funs =
       "core.num.nonzero.RemU64NonZeroU64.rem";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 706 *)
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 83 *)
+    mk_fun "core::num::{i128}::checked_shl" "I128.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 52 *)
     mk_fun "core::num::{i128}::wrapping_div" "core.num.I128.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 89 *)
@@ -1521,6 +1526,8 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 688 *)
     mk_fun "core::num::{i16}::cast_unsigned" "core.num.I16.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 71 *)
+    mk_fun "core::num::{i16}::checked_shl" "I16.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 49 *)
     mk_fun "core::num::{i16}::wrapping_div" "core.num.I16.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 86 *)
@@ -1533,6 +1540,8 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 694 *)
     mk_fun "core::num::{i32}::cast_unsigned" "core.num.I32.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 75 *)
+    mk_fun "core::num::{i32}::checked_shl" "I32.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 50 *)
     mk_fun "core::num::{i32}::wrapping_div" "core.num.I32.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 87 *)
@@ -1545,6 +1554,8 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 700 *)
     mk_fun "core::num::{i64}::cast_unsigned" "core.num.I64.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 79 *)
+    mk_fun "core::num::{i64}::checked_shl" "I64.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 51 *)
     mk_fun "core::num::{i64}::wrapping_div" "core.num.I64.wrapping_div";
     (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 19 *)
@@ -1559,6 +1570,8 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 682 *)
     mk_fun "core::num::{i8}::cast_unsigned" "core.num.I8.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 67 *)
+    mk_fun "core::num::{i8}::checked_shl" "I8.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 48 *)
     mk_fun "core::num::{i8}::wrapping_div" "core.num.I8.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 85 *)
@@ -1571,6 +1584,8 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 712 *)
     mk_fun "core::num::{isize}::cast_unsigned" "core.num.Isize.cast_unsigned";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 87 *)
+    mk_fun "core::num::{isize}::checked_shl" "Isize.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 53 *)
     mk_fun "core::num::{isize}::wrapping_div" "core.num.Isize.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 90 *)
@@ -1586,9 +1601,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 49 *)
     mk_fun "core::num::{u128}::checked_add_signed" "U128.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 68 *)
+    mk_fun "core::num::{u128}::checked_next_multiple_of"
+      "U128.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 107 *)
     mk_fun "core::num::{u128}::checked_next_power_of_two"
       "core.num.U128.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 59 *)
+    mk_fun "core::num::{u128}::checked_shl" "U128.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 37 *)
     mk_fun "core::num::{u128}::div_ceil" "core.num.U128.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 148 *)
@@ -1618,9 +1638,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 37 *)
     mk_fun "core::num::{u16}::checked_add_signed" "U16.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 56 *)
+    mk_fun "core::num::{u16}::checked_next_multiple_of"
+      "U16.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 95 *)
     mk_fun "core::num::{u16}::checked_next_power_of_two"
       "core.num.U16.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 47 *)
+    mk_fun "core::num::{u16}::checked_shl" "U16.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 28 *)
     mk_fun "core::num::{u16}::div_ceil" "core.num.U16.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 139 *)
@@ -1650,9 +1675,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 41 *)
     mk_fun "core::num::{u32}::checked_add_signed" "U32.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 60 *)
+    mk_fun "core::num::{u32}::checked_next_multiple_of"
+      "U32.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 99 *)
     mk_fun "core::num::{u32}::checked_next_power_of_two"
       "core.num.U32.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 51 *)
+    mk_fun "core::num::{u32}::checked_shl" "U32.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 31 *)
     mk_fun "core::num::{u32}::div_ceil" "core.num.U32.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 142 *)
@@ -1682,9 +1712,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 45 *)
     mk_fun "core::num::{u64}::checked_add_signed" "U64.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 64 *)
+    mk_fun "core::num::{u64}::checked_next_multiple_of"
+      "U64.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 103 *)
     mk_fun "core::num::{u64}::checked_next_power_of_two"
       "core.num.U64.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 55 *)
+    mk_fun "core::num::{u64}::checked_shl" "U64.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 34 *)
     mk_fun "core::num::{u64}::div_ceil" "core.num.U64.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 145 *)
@@ -1716,9 +1751,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 33 *)
     mk_fun "core::num::{u8}::checked_add_signed" "U8.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 52 *)
+    mk_fun "core::num::{u8}::checked_next_multiple_of"
+      "U8.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 91 *)
     mk_fun "core::num::{u8}::checked_next_power_of_two"
       "core.num.U8.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 43 *)
+    mk_fun "core::num::{u8}::checked_shl" "U8.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 25 *)
     mk_fun "core::num::{u8}::div_ceil" "core.num.U8.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 136 *)
@@ -1754,9 +1794,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 53 *)
     mk_fun "core::num::{usize}::checked_add_signed" "Usize.checked_add_signed"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/NextMultiple.lean", line: 72 *)
+    mk_fun "core::num::{usize}::checked_next_multiple_of"
+      "Usize.checked_next_multiple_of" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 111 *)
     mk_fun "core::num::{usize}::checked_next_power_of_two"
       "core.num.Usize.checked_next_power_of_two" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 63 *)
+    mk_fun "core::num::{usize}::checked_shl" "Usize.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/DivCeil.lean", line: 40 *)
     mk_fun "core::num::{usize}::div_ceil" "core.num.Usize.div_ceil";
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 151 *)
@@ -2193,6 +2238,11 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
        @T>, &'a @T>}::find_map"
       "core.slice.iter.IteratorSliceIter.find_map";
+    (* file: "Aeneas/Std/IteratorFold.lean", line: 26 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::fold"
+      "core.slice.iter.IteratorSliceIter.fold";
     (* file: "Aeneas/Std/SliceIter.lean", line: 69 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
@@ -2300,6 +2350,8 @@ let lean_builtin_funs =
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
     (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
     mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
+    (* file: "Aeneas/Std/StringIter.lean", line: 112 *)
+    mk_fun "core::str::{str}::len" "core.str.Str.len";
     (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
     mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
@@ -2762,12 +2814,12 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::iter::range::Step<u8>" "core.iter.range.StepU8";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 396 *)
     mk_trait_impl "core::iter::range::Step<usize>" "core.iter.range.StepUsize";
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 98 *)
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 134 *)
     mk_trait_impl
       "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, &'a @T>"
       "core.iter.traits.collect.ExtendSharedVec"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 93 *)
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 129 *)
     mk_trait_impl "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, @T>"
       "core.iter.traits.collect.ExtendVec"
       ~keep_params:(Some [ true; false ]);

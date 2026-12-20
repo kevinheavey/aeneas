@@ -30,6 +30,7 @@ package «tests» {}
 @[default_target] lean_lib CastSigned
 @[default_target] lean_lib CheckedAddSigned
 @[default_target] lean_lib CheckedNarrowing
+@[default_target] lean_lib CheckedOffsets
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
 @[default_target] lean_lib Closures
@@ -85,6 +86,7 @@ package «tests» {}
 @[default_target] lean_lib IteratorAll
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
+@[default_target] lean_lib IteratorFold
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray
 @[default_target] lean_lib IteratorsScalar
@@ -147,6 +149,7 @@ package «tests» {}
 @[default_target] lean_lib StepOverflowing
 @[default_target] lean_lib StringBytes
 @[default_target] lean_lib StringChars
+@[default_target] lean_lib StrLen
 @[default_target] lean_lib SwitchTest
 @[default_target] lean_lib TargetFeatures
 @[default_target] lean_lib Traits
