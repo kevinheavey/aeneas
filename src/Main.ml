@@ -71,6 +71,7 @@ let () =
   let print_llbc = ref false in
   let lean_control = ref false in
   let control_functions = ref [] in
+  let control_sources = ref [] in
   let control_data = ref [] in
   let control_boolean = ref [] in
   let focus = ref [] in
@@ -158,6 +159,10 @@ let () =
         Arg.String (fun s -> control_functions := s :: !control_functions),
         " [alias=]path Select a unique path suffix for -lean-control (* \
          matches any text, repeatable)" );
+      ( "-control-source",
+        Arg.String (fun s -> control_sources := s :: !control_sources),
+        " alias=text Require a literal source fragment for a -control-function \
+         alias (repeatable)" );
       ( "-control-data",
         Arg.String (fun s -> control_data := s :: !control_data),
         " alias Also extract typed writes for this -control-function alias \
@@ -619,12 +624,12 @@ let () =
       log#error "-lean-control requires -backend lean";
       exit 1))
   else if
-    !control_functions <> [] || !control_data <> [] || !control_boolean <> []
-    || !control_layouts <> []
+    !control_functions <> [] || !control_sources <> [] || !control_data <> []
+    || !control_boolean <> [] || !control_layouts <> []
   then (
     log#error
-      "-control-function, -control-data, -control-boolean and -control-layout \
-       require -lean-control";
+      "-control-function, -control-source, -control-data, -control-boolean and \
+       -control-layout require -lean-control";
     exit 1);
 
   (* Load the module *)
@@ -663,7 +668,7 @@ let () =
         try
           ExtractControlLean.extract m dest_dir
             (List.rev !control_functions)
-            !control_data !control_boolean
+            !control_sources !control_data !control_boolean
             (List.rev !control_layouts);
           exit 0
         with ExtractControlLean.Unsupported msg ->

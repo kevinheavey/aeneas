@@ -628,7 +628,7 @@ theorem core.slice.Slice.get_unchecked_SliceIndexUsizeSlice_spec {T s i} [Inhabi
   (h : i.val < s.length) :
   core.slice.Slice.get_unchecked  (core.slice.index.SliceIndexUsizeSlice T) s i
   ⦃ x => x = s[i] ⦄ := by
-  simp [core.slice.Slice.get_unchecked, core.slice.index.SliceIndexUsizeSlice, h]
+  simp [core.slice.Slice.get_unchecked, h]
 
 @[expose, rust_fun "core::slice::{[@T]}::copy_from_slice"]
 def core.slice.Slice.copy_from_slice {T : Type _} (_ : core.marker.Copy T)

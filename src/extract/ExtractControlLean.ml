@@ -303,7 +303,30 @@ let selector ?(prefix = "fn_") index spec =
   in
   (name, matches_path path)
 
-let select crate names data boolean =
+(* Source fragments only disambiguate paths. The emitted program still
+   comes entirely from the chosen ULLBC body. *)
+let source_filter spec =
+  match String.index_opt spec '=' with
+  | Some i when i + 1 < String.length spec ->
+      let alias = String.sub spec 0 i in
+      if not (valid_name alias) then
+        reject "Invalid -control-source alias %s" alias;
+      let text = String.sub spec (i + 1) (String.length spec - i - 1) in
+      let pattern = Str.regexp_string text in
+      let contains source =
+        try
+          ignore (Str.search_forward pattern source 0);
+          true
+        with Not_found -> false
+      in
+      ("fn_" ^ alias, contains)
+  | _ -> reject "Expected -control-source alias=text"
+
+let select crate names sources data boolean =
+  let filters = List.map source_filter sources in
+  let aliases = List.map fst filters in
+  if List.length aliases <> List.length (List.sort_uniq String.compare aliases)
+  then reject "Duplicate -control-source alias";
   let env = Print.crate_to_fmt_env crate in
   let items = ref [] in
   GAstUtils.FunDecls.iter
@@ -321,7 +344,16 @@ let select crate names data boolean =
   let items = List.sort (fun (a, _) (b, _) -> String.compare a b) !items in
   let lookup i spec =
     let alias, matches = selector i spec in
-    match List.filter (fun (name, _) -> matches name) items with
+    let source = List.assoc_opt alias filters in
+    let accepts (name, ((d : fun_decl), _)) =
+      matches name
+      &&
+      match source with
+      | None -> true
+      | Some contains ->
+          Option.fold ~none:false ~some:contains d.item_meta.source_text
+    in
+    match List.filter accepts items with
     | [ item ] -> (alias, item)
     | [] -> reject "No local ULLBC body matching %s" spec
     | _ -> reject "Ambiguous ULLBC function name %s" spec
@@ -331,6 +363,11 @@ let select crate names data boolean =
       List.mapi (fun i item -> ("body" ^ string_of_int i, item)) items
     else List.mapi lookup names
   in
+  List.iter
+    (fun alias ->
+      if not (List.mem_assoc alias items) then
+        reject "Unknown -control-source function alias: %s" alias)
+    aliases;
   if items = [] then reject "No local ULLBC functions";
   let unique f =
     List.length (List.sort_uniq String.compare (List.map f items))
@@ -424,11 +461,14 @@ let layouts (crate : crate) specs =
   then reject "Duplicate control layout alias";
   layouts
 
-let extract (crate : crate) dir functions data boolean layout_specs =
+let extract (crate : crate) dir functions sources data boolean layout_specs =
   let layouts = layouts crate layout_specs in
   let items =
-    if layouts <> [] && functions = [] && data = [] && boolean = [] then []
-    else select crate functions data boolean
+    if
+      layouts <> [] && functions = [] && sources = [] && data = []
+      && boolean = []
+    then []
+    else select crate functions sources data boolean
   in
   let name = "Control_" ^ crate.name in
   if not (valid_name name) then

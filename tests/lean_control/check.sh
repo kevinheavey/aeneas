@@ -36,6 +36,19 @@ reject 'Duplicate' -control-function x=choose -control-function x=cycle "$tmp/fl
 reject 'Invalid control projection alias' -control-function 'bad:=cycle' "$tmp/flow.ullbc"
 reject 'Unknown -control-data' -control-function choose=choose -control-data missing "$tmp/flow.ullbc"
 reject 'Unknown -control-boolean' -control-function choose=choose -control-boolean missing "$tmp/flow.ullbc"
+# Both predicates have the same signature. A literal fragment narrows the
+# path, but an ambiguous fragment must never select the first match.
+filters='pred=filters::{impl * for *::{closure*}}::call_once'
+reject 'Ambiguous' -control-function "$filters" "$tmp/flow.ullbc"
+reject 'Ambiguous' -control-function "$filters" -control-source 'pred=*x' "$tmp/flow.ullbc"
+reject 'No local ULLBC body' -control-function "$filters" -control-source 'pred=4.' "$tmp/flow.ullbc"
+reject 'Unknown -control-source' -control-function x=choose -control-source y=choose "$tmp/flow.ullbc"
+reject 'Expected -control-source' -control-function x=choose -control-source x= "$tmp/flow.ullbc"
+reject 'Duplicate -control-source' -control-function "$filters" -control-source pred=42 \
+    -control-source pred=42 "$tmp/flow.ullbc"
+extract -control-function "$filters" -control-source 'pred=*x == 42' -control-data pred "$tmp/flow.ullbc"
+grep -Fq 'def data_fn_pred' "$tmp/out/Control_flow.lean"
+grep -Fq '.int .u8 (42)' "$tmp/out/Control_flow.lean"
 reject 'Expected -control-layout' -control-layout Padded "$tmp/flow.ullbc"
 reject 'No local type' -control-layout header=Missing "$tmp/flow.ullbc"
 reject 'Ambiguous local type' -control-layout 'header=P*' "$tmp/flow.ullbc"
@@ -60,6 +73,15 @@ extract -control-function choose=choose -control-function 'classify=class*' -con
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# Check the evaluated values of named constants with nested constructors.
+"$charon" rustc --preset=aeneas --sysroot default --consts values \
+    --dest-file "$tmp/evaluated.llbc" -- --crate-name evaluated --crate-type lib --edition 2024 evaluated.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar -checks \
+    -dest "$tmp/out" "$tmp/evaluated.llbc"
+if grep -Eq 'sorry|^axiom |^opaque |core.mem.size_of' "$tmp/out/Evaluated.lean"; then
+    echo "Expected a closed translation of the evaluated layout constants" >&2
+    exit 1
+fi
 # Shared projections in a loop over a promoted slice of byte strings.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/borrowed.llbc" -- \
     --crate-name borrowed --crate-type lib --edition 2024 borrowed.rs
@@ -105,7 +127,7 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
-cp BorrowedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
+cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -116,6 +138,8 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true Proofs.lean
 "$lean" -DwarningAsError=true -o Forward.olean Forward.lean
 "$lean" -DwarningAsError=true ForwardProofs.lean
+"$lean" -DwarningAsError=true -o Evaluated.olean Evaluated.lean
+"$lean" -DwarningAsError=true EvaluatedProofs.lean
 "$lean" -DwarningAsError=true -o Roots.olean Roots.lean
 "$lean" -DwarningAsError=true RootProofs.lean
 "$lean" -DwarningAsError=true -o Focus.olean Focus.lean

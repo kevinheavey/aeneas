@@ -575,6 +575,29 @@ let eval_function_call_symbolic_inst (span : Meta.span) (func : fn_ptr)
         ~call_generics:func.generics ~call_span:meth.item_meta.span
         ~inst_generics ~tr_self signature
 
+(** Charon's [--consts values] can give us a record or enum rather than an
+    initializer. Keep the constructor and field order, checking against the
+    instantiated declaration before introducing the value into the trace. *)
+let rec evaluated_global span ctx subst (c : constant_expr) : tvalue =
+  let ty = Subst.erase_regions_substitute_types subst c.ty in
+  match (c.kind, ty) with
+  | CAdt (variant_id, args), TAdt ({ builtin = None | Some TTuple; _ } as tref)
+    ->
+      let expected =
+        ctx_adt_get_instantiated_field_types span ctx tref variant_id
+        |> List.map erase_regions
+      in
+      let fields = List.map (evaluated_global span ctx subst) args in
+      [%cassert] span
+        (expected = List.map (fun (v : tvalue) -> v.ty) fields)
+        "Incorrect field types in evaluated global";
+      { value = VAdt { variant_id; fields }; ty }
+  | (CBool _ | CInteger _ | CChar _), TScalar scalar ->
+      literal_to_tvalue span scalar (constant_expr_as_literal c) ctx
+  | (CFloat _ | CStr _ | CByteStr _), _ ->
+      { value = VLiteral (constant_expr_as_literal c); ty }
+  | _ -> [%craise] span "Unsupported evaluated global constant"
+
 (** Helper: introduce a fresh symbolic value for a global.
 
     We return the value as well as its type with regions. Note that we currently
@@ -631,10 +654,10 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
         | Some _ -> S.synthesize_global_eval gref sval
         | None ->
             (* The global has no initializer: its value is a constant *)
-            let value = VLiteral (constant_expr_as_literal global.value) in
+            let value = evaluated_global span ctx subst global.value in
+            [%cassert] span (value.ty = ty) "Incorrect evaluated global type";
             fun e ->
-              SymbolicAst.IntroSymbolic
-                (ctx, None, sval, VaSingleValue { value; ty }, e)
+              SymbolicAst.IntroSymbolic (ctx, None, sval, VaSingleValue value, e)
       in
       (ctx, mk_tvalue_from_symbolic_value sval, ty, cc)
 

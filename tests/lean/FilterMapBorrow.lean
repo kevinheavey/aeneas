@@ -33,7 +33,7 @@ def
   := do
   let (b, s) := c
   let (i, x) := tupled_args
-  let b1 ←
+  let b1 : Bool ←
     if x != 0#u64
     then
       if b
