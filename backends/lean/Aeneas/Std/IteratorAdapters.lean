@@ -544,4 +544,43 @@ def core.num.error.DebugTryFromIntError.fmt
 def core.fmt.DebugTryFromIntError : core.fmt.Debug core.num.error.TryFromIntError where
   fmt := core.num.error.DebugTryFromIntError.fmt
 
+namespace alloc.vec
+
+/-- Visit each element once from left to right. Thread the predicate state
+    even on a miss, and stop if a call fails or diverges. -/
+@[expose]
+def retainList {T F : Type} (pred : core.ops.function.FnMut F T Bool) :
+    F → List T → Result (List T)
+  | _, [] => ok []
+  | f, x :: xs => do
+    let (keep, next) ← pred.call_mut f x
+    let ys ← retainList pred next xs
+    ok (if keep then x :: ys else ys)
+
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::retain" (keepParams := [true, false, true])]
+def Vec.retain {T F : Type} (pred : core.ops.function.FnMut F T Bool)
+    (v : Vec T) (f : F) : Result (Vec T) := do
+  let ys ← retainList pred f v.val
+  if h : ys.length ≤ Usize.max then ok (.from ys h)
+  else fail .maximumSizeExceeded
+
+theorem retainList_filter {T F : Type} (pred : core.ops.function.FnMut F T Bool)
+    (f : F) (p : T → Bool) (stable : ∀ x, pred.call_mut f x = ok (p x, f)) (xs : List T) :
+    retainList pred f xs = ok (xs.filter p) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [retainList, stable]
+    cases h : p x <;> simp [ih, h]
+
+theorem Vec.retain_filter {T F : Type} (pred : core.ops.function.FnMut F T Bool)
+    (v : Vec T) (f : F) (p : T → Bool) (stable : ∀ x, pred.call_mut f x = ok (p x, f)) :
+    Vec.retain pred v f =
+      ok (Vec.from (v.val.filter p) ((List.length_filter_le _ _).trans v.property)) := by
+  unfold Vec.retain
+  rw [retainList_filter pred f p stable]
+  simp [(List.length_filter_le p v.val).trans v.property]
+
+end alloc.vec
+
 end Aeneas.Std

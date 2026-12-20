@@ -684,6 +684,48 @@ def core.fmt.DebugVec {T : Type _} (DebugInst : core.fmt.Debug
   fmt := alloc.vec.DebugVec.fmt DebugInst
 }
 
+namespace alloc.vec
+
+/-- Rust returns the last element, if present, and writes the prefix back to
+    the caller. Popping an empty stack succeeds without changing it. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::pop" (keepParams := [true, false])]
+def Vec.pop {α : Type u} (v : Vec α) : Result (Option α × Vec α) :=
+  ok (v.val.getLast?, .from v.val.dropLast (by
+    rw [List.length_dropLast]
+    exact (Nat.sub_le _ _).trans v.property))
+
+@[step]
+theorem Vec.pop_spec {α : Type u} (v : Vec α) :
+    v.pop ⦃ r => r.1 = v.val.getLast? ∧ r.2.val = v.val.dropLast ⦄ := by
+  simp [pop]
+
+theorem Vec.pop_empty {α : Type u} (v : Vec α) (h : v.val = []) :
+    v.pop = ok (none, v) := by
+  simp [pop, Vec.eq_iff, h]
+
+theorem Vec.pop_last {α : Type u} (v : Vec α) (x : α) (w : Vec α)
+    (h : w.val = v.val ++ [x]) : w.pop = ok (some x, v) := by
+  simp [pop, h]
+
+/-- Ordered removal, as used when reporting the first outstanding error. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::remove" (keepParams := [true, false])]
+def Vec.remove {α : Type u} (v : Vec α) (i : Usize) : Result (α × Vec α) :=
+  if h : i.val < v.val.length then
+    ok (v.val[i.val], .from (v.val.eraseIdx i.val)
+      ((List.length_eraseIdx_le _ _).trans v.property))
+  else fail arrayOutOfBounds
+
+@[step]
+theorem Vec.remove_spec {α : Type u} (v : Vec α) (i : Usize) (h : i.val < v.val.length) :
+    v.remove i ⦃ r => r.1 = v.val[i.val] ∧ r.2.val = v.val.eraseIdx i.val ⦄ := by
+  simp [remove, h]
+
+theorem Vec.remove_oob {α : Type u} (v : Vec α) (i : Usize) (h : v.val.length ≤ i.val) :
+    v.remove i = fail arrayOutOfBounds := by
+  simp [remove, Nat.not_lt.mpr h]
+
+end alloc.vec
+
 namespace Tests
   example
     (α : Type _)

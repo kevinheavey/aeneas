@@ -649,4 +649,197 @@ def mutable_chunks : Result Unit := do
 /- Unit test for [std_adapters::mutable_chunks] -/
 #guard (mutable_chunks).reducesTo ()
 
+/-- [std_adapters::stack_and_queue::{closure#2}]
+    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+@[reducible]
+def stack_and_queue.closure_2 := Bool
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}::call_mut]:
+    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+def
+  stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+  (c : stack_and_queue.closure_2) (tupled_args : Std.U32) :
+  Result (Bool × stack_and_queue.closure_2)
+  := do
+  ok (¬ (¬ c), ¬ c)
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+def
+  stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
+  (c : stack_and_queue.closure_2) (i : Std.U32) : Result Bool := do
+  let (b, _) ←
+    stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+      c i
+  ok b
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}]
+    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+@[reducible]
+def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
+  core.ops.function.FnOnce stack_and_queue.closure_2 Std.U32 Bool := {
+  call_once :=
+    stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
+}
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}]
+    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+@[reducible]
+def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
+  core.ops.function.FnMut stack_and_queue.closure_2 Std.U32 Bool := {
+  FnOnceInst :=
+    stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool
+  call_mut :=
+    stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+}
+
+/-- [std_adapters::stack_and_queue::{closure#1}]
+    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+@[reducible]
+def stack_and_queue.closure_1 := Str
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}::call_mut]:
+    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+def
+  stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool.call_mut
+  (c : stack_and_queue.closure_1) (tupled_args : Str) :
+  Result (Bool × stack_and_queue.closure_1)
+  := do
+  let b ←
+    core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqStr tupled_args c
+  ok (b, c)
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+def
+  stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool.call_once
+  (c : stack_and_queue.closure_1) (s : Str) : Result Bool := do
+  let (b, _) ←
+    stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool.call_mut
+      c s
+  ok b
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}]
+    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+@[reducible]
+def
+  stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool
+  : core.ops.function.FnOnce stack_and_queue.closure_1 Str Bool := {
+  call_once :=
+    stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool.call_once
+}
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}]
+    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+@[reducible]
+def
+  stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool
+  : core.ops.function.FnMut stack_and_queue.closure_1 Str Bool := {
+  FnOnceInst :=
+    stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool
+  call_mut :=
+    stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool.call_mut
+}
+
+/-- [std_adapters::stack_and_queue::{closure}]
+    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+@[reducible]
+def stack_and_queue.closure := Unit
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}::call_mut]:
+    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+def
+  stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+  (c : stack_and_queue.closure) (tupled_args : Std.U32) :
+  Result (Bool × stack_and_queue.closure)
+  := do
+  ok (tupled_args != 2#u32, c)
+
+/-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+def
+  stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
+  (c : stack_and_queue.closure) (i : Std.U32) : Result Bool := do
+  let (b, _) ←
+    stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+      c i
+  ok b
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}]
+    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+@[reducible]
+def stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
+  core.ops.function.FnOnce stack_and_queue.closure Std.U32 Bool := {
+  call_once :=
+    stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
+}
+
+/-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}]
+    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+@[reducible]
+def stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
+  core.ops.function.FnMut stack_and_queue.closure Std.U32 Bool := {
+  FnOnceInst :=
+    stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool
+  call_mut :=
+    stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
+}
+
+/-- [std_adapters::stack_and_queue]:
+    Source: 'tests/src/std_adapters.rs', lines 193:0-227:1
+    Visibility: public -/
+def stack_and_queue : Result Unit := do
+  let (o, entries) ← alloc.vec.Vec.pop (alloc.vec.Vec.new Std.U32)
+  let b := core.option.Option.is_none o
+  massert b
+  let entries1 ← alloc.vec.Vec.push entries 1#u32
+  let entries2 ← alloc.vec.Vec.push entries1 2#u32
+  let entries3 ← alloc.vec.Vec.push entries2 3#u32
+  let entries4 ← alloc.vec.Vec.push entries3 4#u32
+  let entries5 ← alloc.vec.Vec.push entries4 2#u32
+  let entries6 ←
+    alloc.vec.Vec.retain
+      stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool
+      entries5 ()
+  let (i, entries7) ← alloc.vec.Vec.remove entries6 1#usize
+  massert (i = 3#u32)
+  let (i1, entries8) ← alloc.vec.Vec.remove entries7 0#usize
+  massert (i1 = 1#u32)
+  let (o1, entries9) ← alloc.vec.Vec.pop entries8
+  let i2 ← core.option.Option.unwrap o1
+  massert (i2 = 4#u32)
+  let (o2, entries10) ← alloc.vec.Vec.pop entries9
+  let b1 := core.option.Option.is_none o2
+  massert b1
+  let names ← alloc.vec.Vec.push (alloc.vec.Vec.new Str) (toStr "slot")
+  let names1 ← alloc.vec.Vec.push names (toStr "Slot")
+  let names2 ← alloc.vec.Vec.push names1 (toStr "slot")
+  let names3 ← alloc.vec.Vec.push names2 (toStr "other")
+  let names4 ←
+    alloc.vec.Vec.retain
+      stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool
+      names3 (toStr "slot")
+  let (s, names5) ← alloc.vec.Vec.remove names4 0#usize
+  let b2 ← core.str.traits.PartialEqStr.eq s (toStr "Slot")
+  massert b2
+  let (s1, _) ← alloc.vec.Vec.remove names5 0#usize
+  let b3 ← core.str.traits.PartialEqStr.eq s1 (toStr "other")
+  massert b3
+  let entries11 ← alloc.vec.Vec.push entries10 4#u32
+  let entries12 ← alloc.vec.Vec.push entries11 5#u32
+  let entries13 ← alloc.vec.Vec.push entries12 6#u32
+  let entries14 ←
+    alloc.vec.Vec.retain
+      stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool
+      entries13 false
+  let (o3, entries15) ← alloc.vec.Vec.pop entries14
+  let i3 ← core.option.Option.unwrap o3
+  massert (i3 = 5#u32)
+  let (o4, _) ← alloc.vec.Vec.pop entries15
+  let b4 := core.option.Option.is_none o4
+  massert b4
+
+/- Unit test for [std_adapters::stack_and_queue] -/
+#guard (stack_and_queue).reducesTo ()
+
 end std_adapters

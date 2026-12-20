@@ -2,6 +2,7 @@ module
 public import Aeneas.Std.Scalar
 public import Aeneas.Std.Slice
 public import Aeneas.Std.StringDef
+public import Aeneas.Std.Core.Cmp
 public section
 
 namespace Aeneas.Std
@@ -40,5 +41,13 @@ def toStr (s : String) (h : s.toByteArray.size ≤ U32.max := by rw [U32.max_eq]
 example : Str := toStr "hello"
 example : Str := toStr "héllo ∀"
 example : Str := toStr ""
+
+/-- Rust compares strings by the contents of the underlying byte slices. -/
+@[expose, simp, rust_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"]
+def core.str.traits.PartialEqStr.eq (a b : Str) : Result Bool := .ok (decide (a = b))
+
+@[expose, reducible, rust_trait_impl "core::cmp::PartialEq<str, str>"]
+def core.cmp.PartialEqStr : core.cmp.PartialEq Str Str where
+  eq := core.str.traits.PartialEqStr.eq
 
 end Aeneas.Std

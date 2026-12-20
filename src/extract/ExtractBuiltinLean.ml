@@ -331,12 +331,21 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 81 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::new" "alloc.vec.Vec.new"
       ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/Alloc/Vec.lean", line: 691 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::pop" "alloc.vec.Vec.pop"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 166 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::push" "alloc.vec.Vec.push"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Alloc/Vec.lean", line: 711 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::remove" "alloc.vec.Vec.remove"
       ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 467 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::resize" "alloc.vec.Vec.resize"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/IteratorAdapters.lean", line: 560 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::retain" "alloc.vec.Vec.retain"
+      ~keep_params:(Some [ true; false; true ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 183 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::truncate"
       "alloc.vec.Vec.truncate"
@@ -2167,6 +2176,9 @@ let lean_builtin_funs =
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, \
        char>}::next"
       "core.str.iter.IteratorChars.next";
+    (* file: "Aeneas/Std/String.lean", line: 46 *)
+    mk_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"
+      "core.str.traits.PartialEqStr.eq";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
@@ -2499,6 +2511,8 @@ let lean_builtin_trait_impls =
     mk_trait_impl
       "core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>"
       "core.cmp.PartialEqOption";
+    (* file: "Aeneas/Std/String.lean", line: 49 *)
+    mk_trait_impl "core::cmp::PartialEq<str, str>" "core.cmp.PartialEqStr";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 287 *)
     mk_trait_impl "core::cmp::PartialOrd<&'a @A, &'b @B>"
       "core.cmp.PartialOrdShared";

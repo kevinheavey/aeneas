@@ -188,3 +188,53 @@ fn zero_width_panics() {
     let mut empty = [];
     reverse_chunks::<0>(&mut empty);
 }
+
+#[verify::test]
+pub fn stack_and_queue() {
+    let mut entries = Vec::new();
+    assert!(entries.pop().is_none());
+    entries.push(1_u32);
+    entries.push(2);
+    entries.push(3);
+    entries.push(4);
+    entries.push(2);
+    entries.retain(|x| *x != 2);
+    assert!(entries.remove(1) == 3);
+    assert!(entries.remove(0) == 1);
+    assert!(entries.pop().unwrap() == 4);
+    assert!(entries.pop().is_none());
+
+    let mut names = Vec::new();
+    names.push("slot");
+    names.push("Slot");
+    names.push("slot");
+    names.push("other");
+    let replace = "slot";
+    names.retain(|name| *name != replace);
+    assert!(names.remove(0) == "Slot");
+    assert!(names.remove(0) == "other");
+
+    let mut even = false;
+    entries.push(4);
+    entries.push(5);
+    entries.push(6);
+    entries.retain(move |_| {
+        even = !even;
+        !even
+    });
+    assert!(entries.pop().unwrap() == 5);
+    assert!(entries.pop().is_none());
+}
+
+#[test]
+fn native_stack_and_queue() {
+    stack_and_queue();
+}
+
+#[test]
+#[should_panic]
+fn remove_out_of_bounds() {
+    let mut xs = Vec::new();
+    xs.push(0_u32);
+    xs.remove(1);
+}
