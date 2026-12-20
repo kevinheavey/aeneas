@@ -614,7 +614,9 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
       ( Div (OPanic, _)
       | Rem (OPanic, _)
       | Add (OPanic, _)
-      | Sub (OPanic, _)
+      (* Subslice bounds use unchecked subtraction. A proof of
+         success must still exclude underflow. *)
+      | Sub ((OPanic | OUB), _)
       | Mul (OPanic, _)
       | Shl (OPanic, _, _)
       | Shr (OPanic, _, _)
@@ -630,7 +632,7 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
         | Div (OPanic, _) -> "/"
         | Rem (OPanic, _) -> "%"
         | Add (OPanic, _) -> "+"
-        | Sub (OPanic, _) -> "-"
+        | Sub ((OPanic | OUB), _) -> "-"
         | Mul (OPanic, _) -> "*"
         | Shl (OPanic, _, _) -> "<<<"
         | Shr (OPanic, _, _) -> ">>>"

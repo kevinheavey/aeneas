@@ -327,6 +327,20 @@ let rec copy_value (span : Meta.span) (allow_adt_copy : bool) (config : config)
           cf )
       end
 
+(* A slice pattern can read the length as an operand of a comparison
+   without assigning it to a local first. Prepare the shared reference in
+   the same way for both standalone reads and lists of operands. Trait
+   object metadata and raw pointers do not denote slice lengths. *)
+let slice_metadata_operand (config : config) (op : operand) =
+  match op with
+  | (Copy (p, _) | Read p) when config.mode = SymbolicMode -> (
+      match p.kind with
+      | PlaceProjection
+          (({ ty = TRef (_, TSlice _, RShared); _ } as slice), PtrMetadata) ->
+          ((Read slice : operand), Some p.ty)
+      | _ -> (op, None))
+  | _ -> (op, None)
+
 (** Reorganize the environment in preparation for the evaluation of an operand.
 
     Evaluating an operand requires reorganizing the environment to get access to
@@ -367,6 +381,7 @@ let rec copy_value (span : Meta.span) (allow_adt_copy : bool) (config : config)
 let prepare_eval_operand_reorganize (config : config) (span : Meta.span)
     (op : operand) : cm_fun =
  fun ctx ->
+  let op, _ = slice_metadata_operand config op in
   match op with
   | Constant _ ->
       (* No need to reorganize the context *)
@@ -384,8 +399,8 @@ let prepare_eval_operand_reorganize (config : config) (span : Meta.span)
       access_rplace_reorganize config span greedy_expand access p ctx
 
 (** Evaluate an operand, without reorganizing the context before *)
-let eval_operand_no_reorganize (config : config) (span : Meta.span)
-    (op : operand) (ctx : eval_ctx) :
+let eval_operand_value (config : config) (span : Meta.span) (op : operand)
+    (ctx : eval_ctx) :
     tvalue * eval_ctx * (SymbolicAst.expr -> SymbolicAst.expr) =
   (* Debug *)
   [%ltrace
@@ -637,6 +652,24 @@ let eval_operand_no_reorganize (config : config) (span : Meta.span)
       let bottom : tvalue = { value = VBottom; ty = v.ty } in
       let ctx = write_path span path bottom ctx in
       (v, ctx, fun e -> e)
+
+let eval_operand_no_reorganize (config : config) (span : Meta.span)
+    (op : operand) (ctx : eval_ctx) :
+    tvalue * eval_ctx * (SymbolicAst.expr -> SymbolicAst.expr) =
+  let source, metadata = slice_metadata_operand config op in
+  let v, ctx, cc = eval_operand_value config span source ctx in
+  match metadata with
+  | None -> (v, ctx, cc)
+  | Some ty ->
+      let res_sv = mk_fresh_symbolic_value span ctx ty in
+      let cc =
+        cc_comp cc
+          (synthesize_function_call span SliceLen ctx None [] empty_generic_args
+             [ v ]
+             [ mk_opt_place_from_op span source ctx ]
+             res_sv None)
+      in
+      (mk_tvalue_from_symbolic_value res_sv, ctx, cc)
 
 let eval_operand (config : config) (span : Meta.span) (op : operand)
     (ctx : eval_ctx) :
@@ -1529,26 +1562,6 @@ let eval_rvalue_not_global (config : config) (span : Meta.span)
   let wrap_in_result (v, ctx, cc) = (Ok v, ctx, cc) in
   (* Delegate to the proper auxiliary function *)
   match rvalue with
-  | Use (((Copy (p, _) | Read p) as op), NoRetag)
-    when config.mode = SymbolicMode -> (
-      match p.kind with
-      | PlaceProjection
-          (({ ty = TRef (_, TSlice _, RShared); _ } as slice), PtrMetadata) ->
-          (* Slice patterns read the length directly, even when the crate
-             doesn't refer to [slice::len]. Only read the shared reference.
-             Metadata of e.g. trait objects has different semantics. *)
-          let ptr : operand = Read slice in
-          let v, ctx, cc = eval_operand config span ptr ctx in
-          let res_sv = mk_fresh_symbolic_value span ctx p.ty in
-          let cc =
-            cc_comp cc
-              (synthesize_function_call span SliceLen ctx None []
-                 empty_generic_args [ v ]
-                 [ mk_opt_place_from_op span ptr ctx ]
-                 res_sv None)
-          in
-          (Ok (mk_tvalue_from_symbolic_value res_sv), ctx, cc)
-      | _ -> wrap_in_result (eval_operand config span op ctx))
   | Use (op, _) -> wrap_in_result (eval_operand config span op ctx)
   | RvRef (p, bkind, _) ->
       wrap_in_result (eval_rvalue_ref config span p bkind ctx)

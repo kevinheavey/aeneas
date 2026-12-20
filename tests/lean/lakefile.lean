@@ -138,6 +138,7 @@ package «tests» {}
 @[default_target] lean_lib SlicePartition
 @[default_target] lean_lib SlicePattern
 @[default_target] lean_lib SlicePatterns
+@[default_target] lean_lib SlicePatternTail
 @[default_target] lean_lib Slices
 @[default_target] lean_lib SparseIterators
 @[default_target] lean_lib Static
