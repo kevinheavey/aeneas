@@ -738,11 +738,11 @@ let rec extract_texpr (span : Meta.span) (ctx : extraction_ctx)
   match e.e with
   | FVar var_id ->
       let var_name = ctx_get_var span var_id ctx in
-      F.pp_print_string fmt var_name
+      print_ident fmt var_name
   | BVar _ -> [%internal_error] span
   | CVar var_id ->
       let var_name = ctx_get_const_generic_var span Item var_id ctx in
-      F.pp_print_string fmt var_name
+      print_ident fmt var_name
   | Const cv -> extract_literal span fmt ~is_pattern ~inside cv
   | App _ ->
       let app, args = destruct_apps e in

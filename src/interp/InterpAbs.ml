@@ -2327,8 +2327,8 @@ let merge_into_first_abstraction (span : Meta.span) (abs_kind : abs_kind)
   let ctx = fst (ctx_subst_abs span ctx abs_id0 nabs) in
   let ctx = fst (ctx_remove_abs span ctx abs_id1) in
 
-  (* Merge all the regions from the abstraction into one (the first - i.e., the
-     one with the smallest id). Note that we need to do this in the whole
+  (* Merge all the regions from the abstraction into one (prefer the smallest
+     live id). Note that we need to do this in the whole
      environment, as those regions may be referenced as ancestor regions by
      the other abstractions, and may be present in symbolic values, etc. (this
      is not the case if there are no nested borrows, but we anticipate).
@@ -2348,8 +2348,15 @@ let merge_into_first_abstraction (span : Meta.span) (abs_kind : abs_kind)
       RegionId.Set.cardinal regions <= 1
     then ctx
     else
-      (* Pick the first region id (this is the smallest) *)
-      let rid = RegionId.Set.min_elt regions in
+      (* A join unions the two sets of ended regions. A region used
+         by one arm may already have ended on another arm. In particular
+         a fresh projection of a shared Result at a loop exit must not
+         acquire an ended representative when we collapse the arms. *)
+      let live = RegionId.Set.diff regions ctx.ended_regions in
+      let rid =
+        RegionId.Set.min_elt
+          (if RegionId.Set.is_empty live then regions else live)
+      in
       let rids = RegionId.Set.remove rid regions in
       ctx_merge_regions ctx rid rids
   in
