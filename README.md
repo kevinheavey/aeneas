@@ -45,6 +45,12 @@ Lean translation carries changes to the borrowed payload back to the
 option. As with the existing debug model, hexadecimal formatting assumes
 success and ignores the text of diagnostics.
 
+The Lean model of `AsRef<[T]>` for `[T]` returns the same slice. For
+`&T`, the model forwards `as_ref` to the implementation for `T` and
+preserves its full `Result`. The [Rust examples](tests/src/as_ref.rs) and
+[Lean proofs](tests/lean/AsRef/Properties.lean) cover slices, nested
+references and borrowed vectors.
+
 The [iterator and option models](backends/lean/Aeneas/Std/IteratorAdapters.lean)
 cover slice iterator `find`, `any`, `find_map`, `map` and `filter_map`. Searches
 stop at the first match and return the remaining iterator. The option

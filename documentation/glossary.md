@@ -26,7 +26,7 @@
 
 **Fold theorem** — A theorem proving that a sequence of inline monadic operations equals a call to a helper function. Used to decompose large proofs into manageable pieces.
 
-**`#setup_aeneas_simps`** — A command placed at the top of proof files that enables `getElem!`/`set!` patterns and deactivates problematic simp lemmas.
+**`#setup_aeneas_simps`** — A deprecated command that changes simplification rules for indexing and updates. See [the tactics reference](tactics-reference.md#the-setup_aeneas_simps-command) for a local alternative.
 
 ## Tactic Terms
 

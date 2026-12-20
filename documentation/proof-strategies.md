@@ -306,19 +306,17 @@ theorem my_spec (n : Nat) : some_function n ⦃ r => r = n - 1 ⦄
 
 ## Inhabited Types and `getElem!`
 
-In cryptographic code, types are often inhabited (e.g., arrays of known size). In this context, prefer `getElem!` (the bang version) over `getElem`:
-- `getElem!` returns a default value for out-of-bounds access (no proof obligation for the index)
-- `getElem` requires a proof that the index is in bounds
+Choose the indexing operation that matches the specification.
 
-**Setup:** Add `#setup_aeneas_simps` at the top of your file. This:
-- Deactivates lemmas that convert `getElem!` to `getElem?`/`getD`
-- Activates lemmas that convert `getElem` to `getElem!` and `set` to `set!`
+- `xs[i]` requires evidence that `i` is in bounds.
+- `xs[i]?` returns `none` for an invalid index, making failure explicit.
+- `xs[i]!` needs an `Inhabited` instance. Out of bounds, Lean's logic gives
+  the default value, while running the code can panic.
 
-```lean
-#setup_aeneas_simps
-
--- Now getElem! is the preferred access pattern
-```
+An equality about `xs[i]!` alone does not prove that the access is valid.
+Keep the bound in the specification when success depends on it. See the
+[slice example](tactics-reference.md#the-setup_aeneas_simps-command)
+for a proof relating the two forms of access.
 
 ## Bit-Vector Reasoning
 

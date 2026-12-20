@@ -317,26 +317,28 @@ fn add(a: u32, b: u32) -> u32 {
 }
 ```
 
-**Generated Lean:**
+The Lean translation can fail on overflow. The following specification
+covers every sum that fits in a `u32`, including `U32.max`.
+
 ```lean
+import Aeneas
+open Aeneas Aeneas.Std Result
+
 def add (a : U32) (b : U32) : Result U32 :=
   a + b
-```
 
-**Specification and proof:**
-```lean
 @[step]
-theorem add_spec (a b : U32) (h : a.val + b.val < U32.max) :
+theorem add_spec (a b : U32) (h : a.val + b.val ≤ U32.max) :
     add a b ⦃ c => c.val = a.val + b.val ⦄ := by
   unfold add
   step
+  assumption
 ```
 
-**Reading this proof:**
-1. The precondition `h` states the addition won't overflow.
-2. `unfold add` expands the definition.
-3. `step` applies the spec for `U32` addition, using `h` to discharge the
-   overflow check, and concludes that `c.val = a.val + b.val`.
+`unfold add` exposes the addition. The `step` tactic uses `h` to discharge
+the overflow check and introduces the equality for `c.val`. The final
+`assumption` closes the goal with that equality. The [walkthrough](getting-started.md)
+shows how to generate the definition and check the proof.
 
 ### 4.5 Example with Backward Functions: Mutable List Indexing
 

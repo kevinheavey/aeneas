@@ -238,79 +238,30 @@ have h_bv : (bv_equivalent_of_hyp) := by natify; simp [original_hyp]
 - **Bounds proofs** → stay in Nat/Int, use `scalar_tac`/`agrind`
 
 ### Array access with `getElem!`
-For inhabited types (common in crypto), use `getElem!`:
-```lean
-#setup_aeneas_simps   -- put at top of file
-```
-This configures simp to prefer `getElem!` and `set!` over `getElem`/`set`.
 
-**What `#setup_aeneas_simps` registers:**
-
-*Deactivated (removed from simp):*
-- `List.getElem!_eq_getElem?_getD` — prevents unfolding `getElem!` into `getElem?`/`getD`
-- `Array.set!_eq_setIfInBounds`
-- `getElem!_pos`
-- `List.reduceReplicate`
-- `Bool.exists_bool`
-
-*Activated (added as local simp):*
-- `List.Inhabited_getElem_eq_getElem!` — converts `l[i]` → `l[i]!` for Lists
-- `Array.Inhabited_getElem_eq_getElem!` — same for Arrays
-- `Slice.Inhabited_getElem_eq_getElem!` — same for Slices
-- `Vector.Inhabited_getElem_eq_getElem!` — same for Vectors
-- `Array.set_eq_set!` — converts `set` → `set!`
-- `Vector.set_eq_set!` — converts `set` → `set!`
+For an array `xs` and a proof `hi` that `i` is in bounds,
+`getElem!_pos xs i hi` proves `xs[i]! = xs[i]`. Keep the bound available
+when using `!` in a specification. See [indexing choices](proof-strategies.md#inhabited-types-and-getelem)
+for the out-of-bounds behavior.
 
 ### Slice ↔ List interop
 
-This is a common source of confusion. Understanding the relationship is critical for proving properties about slice operations.
-
-**The coercion:** `Slice α` has a `CoeOut` instance to `List α`:
-```lean
-(↑s : List α)   -- extracts s.val, the underlying list
-```
-
-**GetElem instances:** Slice's `GetElem` is `@[reducible]` and delegates to List:
-```lean
--- Slice getElem delegates to List getElem:
-instance : GetElem (Slice α) Nat α (fun a i => i < a.val.length) where
-  getElem a i h := getElem a.val i h   -- a.val is the underlying List
-```
-
-**getElem vs getElem! — the key distinction:**
-- `s[i]` (getElem) — proof-based access, requires `h : i < s.length`
-- `s[i]!` (getElem!) — default-based access, uses `Inhabited` to provide a fallback
-
-These use **different GetElem instances** that don't directly unify. When your goal involves one form and your hypotheses the other, you need to bridge them.
-
-**Automatic bridging with `#setup_aeneas_simps`:**
-After `#setup_aeneas_simps`, `simp` rewrites `s[i]` → `s[i]!` automatically via `Slice.Inhabited_getElem_eq_getElem!`. This is the preferred approach — most of the time you don't need to think about this.
-
-**Manual bridging when needed:**
-Sometimes you need to convert explicitly (e.g., when `simp` can't fire or when working with hypotheses):
+A [slice](../backends/lean/Aeneas/Std/Slice.lean) stores its elements in
+the list `s.val`. With a natural number index, `s[i]` reduces to `s.val[i]`.
+For `s[i]!`, first rewrite the slice access to a list access. Then use the
+bound to remove the `!`.
 
 ```lean
--- Bridge Slice getElem → List getElem!:
--- Step 1: Slice getElem = List getElem (by @[reducible] instance)
--- Step 2: List.Inhabited_getElem_eq_getElem! converts List getElem → List getElem!
-have h : s[j]'(by scalar_tac) = (↑s : List α)[j]! :=
-  List.Inhabited_getElem_eq_getElem! s.val j (by scalar_tac)
+import Aeneas
+open Aeneas Aeneas.Std
 
--- Bridge Slice getElem! → List getElem!:
--- Slice.getElem!_Nat_eq shows s[i]! = s.val[i]!
-rw [Slice.getElem!_Nat_eq]
-```
+example {α : Type} (s : Slice α) (i : Nat) (hi : i < s.val.length) :
+    s[i] = s.val[i] := rfl
 
-**Debugging getElem type mismatches:**
-If you see an error like:
+example {α : Type} [Inhabited α] (s : Slice α) (i : Nat) (hi : i < s.val.length) :
+    s[i]! = s.val[i] := by
+  rw [Slice.getElem!_Nat_eq, getElem!_pos s.val i hi]
 ```
-type mismatch: expected @GetElem.getElem (List α) ... but got @GetElem.getElem (Slice α) ...
-```
-This means Lean didn't unfold the `@[reducible]` Slice instance. Typical fixes:
-1. Make sure `#setup_aeneas_simps` is at the top of your file
-2. Use `simp` or `simp_all` to let the registered lemmas fire
-3. Manually apply `List.Inhabited_getElem_eq_getElem! s.val i proof`
-4. Use `rw [Slice.getElem!_Nat_eq]` when working with `getElem!` on Slices
 
 ### List get/set reasoning
 ```lean

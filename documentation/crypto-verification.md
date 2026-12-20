@@ -186,17 +186,10 @@ theorem NEG_Q_INV_MOD_R_val : NEG_Q_INV_MOD_R.val = 3327 := by decide
 
 ## Inhabited Types and `getElem!`
 
-Crypto code often works with fixed-size arrays of known types (e.g., `Array U32 256`). These are always inhabited.
-
-**Prefer `getElem!` over `getElem`** for array access in specifications:
-- `getElem!` returns a default value for out-of-bounds (no index proof needed)
-- Makes specifications cleaner and refinement proofs easier
-
-**Setup:**
-```lean
-#setup_aeneas_simps
-```
-This deactivates lemmas that convert `getElem!` to `getElem?`/`getD`, and locally activates lemmas that convert `getElem` to `getElem!` and `set` to `set!`.
+For an array of inhabited elements, `xs[i]!` lets a specification mention
+an index without supplying a proof at each use. State the bound separately
+when it matters for correctness. With `hi : i < xs.size` for a Lean array,
+`getElem!_pos xs i hi` proves `xs[i]! = xs[i]`. See [indexing choices](proof-strategies.md#inhabited-types-and-getelem).
 
 ## List Reasoning for Crypto Arrays
 
@@ -275,7 +268,7 @@ Crypto proofs can be expensive. Strategies:
 
 ## Summary: Crypto Verification Checklist
 
-1. ☐ Set up `#setup_aeneas_simps` and attribute management at top of file
+1. ☐ Check the index bounds assumed by the specification
 2. ☐ Define the multi-level spec pipeline for your algorithm
 3. ☐ Write auxiliary specs that mirror the code structure in pure math
 4. ☐ Decompose large functions with private defs + fold theorems

@@ -227,17 +227,21 @@ Computational decidability checker. Useful for concrete finite computations.
 
 ## The `#setup_aeneas_simps` Command
 
-A setup command for files that work with `getElem!` (bang-version of getElem). Common in cryptographic code where types are inhabited.
+The [command](../backends/lean/Aeneas/Tactic/Setup.lean) is deprecated.
+It changes the simplifier's rules for indexing and updates, and disables
+unrelated rules such as `List.reduceReplicate` and `Bool.exists_bool`.
+Using it emits a warning by default.
 
-**What it does:**
-1. Deactivates `simp` lemmas that turn `getElem!` into `getElem?`/`getD`
-2. Locally activates lemmas that convert `getElem` to `getElem!` and `set` to `set!`
-3. Deactivates `List.reduceReplicate` (causes blowups in crypto specs)
-4. Deactivates `Bool.exists_bool` (problematic with existentially quantified booleans)
+For a single index, the proof of the bound is enough to switch between
+`s[i]` and `s[i]!`. Apply the lemma directly to keep the change local.
 
-**Usage:** Put at the top of your proof file:
 ```lean
-#setup_aeneas_simps
+import Aeneas
+open Aeneas Aeneas.Std
+
+example {α : Type} [Inhabited α] (s : Slice α) (i : Nat) (hi : i < s.val.length) :
+    s[i] = s[i]! :=
+  Slice.Inhabited_getElem_eq_getElem! s i hi
 ```
 
 ## Attribute Management
