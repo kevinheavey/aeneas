@@ -73,3 +73,19 @@ pub struct Rec {
     pub end: Option<Box<Rec>>,
     pub v: u32,
 }
+
+/// Escaped pattern names must not shift the next line of a monadic
+/// branch. Lean counts each of the two guillemets as one column.
+pub fn prefix(s: &str, cut: Option<usize>) -> &str {
+    match cut {
+        Some(at) => s.split_at(at).0,
+        None => s,
+    }
+}
+
+#[test]
+fn prefix_at_a_byte_boundary() {
+    assert_eq!(prefix("a=é", Some(1)), "a");
+    assert_eq!(prefix("λ=x", Some(2)), "λ");
+    assert_eq!(prefix("λ=x", None), "λ=x");
+}

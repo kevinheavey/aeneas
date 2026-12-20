@@ -107,4 +107,13 @@ theorem Rec.end._simpLemma_ («end» : Option Rec) (v : Std.U32) :
 theorem Rec.v._simpLemma_ («end» : Option Rec) (v : Std.U32) :
   (Rec.mk «end» v).v = v := by rfl
 
+/-- [lean_keywords::prefix]:
+    Source: 'tests/src/lean-keywords.rs', lines 79:0-84:1
+    Visibility: public -/
+def «prefix» (s : Str) (cut : Option Std.Usize) : Result Str := do
+  match cut with
+  | none => ok s
+  | some «at» => let (s1, _) ← core.str.Str.split_at s «at»
+                 ok s1
+
 end lean_keywords

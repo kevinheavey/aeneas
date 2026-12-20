@@ -90,6 +90,20 @@ let extract_global_decl_register_names (ctx : extraction_ctx)
     (def : global_decl) : extraction_ctx =
   ctx_add_global_decl def ctx
 
+(* A branch can start on the same line as its pattern. Lean counts columns
+   in Unicode scalar values, while Format counts bytes. In particular, the
+   two guillemets in «at» must each contribute just one column, or the next
+   statement becomes an argument of the previous one. Identifiers are UTF-8. *)
+let print_ident fmt name =
+  if backend () = Lean then
+    let columns =
+      String.fold_left
+        (fun n c -> if Char.code c land 0xc0 = 0x80 then n else n + 1)
+        0 name
+    in
+    F.pp_print_as fmt columns name
+  else F.pp_print_string fmt name
+
 (** The following function factorizes the extraction of ADT values.
 
     Note that patterns can introduce new variables: we thus return an extraction
@@ -231,7 +245,7 @@ let extract_adt_g_value (span : Meta.span)
             in
             let use_parentheses = inside && field_values <> [] in
             if use_parentheses then F.pp_print_string fmt "(";
-            F.pp_print_string fmt cons;
+            print_ident fmt cons;
             let ctx =
               Collections.List.fold_left
                 (fun ctx v ->
@@ -360,7 +374,7 @@ let rec extract_tpat (span : Meta.span) (ctx : extraction_ctx)
     | POpen (v, _) ->
         let vname = ctx_compute_var_basename span ctx v.basename v.ty in
         let ctx, vname = ctx_add_var span vname v.id ctx in
-        F.pp_print_string fmt vname;
+        if is_let then F.pp_print_string fmt vname else print_ident fmt vname;
         ctx
     | PIgnored ->
         F.pp_print_string fmt "_";
