@@ -602,7 +602,7 @@ let rec evaluated_global span ctx subst (c : constant_expr) : tvalue =
 
     We return the value as well as its type with regions. Note that we currently
     only support globals whose (instantiated) type doesn't contain regions,
-    except for static shared references. *)
+    except for static shared references and arrays of such references. *)
 let eval_global_as_fresh_symbolic_value (span : Meta.span)
     (gref : global_decl_ref) (ctx : eval_ctx) :
     eval_ctx * tvalue * rty * (SA.expr -> SA.expr) =
@@ -636,21 +636,30 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
       let cc = S.synthesize_global_eval gref sval in
       (ctx, borrow, TRef (RStatic, inner_ty, RShared), cc)
   | _ ->
-      [%cassert] span (ty_no_regions global.ty) "Unimplemented";
       (* Instantiate the type  *)
       let generics = Subst.generic_args_erase_regions generics in
       let subst =
         [%add_loc] Subst.make_subst_from_generics (Some span) global.generics
           generics Self
       in
-      let ty = Subst.erase_regions_substitute_types subst global.ty in
-      [%cassert] span (ty_no_regions ty) "Unimplemented";
+      (* Keep the static region so that the loan projector below sees
+         every shared reference in the array. The value placed in the
+         environment still uses the erased type. *)
+      let init = Charon.GAstUtils.init_fun_id_of_global global in
+      let supported = function
+        | TArray (TRef (RStatic, inner, RShared), _, _) ->
+            Option.is_some init && ty_no_regions inner
+        | ty -> ty_no_regions ty
+      in
+      [%cassert] span (supported global.ty) "Unimplemented";
+      let ty = Subst.ty_substitute subst global.ty in
+      [%cassert] span (supported ty) "Unimplemented";
       let sval = mk_fresh_symbolic_value span ctx ty in
       (* The value may contain static borrows (hidden in ADTs, for instance
          [struct S(&'static u8)]): we need to project their loans *)
       let ctx = push_static_loans_proj_for_symbolic_value span ctx sval in
       let cc =
-        match Charon.GAstUtils.init_fun_id_of_global global with
+        match init with
         | Some _ -> S.synthesize_global_eval gref sval
         | None ->
             (* The global has no initializer: its value is a constant *)
