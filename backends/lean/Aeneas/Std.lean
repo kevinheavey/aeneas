@@ -34,6 +34,7 @@ public import Aeneas.Std.Std
 public import Aeneas.Std.String
 public import Aeneas.Std.StringDef
 public import Aeneas.Std.StringIter
+public import Aeneas.Std.StringPattern
 public import Aeneas.Std.Target
 public import Aeneas.Data.Tuples
 public import Aeneas.Std.RangeIter

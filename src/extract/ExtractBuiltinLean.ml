@@ -2511,12 +2511,26 @@ let lean_builtin_funs =
     mk_fun "core::str::{str}::bytes" "core.str.Str.bytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 90 *)
+    mk_fun "core::str::{str}::contains" "core.str.Str.contains";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 108 *)
+    mk_fun "core::str::{str}::eq_ignore_ascii_case"
+      "core.str.Str.eq_ignore_ascii_case";
     (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
     mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
     (* file: "Aeneas/Std/StringIter.lean", line: 112 *)
     mk_fun "core::str::{str}::len" "core.str.Str.len";
     (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
     mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 94 *)
+    mk_fun "core::str::{str}::split_once" "core.str.Str.split_once";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 82 *)
+    mk_fun "core::str::{str}::starts_with" "core.str.Str.starts_with";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 86 *)
+    mk_fun "core::str::{str}::strip_prefix" "core.str.Str.strip_prefix";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 100 *)
+    mk_fun "core::str::{str}::trim_start_matches"
+      "core.str.Str.trim_start_matches";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
     mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
       "core.tuple.PartialEqPair.eq";
@@ -2799,6 +2813,9 @@ let lean_builtin_trait_decls =
           ("index", "index");
           ("index_mut", "index_mut");
         ];
+    (* file: "Aeneas/Std/StringPattern.lean", line: 11 *)
+    mk_trait_decl "core::str::pattern::Pattern" "core.str.pattern.Pattern"
+      ~methods:[ ("literals", "literals") ];
   ]
 
 let lean_builtin_trait_impls =
@@ -3254,4 +3271,19 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Slice.lean", line: 615 *)
     mk_trait_impl "core::slice::index::SliceIndex<usize, [@T], @T>"
       "core.slice.index.SliceIndexUsizeSlice";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 33 *)
+    mk_trait_impl "core::str::pattern::Pattern<&'b [char; @N]>"
+      "core.str.pattern.PatternRefArrayChar";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 36 *)
+    mk_trait_impl "core::str::pattern::Pattern<&'b [char]>"
+      "core.str.pattern.PatternSliceChar";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 26 *)
+    mk_trait_impl "core::str::pattern::Pattern<&'b str>"
+      "core.str.pattern.PatternStr";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 29 *)
+    mk_trait_impl "core::str::pattern::Pattern<[char; @N]>"
+      "core.str.pattern.PatternArrayChar";
+    (* file: "Aeneas/Std/StringPattern.lean", line: 23 *)
+    mk_trait_impl "core::str::pattern::Pattern<char>"
+      "core.str.pattern.PatternChar";
   ]

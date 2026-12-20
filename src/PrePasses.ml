@@ -3666,6 +3666,127 @@ let recover_slice_patterns (crate : crate) =
         { crate with fun_decls = FunDecls.map rename decls }
   | _ -> crate
 
+(** Lean models the stable [str] operations with dictionaries of literal
+    patterns. Keep the actual trait bound and the choice of implementation, but
+    hide the private [Searcher] GAT and its implementation details. Only do this
+    for external, registered implementations and only if no remaining item
+    refers to a removed method, type or helper. *)
+let model_str_patterns (crate : crate) : crate =
+  let pattern = NameMatcher.parse_pattern "core::str::pattern::Pattern" in
+  match
+    TraitDecls.values crate.trait_decls
+    |> List.find_opt (fun (d : trait_decl) ->
+           (not d.item_meta.is_local)
+           && ExtractName.match_name crate pattern d.item_meta.name)
+  with
+  | None -> crate
+  | Some pat -> (
+      let exception Unsupported in
+      try
+        let ctx = NameMatcher.ctx_from_crate crate in
+        let builtin (d : trait_impl) =
+          (not d.item_meta.is_local)
+          && Option.is_some
+               (ExtractName.NameMatcherMap.find_with_generics_opt ctx
+                  pat.item_meta.name d.impl_trait.generics
+                  (ExtractBuiltin.builtin_trait_impls_map ()))
+        in
+        let keep id =
+          match id with
+          | IdTraitDecl t when t = pat.def_id -> true
+          | IdTraitImpl i
+            when Option.fold ~none:false
+                   ~some:(fun (d : trait_impl) -> d.impl_trait.id = pat.def_id)
+                   (TraitImpls.find_opt i crate.trait_impls) -> true
+          | _ -> (
+              match crate_get_item_meta crate id with
+              | Some
+                  {
+                    is_local = false;
+                    name =
+                      PeIdent ("core", _)
+                      :: PeIdent ("str", _)
+                      :: PeIdent ("pattern", _)
+                      :: _;
+                    _;
+                  } -> false
+              | _ -> true)
+        in
+        let trait_decls =
+          TraitDecls.map
+            (fun (d : trait_decl) ->
+              if d.def_id = pat.def_id then
+                {
+                  d with
+                  methods = TraitMethodId.Map.empty;
+                  types = AssocTypeId.Map.empty;
+                }
+              else d)
+            crate.trait_decls
+        in
+        let trait_impls =
+          TraitImpls.map
+            (fun (d : trait_impl) ->
+              if d.impl_trait.id <> pat.def_id then d
+              else if builtin d then
+                {
+                  d with
+                  methods = TraitMethodId.Map.empty;
+                  types = AssocTypeId.Map.empty;
+                }
+              else raise Unsupported)
+            crate.trait_impls
+        in
+        let groups ds =
+          List.filter
+            (fun g ->
+              let ids = declaration_group_to_list g in
+              if List.for_all keep ids then true
+              else if List.exists keep ids then raise Unsupported
+              else false)
+            ds
+        in
+        let reduced =
+          {
+            crate with
+            declarations = Option.map groups crate.declarations;
+            fun_decls =
+              FunDecls.filter (fun id _ -> keep (IdFun id)) crate.fun_decls;
+            type_decls =
+              TypeDecls.filter (fun id _ -> keep (IdType id)) crate.type_decls;
+            global_decls =
+              GlobalDecls.filter
+                (fun id _ -> keep (IdGlobal id))
+                crate.global_decls;
+            trait_decls =
+              TraitDecls.filter (fun id _ -> keep (IdTraitDecl id)) trait_decls;
+            trait_impls =
+              TraitImpls.filter (fun id _ -> keep (IdTraitImpl id)) trait_impls;
+          }
+        in
+        let check id = if not (keep id) then raise Unsupported in
+        let validate =
+          object
+            inherit [_] iter_crate as super
+            method! visit_type_decl_id () id = check (IdType id)
+            method! visit_fun_decl_id () id = check (IdFun id)
+            method! visit_global_decl_id () id = check (IdGlobal id)
+            method! visit_trait_decl_id () id = check (IdTraitDecl id)
+            method! visit_trait_impl_id () id = check (IdTraitImpl id)
+
+            method! visit_TTraitType env r id args =
+              if r.trait_decl_ref.id = pat.def_id then raise Unsupported
+              else super#visit_TTraitType env r id args
+
+            method! visit_TraitMethod env r id =
+              if r.trait_decl_ref.id = pat.def_id then raise Unsupported
+              else super#visit_TraitMethod env r id
+          end
+        in
+        validate#visit_crate () reduced;
+        reduced
+      with Unsupported -> crate)
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in
@@ -3743,6 +3864,9 @@ let apply_passes (crate : crate) : crate =
   let crate = filter_marker_traits crate in
   let crate = filter_type_aliases crate in
   let crate = remove_vtables crate in
+  let crate =
+    if !Config.opt_backend = Some Lean then model_str_patterns crate else crate
+  in
   let crate = rename_type_vars crate in
   let crate = simplify_trait_calls crate in
   [%ltrace "After pre-passes:\n" ^ Print.crate_to_string crate ^ "\n"];
