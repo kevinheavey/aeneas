@@ -1600,6 +1600,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 83 *)
     mk_fun "core::num::{u128}::next_power_of_two"
       "core.num.U128.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 46 *)
+    mk_fun "core::num::{u128}::wrapping_add_signed" "U128.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 46 *)
     mk_fun "core::num::{u128}::wrapping_div" "core.num.U128.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 83 *)
@@ -1629,6 +1632,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 71 *)
     mk_fun "core::num::{u16}::next_power_of_two"
       "core.num.U16.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 34 *)
+    mk_fun "core::num::{u16}::wrapping_add_signed" "U16.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 43 *)
     mk_fun "core::num::{u16}::wrapping_div" "core.num.U16.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 80 *)
@@ -1658,6 +1664,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 75 *)
     mk_fun "core::num::{u32}::next_power_of_two"
       "core.num.U32.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 38 *)
+    mk_fun "core::num::{u32}::wrapping_add_signed" "U32.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 44 *)
     mk_fun "core::num::{u32}::wrapping_div" "core.num.U32.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 81 *)
@@ -1687,6 +1696,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 79 *)
     mk_fun "core::num::{u64}::next_power_of_two"
       "core.num.U64.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 42 *)
+    mk_fun "core::num::{u64}::wrapping_add_signed" "U64.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 45 *)
     mk_fun "core::num::{u64}::wrapping_div" "core.num.U64.wrapping_div";
     (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 15 *)
@@ -1724,6 +1736,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 11 *)
     mk_fun "core::num::{u8}::to_ascii_lowercase"
       "core.num.U8.to_ascii_lowercase";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 30 *)
+    mk_fun "core::num::{u8}::wrapping_add_signed" "U8.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 42 *)
     mk_fun "core::num::{u8}::wrapping_div" "core.num.U8.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 79 *)
@@ -1754,6 +1769,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 87 *)
     mk_fun "core::num::{usize}::next_power_of_two"
       "core.num.Usize.next_power_of_two";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/SignedAdd.lean", line: 50 *)
+    mk_fun "core::num::{usize}::wrapping_add_signed" "Usize.wrapping_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 47 *)
     mk_fun "core::num::{usize}::wrapping_div" "core.num.Usize.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 84 *)
@@ -1801,6 +1819,10 @@ let lean_builtin_funs =
       "core::ops::function::impls::{core::ops::function::FnOnce<&'a @F, @A, \
        @O>}::call_once"
       "core.ops.function.FnOnceShared.call_once";
+    (* file: "Aeneas/Std/RangeClone.lean", line: 11 *)
+    mk_fun
+      "core::ops::range::{core::clone::Clone<core::ops::range::Range<@Idx>>}::clone"
+      "core.ops.range.CloneRange.clone";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 525 *)
     mk_fun
       "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"
@@ -2151,7 +2173,7 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
        @T>, &'a [@T]>}::next"
       "core.slice.iter.IteratorChunksExact.next";
-    (* file: "Aeneas/Std/IteratorQuantifiers.lean", line: 34 *)
+    (* file: "Aeneas/Std/IteratorQuantifiers.lean", line: 33 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
        @T>, &'a @T>}::all"
@@ -2283,6 +2305,11 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
     mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
       "core.tuple.PartialEqPair.eq";
+    (* file: "Aeneas/Std/Core/TupleEq.lean", line: 10 *)
+    mk_fun
+      "core::tuple::{core::cmp::PartialEq<(@X, @W, @V, @U, @T), (@X, @W, @V, \
+       @U, @T)>}::eq"
+      "core.tuple.PartialEqTuple5.eq";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 111 *)
     mk_fun "fearless_simd::aeneas::add" "FearlessSimd.add" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 18 *)
@@ -2590,6 +2617,9 @@ let lean_builtin_trait_impls =
       ~keep_trait_clauses:(Some [ true; false ]);
     (* file: "Aeneas/Std/Core/Core.lean", line: 36 *)
     mk_trait_impl "core::clone::Clone<bool>" "core.clone.CloneBool";
+    (* file: "Aeneas/Std/RangeClone.lean", line: 19 *)
+    mk_trait_impl "core::clone::Clone<core::ops::range::Range<@Idx>>"
+      "core.clone.CloneRange";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 255 *)
     mk_trait_impl "core::cmp::PartialEq<&'a @A, &'b @B>"
       "core.cmp.PartialEqShared";

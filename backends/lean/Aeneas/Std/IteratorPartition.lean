@@ -128,6 +128,11 @@ def Iterator.partition.default {I B F T : Type} (it : Iterator I T)
   let no ← d.default
   loop (Iterator.partitionStep it ex fn) (i, f, yes, no)
 
+/-- Trait calls through a generic iterator dictionary use dot notation. -/
+abbrev Iterator.partition {I B F T : Type} (it : Iterator I T)
+    (d : core.default.Default B) (ex : Extend B T) (fn : core.ops.function.FnMut F T Bool) :=
+  Iterator.partition.default it d ex fn
+
 private theorem partitionSliceLoop {T F : Type} (fn : core.ops.function.FnMut F T Bool)
     (f : F) (key : T → Bool) (stable : ∀ x, fn.call_mut f x = ok (key x, f))
     (s : Slice T) (i : Nat) (xs : List T) (rest : s.val.drop i = xs)

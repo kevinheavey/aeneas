@@ -86,38 +86,131 @@ def split
     (core.iter.traits.collect.ExtendSharedVec core.marker.CopyU16)
     split.closure.Insts.CoreOpsFunctionFnMutTupleShared3Shared1U16Bool i key
 
+/-- [partition_vec::generic::{closure}]
+    Source: 'tests/src/partition_vec.rs', lines 11:19-11:29 -/
+@[reducible]
+def generic.closure (T0 : Type _) := Unit
+
+/-- [partition_vec::generic::{impl core::ops::function::FnMut<(&'_0 u16,), bool> for partition_vec::generic::{closure}<T0>}::call_mut]:
+    Source: 'tests/src/partition_vec.rs', lines 11:19-11:29 -/
+def generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool.call_mut
+  {T0 : Type _} (coreitertraitsiteratorIteratorT0U16Inst :
+  core.iter.traits.iterator.Iterator T0 Std.U16) (c : generic.closure T0)
+  (tupled_args : Std.U16) :
+  Result (Bool × (generic.closure T0))
+  := do
+  ok (tupled_args < 3#u16, c)
+
+/-- [partition_vec::generic::{impl core::ops::function::FnOnce<(&'_0 u16,), bool> for partition_vec::generic::{closure}<T0>}::call_once]:
+    Source: 'tests/src/partition_vec.rs', lines 11:19-11:29 -/
+def generic.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U16Bool.call_once
+  {T0 : Type _} (coreitertraitsiteratorIteratorT0U16Inst :
+  core.iter.traits.iterator.Iterator T0 Std.U16) (c : generic.closure T0)
+  (i : Std.U16) :
+  Result Bool
+  := do
+  let (b, _) ←
+    generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool.call_mut
+      coreitertraitsiteratorIteratorT0U16Inst c i
+  ok b
+
+/-- Trait implementation: [partition_vec::generic::{impl core::ops::function::FnOnce<(&'_0 u16,), bool> for partition_vec::generic::{closure}<T0>}]
+    Source: 'tests/src/partition_vec.rs', lines 11:19-11:29 -/
+@[reducible]
+def generic.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U16Bool {T0 :
+  Type _} (coreitertraitsiteratorIteratorT0U16Inst :
+  core.iter.traits.iterator.Iterator T0 Std.U16) : core.ops.function.FnOnce
+  (generic.closure T0) Std.U16 Bool := {
+  call_once :=
+    generic.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U16Bool.call_once
+    coreitertraitsiteratorIteratorT0U16Inst
+}
+
+/-- Trait implementation: [partition_vec::generic::{impl core::ops::function::FnMut<(&'_0 u16,), bool> for partition_vec::generic::{closure}<T0>}]
+    Source: 'tests/src/partition_vec.rs', lines 11:19-11:29 -/
+@[reducible]
+def generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool {T0 : Type _}
+  (coreitertraitsiteratorIteratorT0U16Inst : core.iter.traits.iterator.Iterator
+  T0 Std.U16) : core.ops.function.FnMut (generic.closure T0) Std.U16 Bool := {
+  FnOnceInst := generic.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U16Bool
+    coreitertraitsiteratorIteratorT0U16Inst
+  call_mut :=
+    generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool.call_mut
+    coreitertraitsiteratorIteratorT0U16Inst
+}
+
+/-- [partition_vec::generic]:
+    Source: 'tests/src/partition_vec.rs', lines 10:0-12:1
+    Visibility: public -/
+def generic
+  {T0 : Type _} (coreitertraitsiteratorIteratorT0U16Inst :
+  core.iter.traits.iterator.Iterator T0 Std.U16) (iter : T0) :
+  Result ((alloc.vec.Vec Std.U16) × (alloc.vec.Vec Std.U16))
+  := do
+  coreitertraitsiteratorIteratorT0U16Inst.partition
+    (alloc.vec.Vec.Insts.CoreDefaultDefault Std.U16)
+    (core.iter.traits.collect.ExtendVec Std.U16)
+    (generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool
+    coreitertraitsiteratorIteratorT0U16Inst) iter ()
+
 /-- [partition_vec::borrowed]:
-    Source: 'tests/src/partition_vec.rs', lines 11:0-17:1
+    Source: 'tests/src/partition_vec.rs', lines 15:0-24:1
     Visibility: public -/
 def borrowed : Result Unit := do
+  let ii ←
+    core.array.iter.IntoIter.into_iter
+      (Array.make 4#usize [ 7#u16, 2#u16, 3#u16, 1#u16 ])
+  let (small, large) ←
+    generic (core.iter.traits.iterator.IteratorIntoIterArray Std.U16 4#usize)
+      ii
+  let i := alloc.vec.Vec.len small
+  massert (i = 2#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) small
+      0#usize
+  massert (i1 = 2#u16)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) small
+      1#usize
+  massert (i2 = 1#u16)
+  let i3 := alloc.vec.Vec.len large
+  massert (i3 = 2#usize)
+  let i4 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) large
+      0#usize
+  massert (i4 = 7#u16)
+  let i5 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) large
+      1#usize
+  massert (i5 = 3#u16)
   let s ←
     lift (Array.to_slice
       (Array.make 5#usize [ 2#u16, 1#u16, 2#u16, 3#u16, 1#u16 ]))
   let (hits, rest) ← split s 2#u16
-  let i := alloc.vec.Vec.len hits
-  massert (i = 2#usize)
-  let i1 ←
+  let i6 := alloc.vec.Vec.len hits
+  massert (i6 = 2#usize)
+  let i7 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) hits
       0#usize
-  massert (i1 = 2#u16)
-  let i2 ←
+  massert (i7 = 2#u16)
+  let i8 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) hits
       1#usize
-  massert (i2 = 2#u16)
-  let i3 := alloc.vec.Vec.len rest
-  massert (i3 = 3#usize)
-  let i4 ←
+  massert (i8 = 2#u16)
+  let i9 := alloc.vec.Vec.len rest
+  massert (i9 = 3#usize)
+  let i10 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) rest
       0#usize
-  massert (i4 = 1#u16)
-  let i5 ←
+  massert (i10 = 1#u16)
+  let i11 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) rest
       1#usize
-  massert (i5 = 3#u16)
-  let i6 ←
+  massert (i11 = 3#u16)
+  let i12 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U16) rest
       2#usize
-  massert (i6 = 1#u16)
+  massert (i12 = 1#u16)
   let s1 ← lift (Array.to_slice (Std.Array.empty Std.U16))
   let (a, b) ← split s1 1#u16
   let b1 ← alloc.vec.Vec.is_empty a
@@ -130,12 +223,12 @@ def borrowed : Result Unit := do
 #guard (borrowed).reducesTo ()
 
 /-- [partition_vec::stateful::{closure}]
-    Source: 'tests/src/partition_vec.rs', lines 24:57-27:5 -/
+    Source: 'tests/src/partition_vec.rs', lines 31:57-34:5 -/
 @[reducible]
 def stateful.closure := Bool
 
 /-- [partition_vec::stateful::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for partition_vec::stateful::{closure}}::call_mut]:
-    Source: 'tests/src/partition_vec.rs', lines 24:57-27:5 -/
+    Source: 'tests/src/partition_vec.rs', lines 31:57-34:5 -/
 def stateful.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : stateful.closure) (tupled_args : Std.U8) :
   Result (Bool × stateful.closure)
@@ -143,7 +236,7 @@ def stateful.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   ok (¬ c, ¬ c)
 
 /-- [partition_vec::stateful::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for partition_vec::stateful::{closure}}::call_once]:
-    Source: 'tests/src/partition_vec.rs', lines 24:57-27:5 -/
+    Source: 'tests/src/partition_vec.rs', lines 31:57-34:5 -/
 def stateful.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : stateful.closure) (i : Std.U8) : Result Bool := do
   let (b, _) ←
@@ -151,7 +244,7 @@ def stateful.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   ok b
 
 /-- Trait implementation: [partition_vec::stateful::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for partition_vec::stateful::{closure}}]
-    Source: 'tests/src/partition_vec.rs', lines 24:57-27:5 -/
+    Source: 'tests/src/partition_vec.rs', lines 31:57-34:5 -/
 @[reducible]
 def stateful.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce stateful.closure Std.U8 Bool := {
@@ -160,7 +253,7 @@ def stateful.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [partition_vec::stateful::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for partition_vec::stateful::{closure}}]
-    Source: 'tests/src/partition_vec.rs', lines 24:57-27:5 -/
+    Source: 'tests/src/partition_vec.rs', lines 31:57-34:5 -/
 @[reducible]
 def stateful.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut stateful.closure Std.U8 Bool := {
@@ -170,7 +263,7 @@ def stateful.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [partition_vec::stateful]:
-    Source: 'tests/src/partition_vec.rs', lines 20:0-32:1
+    Source: 'tests/src/partition_vec.rs', lines 27:0-39:1
     Visibility: public -/
 def stateful : Result Unit := do
   let iter ←
@@ -224,7 +317,7 @@ def stateful : Result Unit := do
 #guard (stateful).reducesTo ()
 
 /-- [partition_vec::extend]:
-    Source: 'tests/src/partition_vec.rs', lines 35:0-42:1
+    Source: 'tests/src/partition_vec.rs', lines 42:0-49:1
     Visibility: public -/
 def extend : Result Unit := do
   let v ←

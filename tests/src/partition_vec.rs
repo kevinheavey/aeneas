@@ -7,8 +7,15 @@ pub fn split(xs: &[u16], key: u16) -> (Vec<u16>, Vec<u16>) {
     xs.iter().partition(|&&x| x == key)
 }
 
+pub fn generic(iter: impl Iterator<Item = u16>) -> (Vec<u16>, Vec<u16>) {
+    iter.partition(|&x| x < 3)
+}
+
 #[verify::test]
 pub fn borrowed() {
+    let (small, large) = generic([7_u16, 2, 3, 1].into_iter());
+    assert!(small.len() == 2 && small[0] == 2 && small[1] == 1);
+    assert!(large.len() == 2 && large[0] == 7 && large[1] == 3);
     let (hits, rest) = split(&[2, 1, 2, 3, 1], 2);
     assert!(hits.len() == 2 && hits[0] == 2 && hits[1] == 2);
     assert!(rest.len() == 3 && rest[0] == 1 && rest[1] == 3 && rest[2] == 1);

@@ -6,6 +6,9 @@ public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
 public import Aeneas.Std.IteratorPartition
 public import Aeneas.Std.IteratorQuantifiers
+public import Aeneas.Std.RangeClone
+public import Aeneas.Std.Core.TupleEq
+public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.Primitives
 public import Aeneas.Std.PrimitivesLemmas

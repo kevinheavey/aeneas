@@ -94,6 +94,7 @@ package «tests» {}
 @[default_target] lean_lib LeanKeywords
 @[default_target] lean_lib LeanKeywordsClash
 @[default_target] lean_lib ListBorrows
+@[default_target] lean_lib LoopArmReturn
 @[default_target] lean_lib Loops
 @[default_target] lean_lib LoopsAdts
 @[default_target] lean_lib LoopSharedBorrowProj
@@ -148,9 +149,11 @@ package «tests» {}
 @[default_target] lean_lib SwitchTest
 @[default_target] lean_lib TargetFeatures
 @[default_target] lean_lib Traits
+@[default_target] lean_lib TupleEq
 @[default_target] lean_lib Tutorial
 @[default_target] lean_lib UintDivOps
 @[default_target] lean_lib Vec
 @[default_target] lean_lib VecIter
 @[default_target] lean_lib VecMethods
 @[default_target] lean_lib WrappingShifts
+@[default_target] lean_lib WrappingSigned

@@ -1025,21 +1025,45 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
         | _ -> None)
     | [] -> None
   in
-  let rec inside nested parent (b : block) =
+  (* A loop may be the last operation in a match arm, with the final
+     return shared by the arms. In that case its local continuation does
+     not spell out the return. Pass that return down through tail switches
+     only, never through a backedge. The normal lowering can then run the
+     arm's own epilogue on breaks and skip it on early returns. *)
+  let rec arm_join join (ss : statement list) =
+    match ss with
+    | [] -> join
+    | [ { kind = Return; _ } ] -> Some ss
+    | ({ kind = StorageDead _ | Nop; _ } as st) :: rest ->
+        Option.map (List.cons st) (arm_join join rest)
+    | _ -> None
+  in
+  let rec inside nested parent join (b : block) =
     let rec walk (ss : statement list) =
       match ss with
       | [] -> []
       | ({ kind = Loop loop; _ } as st) :: rest -> (
           let exit = terminal parent rest in
-          let loop = inside true exit loop in
+          let shared =
+            match (exit, join) with
+            | None, Some suffix -> terminal parent (rest @ suffix)
+            | _ -> None
+          in
+          let exit = if Option.is_some exit then exit else shared in
+          let loop = inside true exit None loop in
           let st = { st with kind = Loop loop } in
           match exit with
-          | Some suffix when nested && returns loop ->
+          | Some suffix when (nested || Option.is_some shared) && returns loop
+            ->
               let before, after = visitor#update_statement 0 st suffix in
               before @ after
           | _ -> st :: walk rest)
       | ({ kind = Switch (data, bs); _ } as st) :: rest ->
-          { st with kind = Switch (data, List.map (inside nested parent) bs) }
+          let next = arm_join join rest in
+          {
+            st with
+            kind = Switch (data, List.map (inside nested parent next) bs);
+          }
           :: walk rest
       | st :: rest -> st :: walk rest
     in
@@ -1052,7 +1076,7 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
         StructuredBody
           {
             body with
-            body = visitor#visit_block 0 (inside false None body.body);
+            body = visitor#visit_block 0 (inside false None None body.body);
           }
     | other -> other
   in
