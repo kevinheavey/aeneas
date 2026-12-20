@@ -4,6 +4,7 @@ public import Aeneas.Std.Array
 public import Aeneas.Std.Core
 public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
+public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.Primitives
 public import Aeneas.Std.PrimitivesLemmas
 public import Aeneas.Std.RawPtr

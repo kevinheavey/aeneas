@@ -1578,6 +1578,7 @@ let extract_translated_crate (filename : string) (dest_dir : string)
       indent_incr = 2;
       use_dep_ite =
         Config.backend () = Lean && !Config.extract_decreases_clauses;
+      local_traits = [];
       trait_decl_id = None (* None by default *);
       trans_trait_decls;
       trans_trait_impls;

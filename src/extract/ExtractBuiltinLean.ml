@@ -2802,6 +2802,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, \
        &'a @T>"
       "core.iter.traits.iterator.IteratorSliceIter";
+    (* file: "Aeneas/Std/MutAdapters.lean", line: 47 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::slice::iter::IterMut<'a, \
+       @T>, &'a mut @T>"
+      "core.iter.traits.iterator.IteratorSliceIterMut";
     (* file: "Aeneas/Std/StringIter.lean", line: 24 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, char>"

@@ -7,6 +7,36 @@ open Config
 include ExtractBase
 module T = Types
 
+(** The generated [call_once] for [FnOnce(&mut A) -> B] returns both the result
+    and the updated argument. Use the ordinary Lean [FnOnce] with that pair as
+    its output. The case where [B] borrows mutably has a backward function
+    instead and is handled separately. *)
+let updating_fn_once (ctx : extraction_ctx) (name : string)
+    (tr : T.trait_decl_ref) =
+  match (backend (), name, tr.generics.types) with
+  | ( Lean,
+      "core.ops.function.FnOnce",
+      [
+        _;
+        TAdt
+          {
+            builtin = Some TTuple;
+            generics = { types = [ TRef (_, _, RMut) ]; _ };
+            _;
+          };
+        output;
+      ] ) ->
+      not
+        (TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos output)
+  | _ -> false
+
+let fn_once_generics (ctx : extraction_ctx) (name : string)
+    (tr : T.trait_decl_ref) (args : generic_args) =
+  match args.types with
+  | [ f; arg; output ] when updating_fn_once ctx name tr ->
+      { args with types = [ f; arg; mk_simpl_tuple_ty [ output; arg ] ] }
+  | _ -> args
+
 (** Lean accepts two-digit hex escapes for ASCII controls, but not OCaml's
     decimal byte escapes. Preserve UTF-8 sequences intact: escaping each byte
     separately in Lean would change the Unicode scalar values. *)
@@ -1458,6 +1488,24 @@ let extract_generic_params (span : Meta.span) (ctx : extraction_ctx)
           F.pp_print_space fmt ();
           F.pp_print_string fmt ":";
           F.pp_print_space fmt ();
+          let bound =
+            Option.bind
+              (List.assoc_opt origin ctx.local_traits)
+              (List.find_opt (fun (c : T.trait_param) ->
+                   c.clause_id = clause.clause_id))
+          in
+          let clause =
+            match bound with
+            | None -> clause
+            | Some c ->
+                let name = ctx_get_trait_decl span clause.trait_id ctx in
+                {
+                  clause with
+                  generics =
+                    fn_once_generics ctx name c.trait.binder_value
+                      clause.generics;
+                }
+          in
           extract_trait_clause_type span ctx fmt no_params_tys clause;
           (* ) *)
           right_bracket expl;

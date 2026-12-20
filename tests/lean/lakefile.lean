@@ -104,6 +104,8 @@ package «tests» {}
 @[default_target] lean_lib MiniTree
 @[default_target] lean_lib MultiTarget
 @[default_target] lean_lib MutBorrowInSharedBorrow
+@[default_target] lean_lib MutEnumerate
+@[default_target] lean_lib MutForwarding
 @[default_target] lean_lib Names
 @[default_target] lean_lib NamespaceShadow
 @[default_target] lean_lib NestedBorrows

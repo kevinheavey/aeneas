@@ -591,6 +591,9 @@ type extraction_ctx = {
             -- ^^
             -- makes the if then else dependent
           ]} *)
+  local_traits : (generic_origin * Types.trait_param list) list;
+      (** The original argument types of local bounds, before reference erasure.
+      *)
   trait_decl_id : trait_decl_id option;
       (** If we are extracting a trait declaration, identifies it *)
   trans_types : Pure.type_decl Pure.TypeDeclId.Map.t;
@@ -2313,6 +2316,12 @@ let ctx_add_generic_params (span : Meta.span) (current_def_name : Types.name)
     (generics : generic_params) (ctx : extraction_ctx) :
     extraction_ctx * string list * string list * string list =
   let { types; const_generics; trait_clauses } = generics in
+  let ctx =
+    {
+      ctx with
+      local_traits = (origin, llbc_generics.trait_clauses) :: ctx.local_traits;
+    }
+  in
   let ctx, tys = ctx_add_type_params span origin types ctx in
   let ctx, cgs = ctx_add_const_generic_params span origin const_generics ctx in
   let ctx, tcs =

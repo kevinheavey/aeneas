@@ -1023,12 +1023,23 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        "core.option.Try.branch";
                        "core.result.Result.Insts.CoreOpsTry.branch";
                        "core.option.Option.ok_or";
+                       "core.option.Option.ok_or_else";
+                       "core.iter.traits.iterator.Iterator.enumerate.trait_default";
                        "core.option.Option.and_then";
                      ]
                    && is_builtin id
                    &&
                    match opt_dest_result_ty out_ty with
                    | Some (TAdt (TTuple, { types = [ _; TArrow _ ]; _ })) ->
+                       true
+                   | _ -> false -> fun_name ^ "_mut"
+            | Lean, FromLlbc (FunId id, None), _, _
+              when fun_name
+                   = "core.iter.adapters.enumerate.IteratorEnumerate.next"
+                   && is_builtin id
+                   &&
+                   match opt_dest_result_ty out_ty with
+                   | Some (TAdt (TTuple, { types = [ _; _; TArrow _ ]; _ })) ->
                        true
                    | _ -> false -> fun_name ^ "_mut"
             | _ -> fun_name
@@ -3458,10 +3469,27 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
     (* Extract the function call *)
     F.pp_print_space fmt ();
     let fun_name = ctx_get_local_function span method_decl_id None ctx in
+    (* The method signature retains a generic return type. In a concrete
+       implementation unit elimination may have removed that component. *)
+    let restore_unit =
+      !Config.simplify_merged_fwd_backs
+      && updating_fn_once ctx
+           (ctx_get_trait_decl span trait_decl_id ctx)
+           impl.llbc_impl_trait
+      &&
+      match impl.impl_trait.decl_generics.types with
+      | [ _; _; out ] -> ty_is_unit out
+      | _ -> false
+    in
+    if restore_unit then (
+      F.pp_print_string fmt "core.ops.function.FnOnce.restoreUnit";
+      F.pp_print_space fmt ();
+      F.pp_print_string fmt "(");
     F.pp_print_string fmt fun_name;
     extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty
       ~explicit:(Some trans.f.signature.explicit_info)
-      fn.binder_value.fun_generics
+      fn.binder_value.fun_generics;
+    if restore_unit then F.pp_print_string fmt ")"
   in
 
   extract_trait_impl_item ctx fmt fun_name ty
@@ -3589,8 +3617,13 @@ let extract_trait_impl (ctx : extraction_ctx) (fmt : F.formatter)
   F.pp_print_space fmt ();
   F.pp_print_string fmt ":";
   F.pp_print_space fmt ();
+  let trait_name = ctx_get_trait_decl span impl.impl_trait.trait_decl_id ctx in
+  let decl_generics =
+    fn_once_generics ctx trait_name impl.llbc_impl_trait
+      impl.impl_trait.decl_generics
+  in
   extract_trait_decl_ref span ctx fmt TypeDeclId.TreeSet.empty ~inside:false
-    impl.impl_trait;
+    { impl.impl_trait with decl_generics };
 
   let is_empty = trait_impl_is_empty impl in
 
