@@ -45,6 +45,7 @@ package «tests» {}
 @[default_target] lean_lib Derive
 @[default_target] lean_lib Discriminant
 @[default_target] lean_lib Drop
+@[default_target] lean_lib DropAfterLoop
 @[default_target] lean_lib DropBug
 @[default_target] lean_lib Dyn
 @[default_target] lean_lib DynamicSize

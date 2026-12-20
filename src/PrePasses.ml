@@ -1029,12 +1029,14 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
      return shared by the arms. In that case its local continuation does
      not spell out the return. Pass that return down through tail switches
      only, never through a backedge. The normal lowering can then run the
-     arm's own epilogue on breaks and skip it on early returns. *)
+     arm's own epilogue on breaks and skip it on early returns. Charon
+     can share drops of outer locals along with that return. Include them
+     in the fallthrough path, in order, before leaving the arm. *)
   let rec arm_join join (ss : statement list) =
     match ss with
     | [] -> join
     | [ { kind = Return; _ } ] -> Some ss
-    | ({ kind = StorageDead _ | Nop; _ } as st) :: rest ->
+    | ({ kind = StorageDead _ | Drop _ | Nop; _ } as st) :: rest ->
         Option.map (List.cons st) (arm_join join rest)
     | _ -> None
   in
