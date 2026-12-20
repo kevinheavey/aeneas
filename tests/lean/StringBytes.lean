@@ -130,21 +130,30 @@ def hexadecimal (s : Str) : Result Bool := do
 def characters : Result (Char × Char × Char × Char × Char) := do
   ok ('🦀', 'é', '\'', '\\', '\n')
 
+/-- [string_bytes::read_byte]:
+    Source: 'tests/src/string_bytes.rs', lines 17:0-19:1
+    Visibility: public -/
+def read_byte
+  (bytes : core.str.iter.Bytes) :
+  Result ((Option Std.U8) × core.str.iter.Bytes)
+  := do
+  core.str.iter.IteratorBytes.next bytes
+
 /-- [string_bytes::byte_operations::{closure#1}]
-    Source: 'tests/src/string_bytes.rs', lines 59:22-59:35 -/
+    Source: 'tests/src/string_bytes.rs', lines 71:22-71:35 -/
 @[reducible]
 def byte_operations.closure_1 := Unit
 
 /-- [string_bytes::byte_operations::{impl core::ops::function::FnMut<(u8,), bool> for string_bytes::byte_operations::{closure#1}}::call_mut]:
-    Source: 'tests/src/string_bytes.rs', lines 59:22-59:35 -/
+    Source: 'tests/src/string_bytes.rs', lines 71:22-71:35 -/
 def byte_operations.closure_1.Insts.CoreOpsFunctionFnMutTupleU8Bool.call_mut
   (c : byte_operations.closure_1) (tupled_args : Std.U8) :
   Result (Bool × byte_operations.closure_1)
   := do
-  ok (tupled_args = 67#u8, c)
+  ok (tupled_args = 68#u8, c)
 
 /-- [string_bytes::byte_operations::{impl core::ops::function::FnOnce<(u8,), bool> for string_bytes::byte_operations::{closure#1}}::call_once]:
-    Source: 'tests/src/string_bytes.rs', lines 59:22-59:35 -/
+    Source: 'tests/src/string_bytes.rs', lines 71:22-71:35 -/
 def byte_operations.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   (c : byte_operations.closure_1) (i : Std.U8) : Result Bool := do
   let (b, _) ←
@@ -153,7 +162,7 @@ def byte_operations.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   ok b
 
 /-- Trait implementation: [string_bytes::byte_operations::{impl core::ops::function::FnOnce<(u8,), bool> for string_bytes::byte_operations::{closure#1}}]
-    Source: 'tests/src/string_bytes.rs', lines 59:22-59:35 -/
+    Source: 'tests/src/string_bytes.rs', lines 71:22-71:35 -/
 @[reducible]
 def byte_operations.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool :
   core.ops.function.FnOnce byte_operations.closure_1 Std.U8 Bool := {
@@ -162,7 +171,7 @@ def byte_operations.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool :
 }
 
 /-- Trait implementation: [string_bytes::byte_operations::{impl core::ops::function::FnMut<(u8,), bool> for string_bytes::byte_operations::{closure#1}}]
-    Source: 'tests/src/string_bytes.rs', lines 59:22-59:35 -/
+    Source: 'tests/src/string_bytes.rs', lines 71:22-71:35 -/
 @[reducible]
 def byte_operations.closure_1.Insts.CoreOpsFunctionFnMutTupleU8Bool :
   core.ops.function.FnMut byte_operations.closure_1 Std.U8 Bool := {
@@ -173,12 +182,12 @@ def byte_operations.closure_1.Insts.CoreOpsFunctionFnMutTupleU8Bool :
 }
 
 /-- [string_bytes::byte_operations::{closure}]
-    Source: 'tests/src/string_bytes.rs', lines 54:23-58:5 -/
+    Source: 'tests/src/string_bytes.rs', lines 65:23-69:5 -/
 @[reducible]
 def byte_operations.closure := Bool
 
 /-- [string_bytes::byte_operations::{impl core::ops::function::FnMut<(u8,), bool> for string_bytes::byte_operations::{closure}}::call_mut]:
-    Source: 'tests/src/string_bytes.rs', lines 54:23-58:5 -/
+    Source: 'tests/src/string_bytes.rs', lines 65:23-69:5 -/
 def byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool.call_mut
   (c : byte_operations.closure) (tupled_args : Std.U8) :
   Result (Bool × byte_operations.closure)
@@ -186,7 +195,7 @@ def byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool.call_mut
   ok (c, false)
 
 /-- [string_bytes::byte_operations::{impl core::ops::function::FnOnce<(u8,), bool> for string_bytes::byte_operations::{closure}}::call_once]:
-    Source: 'tests/src/string_bytes.rs', lines 54:23-58:5 -/
+    Source: 'tests/src/string_bytes.rs', lines 65:23-69:5 -/
 def byte_operations.closure.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   (c : byte_operations.closure) (i : Std.U8) : Result Bool := do
   let (b, _) ←
@@ -194,7 +203,7 @@ def byte_operations.closure.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   ok b
 
 /-- Trait implementation: [string_bytes::byte_operations::{impl core::ops::function::FnOnce<(u8,), bool> for string_bytes::byte_operations::{closure}}]
-    Source: 'tests/src/string_bytes.rs', lines 54:23-58:5 -/
+    Source: 'tests/src/string_bytes.rs', lines 65:23-69:5 -/
 @[reducible]
 def byte_operations.closure.Insts.CoreOpsFunctionFnOnceTupleU8Bool :
   core.ops.function.FnOnce byte_operations.closure Std.U8 Bool := {
@@ -203,7 +212,7 @@ def byte_operations.closure.Insts.CoreOpsFunctionFnOnceTupleU8Bool :
 }
 
 /-- Trait implementation: [string_bytes::byte_operations::{impl core::ops::function::FnMut<(u8,), bool> for string_bytes::byte_operations::{closure}}]
-    Source: 'tests/src/string_bytes.rs', lines 54:23-58:5 -/
+    Source: 'tests/src/string_bytes.rs', lines 65:23-69:5 -/
 @[reducible]
 def byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool :
   core.ops.function.FnMut byte_operations.closure Std.U8 Bool := {
@@ -213,7 +222,7 @@ def byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool :
 }
 
 /-- [string_bytes::byte_operations]:
-    Source: 'tests/src/string_bytes.rs', lines 18:0-60:1
+    Source: 'tests/src/string_bytes.rs', lines 22:0-73:1
     Visibility: public -/
 def byte_operations : Result Unit := do
   let b ← decimal (toStr "09")
@@ -275,15 +284,37 @@ def byte_operations : Result Unit := do
   massert (i13 = 8#u8)
   let i14 ← Slice.index_usize bytes 15#usize
   massert (i14 = 127#u8)
-  let bytes1 ← core.str.Str.bytes (toStr "ABC")
-  let (b12, bytes2) ←
-    core.str.iter.IteratorBytes.all
-      byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool bytes1 true
-  massert (¬ b12)
-  let (b13, _) ←
-    core.str.iter.IteratorBytes.all
-      byte_operations.closure_1.Insts.CoreOpsFunctionFnMutTupleU8Bool bytes2 ()
+  let bytes1 ← core.str.Str.bytes (toStr "é\x00")
+  let (o, bytes2) ← read_byte bytes1
+  let i15 ← core.option.Option.unwrap o
+  massert (i15 = 195#u8)
+  let (o1, bytes3) ← core.str.iter.IteratorBytes.next bytes2
+  let i16 ← core.option.Option.unwrap o1
+  massert (i16 = 169#u8)
+  let (o2, bytes4) ← core.str.iter.IteratorBytes.next bytes3
+  let i17 ← core.option.Option.unwrap o2
+  massert (i17 = 0#u8)
+  let (o3, bytes5) ← core.str.iter.IteratorBytes.next bytes4
+  let b12 := core.option.Option.is_none o3
+  massert b12
+  let (o4, _) ← core.str.iter.IteratorBytes.next bytes5
+  let b13 := core.option.Option.is_none o4
   massert b13
+  let bytes6 ← core.str.Str.bytes (toStr "ABCD")
+  let (b14, bytes7) ←
+    core.str.iter.IteratorBytes.all
+      byte_operations.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool bytes6 true
+  massert (¬ b14)
+  let (o5, bytes8) ← core.str.iter.IteratorBytes.next bytes7
+  let i18 ← core.option.Option.unwrap o5
+  massert (i18 = 67#u8)
+  let (b15, bytes9) ←
+    core.str.iter.IteratorBytes.all
+      byte_operations.closure_1.Insts.CoreOpsFunctionFnMutTupleU8Bool bytes8 ()
+  massert b15
+  let (o6, _) ← core.str.iter.IteratorBytes.next bytes9
+  let b16 := core.option.Option.is_none o6
+  massert b16
 
 /- Unit test for [string_bytes::byte_operations] -/
 #guard (byte_operations).reducesTo ()

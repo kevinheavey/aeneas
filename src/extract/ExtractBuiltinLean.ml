@@ -2487,11 +2487,16 @@ let lean_builtin_funs =
       "core::slice::{[@T]}::{core::ops::function::FnOnce<@,\
       \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"
       "core.ops.function.LendingSlice.call_once";
-    (* file: "Aeneas/Std/StringIter.lean", line: 89 *)
+    (* file: "Aeneas/Std/StringIter.lean", line: 108 *)
     mk_fun
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, \
        u8>}::all"
       "core.str.iter.IteratorBytes.all";
+    (* file: "Aeneas/Std/StringIter.lean", line: 82 *)
+    mk_fun
+      "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, \
+       u8>}::next"
+      "core.str.iter.IteratorBytes.next";
     (* file: "Aeneas/Std/StringIter.lean", line: 18 *)
     mk_fun
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, \
@@ -2518,7 +2523,7 @@ let lean_builtin_funs =
       "core.str.Str.eq_ignore_ascii_case";
     (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
     mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
-    (* file: "Aeneas/Std/StringIter.lean", line: 112 *)
+    (* file: "Aeneas/Std/StringIter.lean", line: 131 *)
     mk_fun "core::str::{str}::len" "core.str.Str.len";
     (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
     mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
@@ -3161,6 +3166,10 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::slice::iter::IterMut<'a, \
        @T>, &'a mut @T>"
       "core.iter.traits.iterator.IteratorSliceIterMut";
+    (* file: "Aeneas/Std/StringIter.lean", line: 93 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, u8>"
+      "core.str.iter.IteratorBytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 24 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, char>"

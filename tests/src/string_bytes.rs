@@ -14,6 +14,10 @@ pub fn characters() -> (char, char, char, char, char) {
     ('🦀', 'é', '\'', '\\', '\n')
 }
 
+pub fn read_byte(bytes: &mut std::str::Bytes<'_>) -> Option<u8> {
+    bytes.next()
+}
+
 #[verify::test]
 pub fn byte_operations() {
     assert!(decimal("09"));
@@ -48,15 +52,24 @@ pub fn byte_operations() {
     assert!(bytes[14] == 8);
     assert!(bytes[15] == 127);
 
+    let mut bytes = "é\0".bytes();
+    assert!(read_byte(&mut bytes).unwrap() == 0xc3);
+    assert!(bytes.next().unwrap() == 0xa9);
+    assert!(bytes.next().unwrap() == 0);
+    assert!(bytes.next().is_none());
+    assert!(bytes.next().is_none());
+
     // Stop on the second byte and resume with the third.
-    let mut bytes = "ABC".bytes();
+    let mut bytes = "ABCD".bytes();
     let mut first = true;
     assert!(!bytes.all(move |_| {
         let answer = first;
         first = false;
         answer
     }));
-    assert!(bytes.all(|b| b == b'C'));
+    assert!(bytes.next().unwrap() == b'C');
+    assert!(bytes.all(|b| b == b'D'));
+    assert!(bytes.next().is_none());
 }
 
 #[test]

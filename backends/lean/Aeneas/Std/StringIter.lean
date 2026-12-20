@@ -77,6 +77,25 @@ def core.str.Str.bytes (s : Str) : Result core.str.iter.Bytes := .ok ⟨Slice.va
 
 namespace core.str.iter
 
+/-- Each call consumes one UTF-8 byte, even inside a multibyte scalar.
+An exhausted iterator remains exhausted. -/
+@[expose, rust_fun
+  "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, u8>}::next"]
+def IteratorBytes.next (it : Bytes) : Result (Option U8 × Bytes) :=
+  .ok (it.remaining.head?, ⟨it.remaining.tail⟩)
+
+@[step]
+theorem IteratorBytes.next_spec (it : Bytes) :
+    IteratorBytes.next it ⦃ out =>
+      out.1 = it.remaining.head? ∧ out.2.remaining = it.remaining.tail ⦄ := by
+  simp [IteratorBytes.next]
+
+@[expose, reducible, rust_trait_impl
+  "core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, u8>"]
+def IteratorBytes : core.iter.traits.iterator.Iterator Bytes U8 := {
+  next := IteratorBytes.next
+}
+
 /-- Consume through the first failing byte, threading the predicate's state. -/
 @[expose]
 def Bytes.check {F : Type _} (pred : core.ops.function.FnMut F U8 Bool) :
