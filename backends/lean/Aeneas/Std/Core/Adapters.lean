@@ -166,4 +166,46 @@ theorem core.convert.num.FromI64U32.from_val_eq (n : U32) :
 def core.convert.num.FromI64U32 : core.convert.From I64 U32 where
   «from» n := ok (core.convert.num.FromI64U32.from n)
 
+/-- `None` precedes every `Some`. Two payloads use their own comparison,
+which may fail or return an incomparable pair. -/
+@[expose, rust_fun
+  "core::option::{core::cmp::PartialOrd<core::option::Option<@T>, core::option::Option<@T>>}::partial_cmp"]
+def core.option.PartialOrdOption.partial_cmp {T : Type _} (inst : core.cmp.PartialOrd T T)
+    (x y : Option T) : Result (Option Ordering) :=
+  match x, y with
+  | none, none => ok (some .eq)
+  | none, some _ => ok (some .lt)
+  | some _, none => ok (some .gt)
+  | some a, some b => inst.partial_cmp a b
+
+@[expose, reducible, rust_trait_impl
+  "core::cmp::PartialOrd<core::option::Option<@T>, core::option::Option<@T>>"]
+def core.cmp.PartialOrdOption {T : Type _} (inst : core.cmp.PartialOrd T T) :
+    core.cmp.PartialOrd (Option T) (Option T) where
+  partialEqInst := core.cmp.PartialEqOption inst.partialEqInst
+  partial_cmp := core.option.PartialOrdOption.partial_cmp inst
+
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::replace"]
+def core.option.Option.replace {T : Type _} (old : Option T) (value : T) :
+    Result (Option T × Option T) := ok (old, some value)
+
+@[step]
+theorem core.option.Option.replace_spec {T : Type _} (old : Option T) (value : T) :
+    core.option.Option.replace old value ⦃ previous current =>
+      previous = old ∧ current = some value ⦄ := by
+  simp [core.option.Option.replace]
+
+/-- Every u32 fits on the 32-bit and 64-bit targets modeled by Aeneas. -/
+@[expose, rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, u32, core::num::error::TryFromIntError>}::try_from"]
+def core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from (i : U32) :
+    Result (core.result.Result Usize core.num.error.TryFromIntError) :=
+  ok (.Ok (Usize.ofNatCore i.val (by scalar_tac)))
+
+@[step]
+theorem core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from.step_spec (i : U32) :
+    core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from i
+      ⦃ r => ∃ x : Usize, r = .Ok x ∧ x.val = i.val ⦄ := by
+  simp [core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from]
+
 end Aeneas.Std

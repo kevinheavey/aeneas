@@ -391,6 +391,18 @@ let lean_builtin_funs =
     mk_fun "alloc::vec::{core::fmt::Debug<alloc::vec::Vec<@T>>}::fmt"
       "alloc.vec.DebugVec.fmt"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 32 *)
+    mk_fun
+      "alloc::vec::{core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, \
+       &'a @T>}::extend"
+      "alloc.vec.Vec.extendShared"
+      ~keep_params:(Some [ true; false; true; true ]);
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 23 *)
+    mk_fun
+      "alloc::vec::{core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, \
+       @T>}::extend"
+      "alloc.vec.Vec.extend"
+      ~keep_params:(Some [ true; false; true; true ]);
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 63 *)
     mk_fun
       "alloc::vec::{core::iter::traits::collect::FromIterator<alloc::vec::Vec<@T>, \
@@ -641,6 +653,11 @@ let lean_builtin_funs =
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<u32, \
        usize, core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 199 *)
+    mk_fun
+      "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
+       u32, core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 75 *)
     mk_fun
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
@@ -1411,6 +1428,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 684 *)
     mk_fun "core::iter::traits::double_ended::DoubleEndedIterator::rfind"
       "core.iter.traits.double_ended.DoubleEndedIterator.rfind.default";
+    (* file: "Aeneas/Std/IteratorQuantifiers.lean", line: 20 *)
+    mk_fun "core::iter::traits::iterator::Iterator::all"
+      "core.iter.traits.iterator.Iterator.all.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 272 *)
     mk_fun "core::iter::traits::iterator::Iterator::any"
       "core.iter.traits.iterator.Iterator.any.default";
@@ -1441,6 +1461,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 123 *)
+    mk_fun "core::iter::traits::iterator::Iterator::partition"
+      "core.iter.traits.iterator.Iterator.partition.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 78 *)
     mk_fun "core::iter::traits::iterator::Iterator::position"
       "core.iter.traits.iterator.Iterator.position.default";
@@ -1560,6 +1583,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 703 *)
     mk_fun "core::num::{u128}::cast_signed" "core.num.U128.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 49 *)
+    mk_fun "core::num::{u128}::checked_add_signed" "U128.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 107 *)
     mk_fun "core::num::{u128}::checked_next_power_of_two"
       "core.num.U128.checked_next_power_of_two" ~can_fail:false;
@@ -1586,6 +1612,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 685 *)
     mk_fun "core::num::{u16}::cast_signed" "core.num.U16.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 37 *)
+    mk_fun "core::num::{u16}::checked_add_signed" "U16.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 95 *)
     mk_fun "core::num::{u16}::checked_next_power_of_two"
       "core.num.U16.checked_next_power_of_two" ~can_fail:false;
@@ -1612,6 +1641,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 691 *)
     mk_fun "core::num::{u32}::cast_signed" "core.num.U32.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 41 *)
+    mk_fun "core::num::{u32}::checked_add_signed" "U32.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 99 *)
     mk_fun "core::num::{u32}::checked_next_power_of_two"
       "core.num.U32.checked_next_power_of_two" ~can_fail:false;
@@ -1638,6 +1670,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 697 *)
     mk_fun "core::num::{u64}::cast_signed" "core.num.U64.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 45 *)
+    mk_fun "core::num::{u64}::checked_add_signed" "U64.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 103 *)
     mk_fun "core::num::{u64}::checked_next_power_of_two"
       "core.num.U64.checked_next_power_of_two" ~can_fail:false;
@@ -1666,6 +1701,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 679 *)
     mk_fun "core::num::{u8}::cast_signed" "core.num.U8.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 33 *)
+    mk_fun "core::num::{u8}::checked_add_signed" "U8.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 91 *)
     mk_fun "core::num::{u8}::checked_next_power_of_two"
       "core.num.U8.checked_next_power_of_two" ~can_fail:false;
@@ -1698,6 +1736,9 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 709 *)
     mk_fun "core::num::{usize}::cast_signed" "core.num.Usize.cast_signed";
+    (* file: "Aeneas/Std/Scalar/CheckedOps/SignedAdd.lean", line: 53 *)
+    mk_fun "core::num::{usize}::checked_add_signed" "Usize.checked_add_signed"
+      ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/Pow.lean", line: 111 *)
     mk_fun "core::num::{usize}::checked_next_power_of_two"
       "core.num.Usize.checked_next_power_of_two" ~can_fail:false;
@@ -1776,6 +1817,11 @@ let lean_builtin_funs =
       "core::option::{core::cmp::PartialEq<core::option::Option<@T>, \
        core::option::Option<@T>>}::eq"
       "core.option.PartialEqOption.eq";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 171 *)
+    mk_fun
+      "core::option::{core::cmp::PartialOrd<core::option::Option<@T>, \
+       core::option::Option<@T>>}::partial_cmp"
+      "core.option.PartialOrdOption.partial_cmp";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 35 *)
     mk_fun
       "core::option::{core::default::Default<core::option::Option<@T>>}::default"
@@ -1839,6 +1885,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 265 *)
     mk_fun "core::option::{core::option::Option<@T>}::or_else"
       "core.option.Option.or_else";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 188 *)
+    mk_fun "core::option::{core::option::Option<@T>}::replace"
+      "core.option.Option.replace";
     (* file: "Aeneas/Std/Core/Core.lean", line: 95 *)
     mk_fun "core::option::{core::option::Option<@T>}::take"
       "core.option.Option.take" ~can_fail:false ~lift:false;
@@ -2102,6 +2151,11 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
        @T>, &'a [@T]>}::next"
       "core.slice.iter.IteratorChunksExact.next";
+    (* file: "Aeneas/Std/IteratorQuantifiers.lean", line: 34 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::all"
+      "core.slice.iter.IteratorSliceIter.all";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 280 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
@@ -2561,6 +2615,11 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 287 *)
     mk_trait_impl "core::cmp::PartialOrd<&'a @A, &'b @B>"
       "core.cmp.PartialOrdShared";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 181 *)
+    mk_trait_impl
+      "core::cmp::PartialOrd<core::option::Option<@T>, \
+       core::option::Option<@T>>"
+      "core.cmp.PartialOrdOption";
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 38 *)
     mk_trait_impl "core::convert::AsMut<Box<@T>, @T>" "core.convert.AsMutBox";
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 486 *)
@@ -2673,6 +2732,15 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::iter::range::Step<u8>" "core.iter.range.StepU8";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 396 *)
     mk_trait_impl "core::iter::range::Step<usize>" "core.iter.range.StepUsize";
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 98 *)
+    mk_trait_impl
+      "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, &'a @T>"
+      "core.iter.traits.collect.ExtendSharedVec"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 93 *)
+    mk_trait_impl "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, @T>"
+      "core.iter.traits.collect.ExtendVec"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 75 *)
     mk_trait_impl
       "core::iter::traits::collect::FromIterator<alloc::vec::Vec<@T>, @T>"

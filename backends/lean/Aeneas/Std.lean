@@ -4,11 +4,14 @@ public import Aeneas.Std.Array
 public import Aeneas.Std.Core
 public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
+public import Aeneas.Std.IteratorPartition
+public import Aeneas.Std.IteratorQuantifiers
 public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.Primitives
 public import Aeneas.Std.PrimitivesLemmas
 public import Aeneas.Std.RawPtr
 public import Aeneas.Std.Scalar
+public import Aeneas.Std.Scalar.CheckedOps.SignedAdd
 public import Aeneas.Std.Scalar.NonZero
 public import Aeneas.Std.Scalar.NonZeroOps
 public import Aeneas.Std.Slice

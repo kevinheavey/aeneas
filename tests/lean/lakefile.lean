@@ -28,6 +28,7 @@ package «tests» {}
 @[default_target] lean_lib BuiltinAuto
 @[default_target] lean_lib ByteWindows
 @[default_target] lean_lib CastSigned
+@[default_target] lean_lib CheckedAddSigned
 @[default_target] lean_lib CheckedNarrowing
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
@@ -81,6 +82,7 @@ package «tests» {}
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
+@[default_target] lean_lib IteratorAll
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
 @[default_target] lean_lib Iterators
@@ -115,10 +117,12 @@ package «tests» {}
 @[default_target] lean_lib NoNestedBorrows
 @[default_target] lean_lib NullaryArg
 @[default_target] lean_lib OpaqueMutRegion
+@[default_target] lean_lib OptionReplace
 @[default_target] lean_lib Options
 @[default_target] lean_lib Order
 @[default_target] lean_lib OverflowingOps
 @[default_target] lean_lib Paper
+@[default_target] lean_lib PartitionVec
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
 @[default_target] lean_lib Range
