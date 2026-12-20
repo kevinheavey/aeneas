@@ -1558,6 +1558,52 @@ and end_abs_borrows (config : config) (span : Meta.span) ~(snapshots : bool)
       (* Reexplore *)
       end_abs_borrows config span ~snapshots chain abs_id level ctx
 
+(** After a sub-abstraction has returned its borrows it remains in the enclosing
+    abstraction. A projected shared borrow containing only symbolic reborrows
+    has no concrete id to return, but must no longer keep the original loans
+    live. Only visit the level that just ended. *)
+and end_shared_projections (span : Meta.span) (level : int) (abs : abs) : abs =
+  let visitor =
+    object (self)
+      inherit [_] map_abs as super
+
+      method! visit_aended_mut_loan depth l =
+        {
+          l with
+          child = self#visit_tavalue depth l.child;
+          given_back = self#visit_tavalue (depth + 1) l.given_back;
+        }
+
+      method! visit_aended_ignored_mut_loan depth l =
+        {
+          l with
+          child = self#visit_tavalue depth l.child;
+          given_back = self#visit_tavalue (depth + 1) l.given_back;
+        }
+
+      method! visit_aended_ignored_mut_borrow depth b =
+        {
+          b with
+          child = self#visit_tavalue depth b.child;
+          given_back = self#visit_tavalue (depth + 1) b.given_back;
+        }
+
+      method! visit_aborrow_content depth =
+        function
+        | AProjSharedBorrow reborrows when depth = level ->
+            (* Concrete ids are always handled by [end_abs_borrows]. *)
+            [%sanity_check] span
+              (List.for_all
+                 (function
+                   | AsbProjReborrows _ -> true
+                   | AsbBorrow _ -> false)
+                 reborrows);
+            AEndedSharedBorrow
+        | b -> super#visit_aborrow_content depth b
+    end
+  in
+  visitor#visit_abs 0 abs
+
 (** Remove an abstraction from the context, as well as all its references *)
 and end_abs_synthesize (_config : config) (span : Meta.span) (abs_id : AbsId.id)
     (level : int) : cm_fun =
@@ -1574,7 +1620,9 @@ and end_abs_synthesize (_config : config) (span : Meta.span) (abs_id : AbsId.id)
 
   let ctx =
     if level = 0 then fst (ctx_remove_abs span ctx abs_id)
-    else fst (ctx_subst_abs span ctx abs_id abs)
+    else
+      fst
+        (ctx_subst_abs span ctx abs_id (end_shared_projections span level abs))
   in
   (* Synthesize the symbolic AST *)
   (ctx, SynthesizeSymbolic.synthesize_end_abs ctx abs level)

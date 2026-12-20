@@ -36,6 +36,41 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   (* Map from the fresh sids to the original symbolic values *)
   let sid_subst = ref [] in
 
+  let fresh_absl = ref [] in
+  let push_identity nrid avalues =
+    let kind : abs_kind =
+      match loop_id with
+      | Some loop_id -> Loop loop_id
+      | None -> Identity
+    in
+    let can_end = true in
+    let regions : abs_regions =
+      { owned = RegionSet.singleton (RVar (Free nrid)) }
+    in
+    let cont : abs_cont option =
+      if with_abs_conts then
+        Some
+          {
+            output = Some (mk_etuple ~borrow_proj:true []);
+            input = Some (mk_etuple ~borrow_proj:false []);
+          }
+      else None
+    in
+    let fresh_abs =
+      {
+        abs_id = ctx.fresh_abs_id ();
+        kind;
+        can_end;
+        parents = AbsId.Set.empty;
+        ended_subabs = AbsLevelSet.empty;
+        regions;
+        avalues;
+        cont;
+      }
+    in
+    fresh_absl := fresh_abs :: !fresh_absl
+  in
+
   (* Return the same value but where:
      - the shared loans have been removed
      - the symbolic values have been replaced with fresh symbolic values
@@ -54,25 +89,38 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
     let infos = ctx.type_ctx.type_infos in
     (* Remove the shared loans *)
     let v = value_remove_shared_loans v in
+    let subst r = if RegionSet.mem (RVar (Free r)) rids then nrid else r in
     let fresh_symbol id =
       let nid = ctx.fresh_symbolic_value_id () in
       let sv = SymbolicValueId.Map.find id absl_id_maps.sids_to_values in
       sid_subst := (nid, sv) :: !sid_subst;
-      (* The enclosing shared borrow keeps nested borrows alive, but the
-         frozen loan projectors still refer to the old symbolic id. Give
-         the copy a projector for the lifetime of the reborrow. This is
-         only for shared regions: the identity abstraction has no
-         continuation to give back a mutable borrow. *)
+      (* Only the regions owned by the outer shared loan end with its
+         reborrow. In particular, returning an updated iterator over
+         [&'a [&'b str]] can end 'a while its elements still borrow for 'b.
+         Reborrow other live shared regions separately, using one identity
+         per region so that ending one does not invalidate the others. *)
       if ty_has_free_regions sv.sv_ty then (
-        let proj_ty =
-          Substitute.ty_subst_rids span
-            (fun r -> if RegionId.Set.mem r ctx.ended_regions then r else nrid)
-            sv.sv_ty
+        let independent r =
+          not
+            (RegionId.Set.mem r ctx.ended_regions
+            || RegionSet.mem (RVar (Free r)) rids)
         in
-        if
-          ty_has_regions_in_set infos owned proj_ty
-          && not (ty_has_mut_borrow_for_region_in_set infos owned proj_ty)
-        then loans := mk_aproj_loans PNone nid proj_ty :: !loans);
+        let fresh, ty =
+          ty_refresh_regions (Some span) ~region_is_live:(Some independent)
+            ctx.fresh_region_id sv.sv_ty
+        in
+        let ty = Substitute.ty_subst_rids span subst ty in
+        let shared rs =
+          ty_has_regions_in_set infos rs ty
+          && not (ty_has_mut_borrow_for_region_in_set infos rs ty)
+        in
+        if shared owned then loans := mk_aproj_loans PNone nid ty :: !loans;
+        List.iter
+          (fun r ->
+            if shared (RegionSet.singleton (RVar (Free r))) then
+              push_identity r
+                [ mk_aproj_borrows PNone id ty; mk_aproj_loans PNone nid ty ])
+          fresh);
       nid
     in
     (* Substitute the symbolic values and the region *)
@@ -80,8 +128,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
       Substitute.tvalue_subst_ids
         {
           (Substitute.no_abs_id_subst span) with
-          r_subst =
-            (fun r -> if RegionSet.mem (RVar (Free r)) rids then nrid else r);
+          r_subst = subst;
           ssubst = fresh_symbol;
           sbsubst = (fun _ -> ctx.fresh_shared_borrow_id ());
         }
@@ -89,8 +136,6 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
     in
     (v, List.rev !loans)
   in
-
-  let fresh_absl = ref [] in
 
   (* Auxiliary function to create a new abstraction for a shared value.
 
@@ -163,37 +208,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
 
     (* Create the abstraction *)
     let avalues = borrow_value :: loan_value :: loans in
-    let kind : abs_kind =
-      match loop_id with
-      | Some loop_id -> Loop loop_id
-      | None -> Identity
-    in
-    let can_end = true in
-    let regions : abs_regions =
-      { owned = RegionSet.singleton (RVar (Free nrid)) }
-    in
-    let cont : abs_cont option =
-      if with_abs_conts then
-        Some
-          {
-            output = Some (mk_etuple ~borrow_proj:true []);
-            input = Some (mk_etuple ~borrow_proj:false []);
-          }
-      else None
-    in
-    let fresh_abs =
-      {
-        abs_id = ctx.fresh_abs_id ();
-        kind;
-        can_end;
-        parents = AbsId.Set.empty;
-        ended_subabs = AbsLevelSet.empty;
-        regions;
-        avalues;
-        cont;
-      }
-    in
-    fresh_absl := fresh_abs :: !fresh_absl;
+    push_identity nrid avalues;
     (nlid, nsid)
   in
 
