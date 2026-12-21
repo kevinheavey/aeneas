@@ -2183,9 +2183,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             (* A switch join can still translate the two continuations
                separately. Never discard a nested shared projection. *)
             [%cassert_recover] recoverable span (asb = [])
-              "Found a case of unsupported nested borrows";
-            (* Nothing specific to do *)
-            ()
+              "Cannot destructure a projected shared borrow"
         | AEndedMutBorrow _ | AEndedSharedBorrow ->
             (* If we get there it means the abstraction ended: it should not
                be in the context anymore (if we end *one* borrow in an abstraction,
@@ -2245,8 +2243,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         *)
         ([], v)
     | VBorrow _ ->
-        (* We don't support nested borrows for now *)
-        [%craise] span "Unreachable"
+        [%craise_recover] recoverable span
+          "Cannot destructure a nested concrete borrow"
     | VLoan lc -> (
         match lc with
         | VSharedLoan (bids, sv) ->
@@ -2290,10 +2288,11 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             else (avl, { v with value = VLoan (VSharedLoan (bids, sv)) })
         | VMutLoan _ -> [%craise] span "Unreachable")
     | VSymbolic _ ->
-        (* For now, we fore all symbolic values containing borrows to be eagerly
-           expanded *)
-        [%sanity_check] span
-          (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty));
+        (* A shared loan can still contain a symbolic ADT with borrows.
+           Its projections cannot be hoisted as independent loans. *)
+        [%cassert_recover] recoverable span
+          (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
+          "Cannot destructure a symbolic value containing borrows";
         ([], v)
   in
 

@@ -120,6 +120,24 @@ grep -Fq 'Cannot join branches with a non-fixed parent abstraction' "$tmp/parent
 "$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/parent.llbc"
 cp ParentProofs.lean "$tmp/out/"
+# Joining would discard a projection, a concrete borrow, or the borrows
+# inside a symbolic ADT. Check each failure before enabling the fallback.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/shared.llbc" -- \
+    --crate-name shared --crate-type lib --edition 2024 shared.rs
+reject_shared_join() {
+    if "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
+        -focus-function "$1" -dest "$tmp/out" "$tmp/shared.llbc" >"$tmp/shared.log" 2>&1; then
+        echo "Unexpected shared loan join in $1" >&2
+        exit 1
+    fi
+    grep -Fq "Cannot destructure a $2" "$tmp/shared.log"
+}
+reject_shared_join slot 'projected shared borrow'
+reject_shared_join concrete 'nested concrete borrow'
+reject_shared_join symbolic 'symbolic value containing borrows'
+"$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
+    -dest "$tmp/out" "$tmp/shared.llbc"
+cp SharedProofs.lean "$tmp/out/"
 # Dependency roots selected by name must survive trait-call simplification,
 # even when there is no incoming edge from the local crate.
 rustc --crate-name dep --crate-type lib --edition 2024 -Zalways-encode-mir \
@@ -187,3 +205,5 @@ done
 "$lean" -DwarningAsError=true RowProofs.lean
 "$lean" -DwarningAsError=true -o Parent.olean Parent.lean
 "$lean" -DwarningAsError=true ParentProofs.lean
+"$lean" -DwarningAsError=true -o Shared.olean Shared.lean
+"$lean" -DwarningAsError=true SharedProofs.lean
