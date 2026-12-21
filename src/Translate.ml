@@ -19,7 +19,7 @@ type symbolic_fun_translation = symbolic_value list * SA.expr
 
 (** Execute the symbolic interpreter on a function to generate a list of
     symbolic ASTs, for the forward function and the backward functions. *)
-let translate_function_to_symbolics (trans_ctx : trans_ctx)
+let translate_function_to_symbolics ~keep_backward (trans_ctx : trans_ctx)
     (marked_ids : marked_ids) (fdef : fun_decl) :
     symbolic_fun_translation option =
   (* Debug *)
@@ -31,7 +31,8 @@ let translate_function_to_symbolics (trans_ctx : trans_ctx)
          exceptions to at least generate a dummy body if we do not abort on failure. *)
       let synthesize = true in
       let inputs, symb =
-        evaluate_function_symbolic synthesize trans_ctx marked_ids fdef
+        evaluate_function_symbolic ~keep_backward synthesize trans_ctx marked_ids
+          fdef
       in
       Some (inputs, Option.get symb)
   | TargetDispatchBody targets ->
@@ -125,9 +126,27 @@ let translate_function_to_pure_aux (trans_ctx : trans_ctx)
      looking up its (untranslated) signature. *)
   TypesAnalysis.check_fun_decl_no_bound_free_implied_bounds trans_ctx.crate fdef;
 
+  let sg =
+    ([%silent_unwrap] fdef.item_meta.span
+       (FunOrMethodId.Map.find_opt (FunOrMethodId.Fun fdef.def_id) fun_sigs))
+      .dsg
+  in
+
+  (* Mirror [translate_forward_end]: expressions for filtered backward
+     functions are never used. Discard them at each return instead of
+     retaining all their environments throughout symbolic execution. *)
+  let kept =
+    List.map2
+      (fun (gid, _) ty -> Option.map (fun _ -> gid) ty)
+      (RegionGroupId.Map.bindings sg.fun_ty.back_sg)
+      (SymbolicToPureTypes.compute_back_tys sg.fun_ty)
+    |> List.filter_map Fun.id |> RegionGroupId.Set.of_list
+  in
+  let keep_backward gid = RegionGroupId.Set.mem gid kept in
+
   (* Compute the symbolic ASTs, if the function is transparent *)
   let symbolic_trans =
-    translate_function_to_symbolics trans_ctx marked_ids fdef
+    translate_function_to_symbolics ~keep_backward trans_ctx marked_ids fdef
   in
 
   (* Convert the symbolic ASTs to pure ASTs: *)
@@ -185,12 +204,6 @@ let translate_function_to_pure_aux (trans_ctx : trans_ctx)
         in
         visitor#visit_expr () ast;
         !m
-  in
-
-  let sg =
-    ([%silent_unwrap] fdef.item_meta.span
-       (FunOrMethodId.Map.find_opt (FunOrMethodId.Fun fdef.def_id) fun_sigs))
-      .dsg
   in
 
   let _, fresh_fvar_id = Pure.FVarId.fresh_stateful_generator () in

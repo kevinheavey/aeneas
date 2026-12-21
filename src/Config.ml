@@ -387,6 +387,10 @@ let feature_gates = ref false
     ]} *)
 let simplify_merged_fwd_backs = ref true
 
+(** Keep context snapshots and assignment metadata to infer local names
+    during pure translation. These can dominate memory for large matches. *)
+let name_hints = ref true
+
 (** Use short names for the record fields.
 
     Some backends can't disambiguate records when their field names have

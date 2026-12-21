@@ -173,8 +173,10 @@ let synthesize_end_abs (ctx : Contexts.eval_ctx) (abs : abs) (level : int)
   EndAbs (ctx, abs, level, e)
 
 let synthesize_assignment (ctx : Contexts.eval_ctx) (lplace : mplace)
-    (rvalue : tvalue) (rplace : mplace option) (e : expr) : expr =
-  Meta (Assignment (ctx, lplace, rvalue, rplace), e)
+    (rvalue : tvalue) (rplace : mplace option) : expr -> expr =
+  if !Config.name_hints then fun e ->
+    Meta (Assignment (ctx, lplace, rvalue, rplace), e)
+  else Fun.id
 
 let synthesize_assertion (ctx : Contexts.eval_ctx) (expected : bool)
     (v : tvalue) (e : expr) =
@@ -186,4 +188,4 @@ let save_snapshot (ctx : Contexts.eval_ctx) : expr -> expr =
      called, rather than the moment when the expression is reconstructed
      (which happens at the end of the symbolic execution) *)
   let mid = ctx.fresh_meta_id () in
-  fun e -> Meta (Snapshot (mid, ctx), e)
+  if !Config.name_hints then fun e -> Meta (Snapshot (mid, ctx), e) else Fun.id

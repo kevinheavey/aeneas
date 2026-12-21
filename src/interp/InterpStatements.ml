@@ -281,6 +281,10 @@ let pop_frame (config : config) (span : Meta.span) ~(pop_locals : bool)
     | [] -> [%craise] span "Inconsistent environment"
     | EAbs _ :: env -> list_locals env
     | EBinding (BDummy _, _) :: env -> list_locals env
+    (* A bottom or literal has no loans to end and cannot receive one
+       when we end another local's loans. *)
+    | EBinding (BVar _, { value = VBottom | VLiteral _; _ }) :: env ->
+        list_locals env
     | EBinding (BVar var, _) :: env ->
         let locals = list_locals env in
         if var.index <> ret_vid then var.index :: locals else locals
@@ -329,6 +333,9 @@ let pop_frame (config : config) (span : Meta.span) ~(pop_locals : bool)
     match env with
     | [] -> [%craise] span "Inconsistent environment"
     | EAbs abs :: env -> EAbs abs :: pop env
+    (* Moved and never-initialized locals are particularly common on
+       early returns. Neither bottom nor a literal carries permissions. *)
+    | EBinding (_, { value = VBottom | VLiteral _; _ }) :: env -> pop env
     | EBinding (_, v) :: env ->
         let vid = ctx.fresh_dummy_var_id () in
         EBinding (BDummy vid, v) :: pop env

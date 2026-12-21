@@ -226,6 +226,10 @@ let () =
       ( "-no-progress-bar",
         Arg.Clear progress_bar,
         " Do not display a progress bar" );
+      ( "-no-name-hints",
+        Arg.Clear name_hints,
+        " Omit snapshots and assignment hints for local names to reduce \
+         memory use on large functions" );
       ( "-max-error-spans",
         Arg.Int (fun x -> max_error_spans := x),
         " Maximum number of local uses of an external definition which \

@@ -569,8 +569,12 @@ let evaluate_function_symbolic_synthesize_backward_from_return (config : config)
 
     If [synthesize] is [true]: we synthesize the symbolic AST that is used for
     the translation. Otherwise, we do not (the symbolic execution then simply
-    borrow-checks the function). *)
-let evaluate_function_symbolic (synthesize : bool) (decls_ctx : decls_ctx)
+    borrow-checks the function).
+
+    [keep_backward] says which backward expressions the pure translation
+    will use. It does not affect which regions we check. *)
+let evaluate_function_symbolic ?(keep_backward = fun _ -> true)
+    (synthesize : bool) (decls_ctx : decls_ctx)
     (marked_ids : marked_ids) (fdef : fun_decl) :
     symbolic_value list * SA.expr option =
   (* Debug *)
@@ -646,8 +650,14 @@ let evaluate_function_symbolic (synthesize : bool) (decls_ctx : decls_ctx)
         in
         let back_el =
           RegionGroupId.mapi
-            (fun gid _ -> (gid, cc_pop (finish_back_eval gid)))
+            (fun gid _ ->
+              (* Even an empty backward signature can detect an invalid
+                 borrow. Check the ending before deciding whether to keep
+                 its tree of abstractions and environment snapshots. *)
+              let e = cc_pop (finish_back_eval gid) in
+              if keep_backward gid then Some (gid, e) else None)
             regions_hierarchy
+          |> List.filter_map Fun.id
         in
         let back_el = RegionGroupId.Map.of_list back_el in
         (* Put everything together *)
@@ -668,9 +678,11 @@ let evaluate_function_symbolic (synthesize : bool) (decls_ctx : decls_ctx)
     try
       let body = [%add_loc] body_as_body_exn fdef.body in
       let ctx_resl, cc = eval_function_body config body.body ctx in
-      let el = List.map (fun (ctx, res) -> finish res ctx) ctx_resl in
-      (* Finish synthesizing *)
-      if synthesize then Some (cc el) else None
+      let finish_branch (ctx, res) = finish res ctx in
+      if synthesize then Some (cc (List.map finish_branch ctx_resl))
+      else (
+        List.iter (fun branch -> ignore (finish_branch branch)) ctx_resl;
+        None)
     with CFailure error ->
       let name = name_to_string () in
       let name_pattern =
