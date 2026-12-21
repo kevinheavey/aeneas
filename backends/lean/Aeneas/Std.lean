@@ -12,6 +12,7 @@ public import Aeneas.Std.IteratorPartition
 public import Aeneas.Std.IteratorQuantifiers
 public import Aeneas.Std.IteratorSumSpec
 public import Aeneas.Std.IteratorTrace
+public import Aeneas.Std.IteratorLast
 public import Aeneas.Std.ReversePosition
 public import Aeneas.Std.RangeClone
 public import Aeneas.Std.RangeBounds

@@ -1850,6 +1850,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorFold.lean", line: 10 *)
     mk_fun "core::iter::traits::iterator::Iterator::fold"
       "core.iter.traits.iterator.Iterator.fold.default";
+    (* file: "Aeneas/Std/IteratorLast.lean", line: 17 *)
+    mk_fun "core::iter::traits::iterator::Iterator::last"
+      "core.iter.traits.iterator.Iterator.last.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
@@ -2849,6 +2852,11 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
        @T>, &'a @T>}::fold"
       "core.slice.iter.IteratorSliceIter.fold";
+    (* file: "Aeneas/Std/IteratorLast.lean", line: 52 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::last"
+      "core.slice.iter.IteratorSliceIter.last";
     (* file: "Aeneas/Std/SliceIter.lean", line: 69 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
