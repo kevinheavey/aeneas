@@ -34,6 +34,7 @@ public import Aeneas.Std.SliceIter
 public import Aeneas.Std.SliceAdapters
 public import Aeneas.Std.SlicePattern
 public import Aeneas.Std.SlicePartition
+public import Aeneas.Std.SliceSearch
 public import Aeneas.Std.SliceSort
 public import Aeneas.Std.Std
 public import Aeneas.Std.String

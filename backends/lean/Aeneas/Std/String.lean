@@ -50,6 +50,49 @@ def core.str.traits.PartialEqStr.eq (a b : Str) : Result Bool := .ok (decide (a 
 def core.cmp.PartialEqStr : core.cmp.PartialEq Str Str where
   eq := core.str.traits.PartialEqStr.eq
 
+section
+open Result
+attribute [local implicit_reducible] Str
+
+/-- Rust orders strings lexicographically by their UTF-8 bytes, without
+normalization or case folding. -/
+@[expose, rust_fun "core::str::traits::{core::cmp::Ord<str>}::cmp"]
+def core.str.traits.OrdStr.cmp (a b : Str) : Result Ordering :=
+  ok (compare ((Slice.val a).map UScalar.val) ((Slice.val b).map UScalar.val))
+
+theorem core.str.traits.OrdStr.cmp_eq (a b : Str) :
+    cmp a b = ok .eq ↔ a = b := by
+  rw [cmp, Result.ok.injEq, _root_.Std.compare_eq_eq_iff_eq, List.map_inj_right (fun x y => UScalar.eq_of_val_eq)]
+  exact ⟨Slice.ext a b, fun h => congrArg Slice.val h⟩
+
+private theorem compare_bytes_lt (xs ys : List Nat) :
+    compare xs ys = .lt ↔ xs < ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp
+    | cons y ys =>
+      rcases lt_trichotomy x y with h | rfl | h
+      · simp [Nat.compare_eq_lt.mpr h, List.cons_lt_cons_iff, h]
+      · simp [ih]
+      · simp [Nat.compare_eq_gt.mpr h, List.cons_lt_cons_iff, h.ne', h.not_gt]
+
+theorem core.str.traits.OrdStr.cmp_lt (a b : Str) :
+    cmp a b = ok .lt ↔ (Slice.val a).map UScalar.val < (Slice.val b).map UScalar.val := by
+  rw [cmp, Result.ok.injEq, compare_bytes_lt]
+
+theorem core.str.traits.OrdStr.cmp_gt (a b : Str) :
+    cmp a b = ok .gt ↔ (Slice.val b).map UScalar.val < (Slice.val a).map UScalar.val := by
+  rw [cmp, Result.ok.injEq, ← compare_bytes_lt, _root_.Std.OrientedOrd.eq_swap, Ordering.swap_eq_gt]
+
+@[step]
+theorem core.str.traits.OrdStr.cmp_spec (a b : Str) :
+    cmp a b ⦃ o => o = compare ((Slice.val a).map UScalar.val) ((Slice.val b).map UScalar.val) ⦄ := by
+  simp [cmp]
+
+end
+
 /-- Aeneas erases the box. Copying a string into an owned allocation
 preserves all bytes, including embedded NULs. -/
 @[expose, rust_fun "alloc::boxed::convert::{core::convert::From<Box<str>, &'0 str>}::from"]

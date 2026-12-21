@@ -306,7 +306,7 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 15 *)
     mk_fun "alloc::alloc::{core::clone::Clone<alloc::alloc::Global>}::clone"
       "alloc.alloc.CloneGlobal.clone";
-    (* file: "Aeneas/Std/String.lean", line: 55 *)
+    (* file: "Aeneas/Std/String.lean", line: 98 *)
     mk_fun
       "alloc::boxed::convert::{core::convert::From<Box<str>, &'0 str>}::from"
       "alloc.boxed.FromStr.from";
@@ -2573,6 +2573,9 @@ let lean_builtin_funs =
     mk_fun "core::slice::{[@T]}::as_chunks" "core.slice.Slice.as_chunks";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 134 *)
     mk_fun "core::slice::{[@T]}::as_chunks_mut" "core.slice.Slice.as_chunks_mut";
+    (* file: "Aeneas/Std/SliceSearch.lean", line: 34 *)
+    mk_fun "core::slice::{[@T]}::binary_search_by"
+      "core.slice.Slice.binary_search_by";
     (* file: "Aeneas/Std/SliceIter.lean", line: 266 *)
     mk_fun "core::slice::{[@T]}::chunks_exact" "core.slice.Slice.chunks_exact";
     (* file: "Aeneas/Std/SliceIter.lean", line: 41 *)
@@ -2661,6 +2664,9 @@ let lean_builtin_funs =
       "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Chars<'a>, \
        char>}::next"
       "core.str.iter.IteratorChars.next";
+    (* file: "Aeneas/Std/String.lean", line: 59 *)
+    mk_fun "core::str::traits::{core::cmp::Ord<str>}::cmp"
+      "core.str.traits.OrdStr.cmp";
     (* file: "Aeneas/Std/String.lean", line: 46 *)
     mk_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"
       "core.str.traits.PartialEqStr.eq";
