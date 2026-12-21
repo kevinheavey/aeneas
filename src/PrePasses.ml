@@ -4120,6 +4120,85 @@ let model_str_patterns (crate : crate) : crate =
         reduced
       with Unsupported -> crate)
 
+(** Rustc initializes a promoted array of tuples with one temporary per element.
+    Interpreting each assignment with thousands of live locals repeatedly
+    traverses the same environment. Recover the constant operands for the entire
+    initializer at once. Only accept direct, single-use moves of scalar tuples
+    in order, followed by the shared reference and return. *)
+let fold_promoted_rows (crate : crate) (f : fun_decl) : fun_decl =
+  let exception Skip in
+  let require b = if not b then raise Skip in
+  let scalar = function
+    | Constant ({ kind = CInteger _ | CBool _ | CChar _; ty = TScalar _ } as c)
+      -> c
+    | _ -> raise Skip
+  in
+  let row elt (local : local) ((st : statement), op) =
+    match (st.kind, op) with
+    | ( Assign
+          ( ({ kind = PlaceLocal i; ty } as place),
+            Aggregate
+              ( AggregatedAdt (({ builtin = Some TTuple; _ } as tr), None, None),
+                args ) ),
+        Move src ) ->
+        require
+          (i = local.index && src = place && ty = local.local_ty && ty = elt
+         && ty = TAdt tr);
+        let fields = List.map scalar args in
+        require
+          (List.map (fun (v : constant_expr) -> v.ty) fields = tr.generics.types);
+        Constant { ty; kind = CAdt (None, fields) }
+    | _ -> raise Skip
+  in
+  let plain (l : local) =
+    l.borrowck_constraints = [] && l.drop_flag_for = None
+  in
+  try
+    match f.body with
+    | StructuredBody body
+      when body.locals.arg_count = 0
+           && fun_decl_is_anon_const_initializer crate.global_decls f -> (
+        match (body.locals.locals, List.rev body.body.statements) with
+        | ( ret :: arr :: (_ :: _ as temps),
+            ({ kind = Return; _ } as done_)
+            :: ({
+                  kind =
+                    Assign
+                      ( { kind = PlaceLocal result; _ },
+                        RvRef (src, BShared, Constant meta) );
+                  _;
+                } as borrow)
+            :: ({
+                  kind =
+                    Assign
+                      ( ({ kind = PlaceLocal dst; _ } as place),
+                        Aggregate
+                          ((AggregatedArray (elt, len, None) as agg), elems) );
+                  _;
+                } as construct)
+            :: rev_rows ) ->
+            require
+              (result = ret.index && dst = arr.index && src = place
+              && place.ty = TArray (elt, len, None)
+              && place.ty = arr.local_ty && meta = mk_unit_const
+              && List.for_all plain body.locals.locals);
+            let n = List.length temps in
+            require (List.length rev_rows = n && List.length elems = n);
+            let data =
+              List.map2 (row elt) temps (List.combine (List.rev rev_rows) elems)
+            in
+            let construct =
+              { construct with kind = Assign (place, Aggregate (agg, data)) }
+            in
+            let locals = { body.locals with locals = [ ret; arr ] } in
+            let block =
+              { body.body with statements = [ construct; borrow; done_ ] }
+            in
+            { f with body = StructuredBody { body with locals; body = block } }
+        | _ -> f)
+    | _ -> f
+  with Skip -> f
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in
@@ -4146,6 +4225,7 @@ let apply_passes (crate : crate) : crate =
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
+      ("fold_promoted_rows", fold_promoted_rows);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);

@@ -463,6 +463,22 @@ let eval_operand_value (config : config) (span : Meta.span) (op : operand)
               [%craise] span
                 ("Unsupported type for scalar constant: "
                ^ ty_to_string ctx cv.ty))
+      | CAdt (None, fields) -> (
+          match cv.ty with
+          | TAdt { builtin = Some TTuple; generics; _ } ->
+              let field (c : constant_expr) =
+                match (c.ty, c.kind) with
+                | TScalar ty, (CInteger _ | CChar _ | CBool _) ->
+                    literal_to_tvalue span ty (constant_expr_as_literal c) ctx
+                | _ -> [%craise] span "Expected a scalar tuple field"
+              in
+              let fields = List.map field fields in
+              [%cassert] span
+                (List.map (fun (v : tvalue) -> v.ty) fields = generics.types)
+                "Incorrect constant tuple field types";
+              let value = VAdt { variant_id = None; fields } in
+              ({ value; ty = cv.ty }, ctx, fun e -> e)
+          | _ -> [%craise] span "Expected a tuple constant")
       | CArray _ | CRepeat _ ->
           let values = scalar_array_elements span ctx cv in
           let sv = mk_fresh_symbolic_value span ctx cv.ty in

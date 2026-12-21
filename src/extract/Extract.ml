@@ -759,6 +759,70 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
       extract_expr ~inside:true arg1);
   if inside then F.pp_print_string fmt ")"
 
+(* Thousands of separate numeral bounds proofs dominate elaboration for
+   large constant tables. In Lean we can share the tuple expression and
+   give one natural number per row. Only encode fully literal fields of
+   fixed unsigned width. In particular, keep target-sized integers out. *)
+let lean_tuple_table (ty : ty) (rows : texpr list) =
+  let exception Skip in
+  let width = function
+    | TLiteral (TUInt k) ->
+        let bits =
+          match k with
+          | U8 -> 8
+          | U16 -> 16
+          | U32 -> 32
+          | U64 -> 64
+          | U128 -> 128
+          | Usize -> raise Skip
+        in
+        (k, bits)
+    | _ -> raise Skip
+  in
+  let pack (k, bits) (arg : texpr) high =
+    match arg.e with
+    | Const (VScalar (UnsignedInteger (n, v)))
+      when n = k && Z.sign v >= 0 && Z.numbits v <= bits ->
+        Z.logor v (Z.shift_left high bits)
+    | _ -> raise Skip
+  in
+  try
+    match ty with
+    | TAdt (TTuple, { types = _ :: _ :: _ as fields; _ })
+      when backend () = Lean && List.compare_length_with rows 32 >= 0 ->
+        let widths = List.map width fields in
+        let encode row =
+          let head, args = destruct_apps row in
+          match head.e with
+          | Qualif { id = AdtCons { adt_id = TTuple; _ }; _ }
+            when List.length args = List.length fields ->
+              List.fold_right2 pack widths args Z.zero
+          | _ -> raise Skip
+        in
+        Some (List.map snd widths, List.map encode rows)
+    | _ -> None
+  with Skip -> None
+
+let extract_lean_tuple_table fmt (widths, rows) =
+  let _, reads =
+    List.fold_left_map
+      (fun offset bits ->
+        ( offset + bits,
+          Printf.sprintf "Aeneas.Std.UScalar.field .U%d %d row" bits offset ))
+      0 widths
+  in
+  F.fprintf fmt
+    "(@[<hov 2>List.map (fun (row : Nat) =>@ (@[<hov>%a@]))@ [@[<hov>%a@]]@])@ \
+     (by rw [List.length_map]; decide +kernel)"
+    (F.pp_print_list
+       ~pp_sep:(fun fmt () -> F.fprintf fmt ",@ ")
+       F.pp_print_string)
+    reads
+    (F.pp_print_list
+       ~pp_sep:(fun fmt () -> F.fprintf fmt ",@ ")
+       (fun fmt n -> F.pp_print_string fmt (Z.to_string n)))
+    rows
+
 (** [inside]: controls the introduction of parentheses. See [extract_ty]
 
     TODO: replace the formatting boolean [inside] with something more general?
@@ -940,27 +1004,32 @@ and extract_array_or_slice (span : Meta.span) (ctx : extraction_ctx)
     extract_const_generic span ctx fmt ~inside:true
       (CgValue (VScalar (UnsignedInteger (Usize, Z.of_int (List.length args)))));
     F.pp_print_space fmt ();
-    F.pp_print_string fmt "[";
-    (* Close the box for `Array.mk T N [` *)
-    F.pp_close_box fmt ();
-    (* Print the values *)
-    let delimiter =
-      match backend () with
-      | Lean -> ","
-      | Coq | FStar | HOL4 -> ";"
-    in
-    F.pp_print_space fmt ();
-    F.pp_open_hovbox fmt 0;
-    Collections.List.iter_link
-      (fun () ->
-        F.pp_print_string fmt delimiter;
-        F.pp_print_space fmt ())
-      (extract_texpr span ctx fmt ~inside:false ~inside_do:false)
-      args;
-    (* Close the boxes *)
-    F.pp_close_box fmt ();
-    if args <> [] then F.pp_print_space fmt ();
-    F.pp_print_string fmt "]");
+    match lean_tuple_table args_ty args with
+    | Some table ->
+        F.pp_close_box fmt ();
+        extract_lean_tuple_table fmt table
+    | None ->
+        F.pp_print_string fmt "[";
+        (* Close the box for `Array.mk T N [` *)
+        F.pp_close_box fmt ();
+        (* Print the values *)
+        let delimiter =
+          match backend () with
+          | Lean -> ","
+          | Coq | FStar | HOL4 -> ";"
+        in
+        F.pp_print_space fmt ();
+        F.pp_open_hovbox fmt 0;
+        Collections.List.iter_link
+          (fun () ->
+            F.pp_print_string fmt delimiter;
+            F.pp_print_space fmt ())
+          (extract_texpr span ctx fmt ~inside:false ~inside_do:false)
+          args;
+        (* Close the boxes *)
+        F.pp_close_box fmt ();
+        if args <> [] then F.pp_print_space fmt ();
+        F.pp_print_string fmt "]");
   if need_paren then F.pp_print_string fmt ")";
   F.pp_close_box fmt ()
 

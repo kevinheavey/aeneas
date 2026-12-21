@@ -33,6 +33,7 @@ public import Aeneas.Std.Scalar.CheckedOps.NextMultiple
 public import Aeneas.Std.Scalar.NonZero
 public import Aeneas.Std.Scalar.NonZeroOps
 public import Aeneas.Std.Scalar.SaturatingMul
+public import Aeneas.Std.Scalar.TupleField
 public import Aeneas.Std.Scalar.WideConvert
 public import Aeneas.Std.Slice
 public import Aeneas.Std.FearlessSimd
