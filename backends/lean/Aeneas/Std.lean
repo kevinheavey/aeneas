@@ -44,6 +44,8 @@ public import Aeneas.Std.String
 public import Aeneas.Std.ChoiceAdapters
 public import Aeneas.Std.StringDef
 public import Aeneas.Std.StringBorrow
+public import Aeneas.Std.Cow
+public import Aeneas.Std.HashSet
 public import Aeneas.Std.StringIter
 public import Aeneas.Std.StringPattern
 public import Aeneas.Std.Target

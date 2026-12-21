@@ -23,6 +23,7 @@ package «tests» {}
 @[default_target] lean_lib BlanketImpl
 @[default_target] lean_lib BoolCmp
 @[default_target] lean_lib Borrow
+@[default_target] lean_lib BorrowedSet
 @[default_target] lean_lib Bst
 @[default_target] lean_lib Builtin
 @[default_target] lean_lib BuiltinAuto
@@ -40,6 +41,7 @@ package «tests» {}
 @[default_target] lean_lib ConstantsLean
 @[default_target] lean_lib ConstShadow
 @[default_target] lean_lib ConstTraitValues
+@[default_target] lean_lib CowOptions
 @[default_target] lean_lib CursorSharedProjection
 @[default_target] lean_lib Curve25519
 @[default_target] lean_lib DecimalParse

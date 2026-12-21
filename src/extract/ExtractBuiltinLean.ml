@@ -6,6 +6,9 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 12 *)
     mk_type "alloc::alloc::Global" "alloc.alloc.Global"
       ~kind:(KEnum [ ("Mk", Some "mk") ]);
+    (* file: "Aeneas/Std/Cow.lean", line: 23 *)
+    mk_type "alloc::borrow::Cow" "alloc.borrow.Cow"
+      ~kind:(KEnum [ ("Borrowed", Some "Borrowed"); ("Owned", Some "Owned") ]);
     (* file: "Aeneas/Std/BTreeMap.lean", line: 30 *)
     mk_type "alloc::collections::btree::map::BTreeMap"
       "alloc.collections.btree.map.BTreeMap"
@@ -299,6 +302,11 @@ let lean_builtin_types =
     mk_type "fearless_simd::generated::simd_types::u8x32" "FearlessSimd.Bytes32";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 15 *)
     mk_type "fearless_simd::generated::sse2::Sse2" "FearlessSimd.Sse2";
+    (* file: "Aeneas/Std/HashSet.lean", line: 14 *)
+    mk_type "std::collections::hash::set::HashSet"
+      "std.collections.hash.set.HashSet"
+      ~keep_params:(Some [ true; false; false ])
+      ~kind:(KStruct [ ("keys", Some "keys") ]);
   ]
 
 let lean_builtin_consts =
@@ -315,6 +323,11 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 15 *)
     mk_fun "alloc::alloc::{core::clone::Clone<alloc::alloc::Global>}::clone"
       "alloc.alloc.CloneGlobal.clone";
+    (* file: "Aeneas/Std/Cow.lean", line: 28 *)
+    mk_fun
+      "alloc::borrow::{core::ops::deref::Deref<alloc::borrow::Cow<'0, @B, @O>, \
+       @B>}::deref"
+      "alloc.borrow.Cow.deref";
     (* file: "Aeneas/Std/String.lean", line: 98 *)
     mk_fun
       "alloc::boxed::convert::{core::convert::From<Box<str>, &'0 str>}::from"
@@ -432,6 +445,19 @@ let lean_builtin_funs =
     mk_fun
       "alloc::str::{core::borrow::Borrow<alloc::string::String, str>}::borrow"
       "alloc.string.String.Insts.CoreBorrowBorrowStr.borrow";
+    (* file: "Aeneas/Std/Cow.lean", line: 58 *)
+    mk_fun
+      "alloc::string::{core::cmp::PartialEq<alloc::string::String, \
+       alloc::string::String>}::eq"
+      "alloc.string.String.Insts.CoreCmpPartialEqString.eq";
+    (* file: "Aeneas/Std/Cow.lean", line: 81 *)
+    mk_fun
+      "alloc::string::{core::cmp::PartialEq<alloc::string::String, str>}::eq"
+      "alloc.string.String.Insts.CoreCmpPartialEqStr.eq";
+    (* file: "Aeneas/Std/Cow.lean", line: 85 *)
+    mk_fun
+      "alloc::string::{core::cmp::PartialEq<alloc::string::String, str>}::ne"
+      "alloc.string.String.Insts.CoreCmpPartialEqStr.ne";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 34 *)
     mk_fun
       "alloc::string::{core::convert::From<alloc::string::String, &'0 \
@@ -2287,6 +2313,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 11 *)
     mk_fun "core::option::{core::option::Option<@T>}::and_then"
       "core.option.Option.and_then";
+    (* file: "Aeneas/Std/Cow.lean", line: 41 *)
+    mk_fun "core::option::{core::option::Option<@T>}::as_deref"
+      "core.option.Option.as_deref";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 40 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_mut"
       "core.option.Option.as_mut";
@@ -2846,12 +2875,23 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 58 *)
     mk_fun "fearless_simd::aeneas::words" "FearlessSimd.words";
+    (* file: "Aeneas/Std/HashSet.lean", line: 28 *)
+    mk_fun
+      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
+       @S, @A>}::contains"
+      "std.collections.hash.set.HashSet.contains"
+      ~keep_params:(Some [ true; false; false; true; false ])
+      ~keep_trait_clauses:(Some [ false; false; false; true; false; true ]);
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
 
 let lean_builtin_trait_decls =
   [
+    (* file: "Aeneas/Std/Cow.lean", line: 14 *)
+    mk_trait_decl "alloc::borrow::ToOwned" "alloc.borrow.ToOwned"
+      ~parent_clauses:[ "coreborrowBorrowInst" ]
+      ~methods:[ ("to_owned", "to_owned") ];
     (* file: "Aeneas/Std/BTreeMap.lean", line: 17 *)
     mk_trait_decl "core::alloc::AllocatorClone" "core.alloc.AllocatorClone"
       ~parent_clauses:[ "cloneCloneInst" ];
@@ -3076,6 +3116,9 @@ let lean_builtin_trait_decls =
 
 let lean_builtin_trait_impls =
   [
+    (* file: "Aeneas/Std/Cow.lean", line: 19 *)
+    mk_trait_impl "alloc::borrow::ToOwned<str, alloc::string::String>"
+      "Str.Insts.AllocBorrowToOwnedString";
     (* file: "Aeneas/Std/BTreeMap.lean", line: 21 *)
     mk_trait_impl "core::alloc::AllocatorClone<alloc::alloc::Global>"
       "core.alloc.AllocatorCloneGlobal";
@@ -3132,6 +3175,13 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::cmp::PartialEq<Box<@T>, Box<@T>>"
       "core.cmp.PartialEqBox"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Cow.lean", line: 63 *)
+    mk_trait_impl
+      "core::cmp::PartialEq<alloc::string::String, alloc::string::String>"
+      "alloc.string.String.Insts.CoreCmpPartialEqString";
+    (* file: "Aeneas/Std/Cow.lean", line: 90 *)
+    mk_trait_impl "core::cmp::PartialEq<alloc::string::String, str>"
+      "alloc.string.String.Insts.CoreCmpPartialEqStr";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 660 *)
     mk_trait_impl
       "core::cmp::PartialEq<alloc::vec::Vec<@T>, alloc::vec::Vec<@U>>"
@@ -3466,6 +3516,9 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::deref::Deref<Box<@T>, @T>"
       "core.ops.deref.DerefBoxInst"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/Cow.lean", line: 35 *)
+    mk_trait_impl "core::ops::deref::Deref<alloc::borrow::Cow<'0, @B, @O>, @B>"
+      "alloc.borrow.Cow.Deref";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 449 *)
     mk_trait_impl "core::ops::deref::Deref<alloc::vec::Vec<@T>, [@T]>"
       "core.ops.deref.DerefVec"

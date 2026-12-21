@@ -141,3 +141,66 @@ theorem collect (h : it.Yields i xs) (bound : xs.length ≤ Usize.max) :
 
 end Iterator.Yields
 end Aeneas.Std.core.iter.traits.iterator
+
+namespace Aeneas.Std.core.iter.traits.iterator.Iterator.Yields
+open Result
+variable {I T F : Type} {it : Iterator I T} {i : I} {xs : List T}
+
+/-- Starting at any position, including one past the end, a slice
+iterator yields the remaining elements and then stops. -/
+theorem ofSlice (s : Slice T) (n : Nat) :
+    (IteratorSliceIter T).Yields ⟨s,n⟩ (s.val.drop n) := by
+  generalize rest : s.val.drop n = ys
+  induction ys generalizing n with
+  | nil =>
+    have last : s.val.length ≤ n := List.drop_eq_nil_iff.mp rest
+    refine .nil (t := ⟨s,n⟩) ?_
+    change core.slice.iter.IteratorSliceIter.next _ = _
+    simp [core.slice.iter.IteratorSliceIter.next, Nat.not_lt.mpr last]
+  | cons x ys ih =>
+    have lt : n < s.val.length := by
+      have h := congrArg List.length rest
+      simp at h
+      omega
+    have atIndex : s.val[n]? = some x := by rw [← List.head?_drop, rest]; rfl
+    have tail : s.val.drop (n+1) = ys := by rw [← List.drop_drop, rest]; rfl
+    refine .cons (t := ⟨s,n+1⟩) ?_ (ih _ tail)
+    change core.slice.iter.IteratorSliceIter.next _ = _
+    simp [core.slice.iter.IteratorSliceIter.next,lt]
+    change s.val[n] = x
+    simpa [lt] using atIndex
+
+/-- Searching a finite run consumes through its first matching item.
+On failure the iterator has returned None, but it need not be fused. -/
+theorem find (h : it.Yields i xs) (fn : core.ops.function.FnMut F T Bool)
+    (f : F) (key : T → Bool) (call : ∀ x ∈ xs, fn.call_mut f x = ok (key x,f)) :
+    ∃ j, Iterator.find.default it fn i f = ok (xs.find? key,j) ∧
+      ((xs.find? key).isSome → it.Yields j ((xs.dropWhile (fun x => !key x)).tail)) := by
+  induction h with
+  | @nil s t stop =>
+    refine ⟨t,?_,by simp⟩
+    rw [Iterator.find.default,loop.eq_def]
+    simp [stop]
+  | @cons s t x xs step tail ih =>
+    simp only [List.forall_mem_cons] at call
+    cases hx : key x with
+    | true =>
+      refine ⟨t,?_,by simpa [hx] using tail⟩
+      rw [Iterator.find.default,loop.eq_def]
+      simp [step,call.1,hx]
+    | false =>
+      obtain ⟨j,run,after⟩ := ih call.2
+      refine ⟨j,?_,by simpa [hx] using after⟩
+      unfold Iterator.find.default at run ⊢
+      rw [loop.eq_def]
+      simp [step,call.1,hx,run]
+
+theorem any (h : it.Yields i xs) (fn : core.ops.function.FnMut F T Bool)
+    (f : F) (key : T → Bool) (call : ∀ x ∈ xs, fn.call_mut f x = ok (key x,f)) :
+    ∃ j, Iterator.any.default it fn i f = ok (xs.any key,j) ∧
+      (xs.any key → it.Yields j ((xs.dropWhile (fun x => !key x)).tail)) := by
+  obtain ⟨j,run,after⟩ := h.find fn f key call
+  rw [List.isSome_find?] at after
+  exact ⟨j,by simp [Iterator.any.default,run,List.isSome_find?],after⟩
+
+end Aeneas.Std.core.iter.traits.iterator.Iterator.Yields

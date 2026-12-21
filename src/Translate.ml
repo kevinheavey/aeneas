@@ -1121,6 +1121,145 @@ let export_trait_impl (fmt : Format.formatter) (_config : gen_config)
     Extract.extract_trait_impl ctx fmt ~is_rec trait_impl;
     EmitJson.record_trait_impl_if_enabled ctx trait_impl)
 
+(** Rust's type checker needs, e.g., the hasher and its methods to call
+    HashSet::contains. A Lean model may explicitly discard both the type and the
+    dictionary. Do not export axioms for dependencies reachable *only* through
+    these erased arguments. Work on the final list of groups, after translating
+    and checking the full crate. Keep local items, Charon roots, and entire
+    recursive groups, even if only one member is used. *)
+let filter_erased_dependencies (ctx : gen_ctx) : gen_ctx =
+  let open LlbcAstUtils in
+  let open Meta in
+  if
+    Config.backend () <> Lean
+    || TypeDeclId.TreeMap.is_empty ctx.types_filter_type_args_map
+       && FunDeclId.TreeMap.is_empty ctx.funs_filter_type_args_map
+       && FunDeclId.TreeMap.is_empty ctx.funs_filter_trait_clauses_map
+  then ctx
+  else
+    let crate = ctx.crate in
+    let groups = Option.get crate.declarations in
+    let peers =
+      List.fold_left
+        (fun map group ->
+          let ids = declaration_group_to_list group in
+          List.fold_left (fun map id -> AnyDeclIdMap.add id ids map) map ids)
+        AnyDeclIdMap.empty groups
+    in
+    let ids = List.concat_map declaration_group_to_list groups in
+    let root id =
+      match crate_get_item_meta crate id with
+      | Some m -> m.is_local || m.started_from
+      | None -> true
+    in
+    let reachable ~erase roots =
+      let seen = ref AnyDeclIdSet.empty in
+      let work = Queue.create () in
+      let add id =
+        if not (AnyDeclIdSet.mem id !seen) then (
+          seen := AnyDeclIdSet.add id !seen;
+          Queue.add id work)
+      in
+      let keep mask args =
+        match mask with
+        | Some mask when erase && List.compare_lengths mask args = 0 ->
+            List.filter_map
+              (function
+                | true, x -> Some x
+                | _ -> None)
+              (List.combine mask args)
+        | _ -> args
+      in
+      let visitor =
+        object
+          inherit [_] iter_crate as super
+          method! visit_type_decl_id () id = add (IdType id)
+          method! visit_fun_decl_id () id = add (IdFun id)
+          method! visit_global_decl_id () id = add (IdGlobal id)
+          method! visit_trait_decl_id () id = add (IdTraitDecl id)
+          method! visit_trait_impl_id () id = add (IdTraitImpl id)
+
+          method! visit_type_decl_ref env t =
+            let args = t.generics in
+            let types =
+              keep
+                (TypeDeclId.TreeMap.find_opt t.id ctx.types_filter_type_args_map)
+                args.types
+            in
+            super#visit_type_decl_ref env
+              { t with generics = { args with types } }
+
+          method! visit_fn_ptr env f =
+            match f.kind with
+            | Fun id ->
+                let args = f.generics in
+                let types =
+                  keep
+                    (FunDeclId.TreeMap.find_opt id ctx.funs_filter_type_args_map)
+                    args.types
+                in
+                let trait_refs =
+                  keep
+                    (FunDeclId.TreeMap.find_opt id
+                       ctx.funs_filter_trait_clauses_map)
+                    args.trait_refs
+                in
+                super#visit_fn_ptr env
+                  { f with generics = { args with types; trait_refs } }
+            | TraitMethod _ -> super#visit_fn_ptr env f
+        end
+      in
+      List.iter add roots;
+      Option.iter (visitor#visit_fun_decl_ref ()) crate.entry_point;
+      while not (Queue.is_empty work) do
+        let id = Queue.take work in
+        Option.iter (List.iter add) (AnyDeclIdMap.find_opt id peers);
+        match id with
+        | IdType t ->
+            Option.iter
+              (visitor#visit_type_decl ())
+              (TypeDecls.find_opt t crate.type_decls)
+        | IdFun f ->
+            (* A modeled function's Rust signature may itself mention
+               the discarded constraints. Its actuals were visited above. *)
+            if
+              not
+                (erase
+                && FunDeclId.TreeMap.mem f ctx.funs_filter_trait_clauses_map)
+            then
+              Option.iter
+                (visitor#visit_fun_decl ())
+                (FunDecls.find_opt f crate.fun_decls)
+        | IdGlobal g ->
+            Option.iter
+              (visitor#visit_global_decl ())
+              (GlobalDecls.find_opt g crate.global_decls)
+        | IdTraitDecl t ->
+            Option.iter
+              (visitor#visit_trait_decl ())
+              (TraitDecls.find_opt t crate.trait_decls)
+        | IdTraitImpl i ->
+            Option.iter
+              (visitor#visit_trait_impl ())
+              (TraitImpls.find_opt i crate.trait_impls)
+      done;
+      !seen
+    in
+    let roots = List.filter root ids in
+    (* Unrelated external declarations may have been selected independently. *)
+    let full = reachable ~erase:false roots in
+    let extra = List.filter (fun id -> not (AnyDeclIdSet.mem id full)) ids in
+    let used = reachable ~erase:true (extra @ roots) in
+    let keep g =
+      List.exists
+        (fun id -> AnyDeclIdSet.mem id used)
+        (declaration_group_to_list g)
+    in
+    {
+      ctx with
+      crate = { crate with declarations = Some (List.filter keep groups) };
+    }
+
 (** A generic utility to generate the extracted definitions: as we may want to
     split the definitions between different files (or not), we can control what
     is precisely extracted. *)
@@ -1773,6 +1912,7 @@ let extract_translated_crate ?external_class (filename : string)
       ctx trans_trait_impls
   in
 
+  let ctx = filter_erased_dependencies ctx in
   let module_delimiter =
     match Config.backend () with
     | FStar -> "."
