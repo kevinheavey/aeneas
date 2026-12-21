@@ -2399,29 +2399,29 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
     end
   in
 
+  let check_loan bid =
+    match fst (ctx_lookup_loan span ek_all bid ctx) with
+    | AbsId abs_id when AbsId.Set.mem abs_id fixed_abs_ids -> raise Found
+    | AbsId _ | LocalId _ | DummyVarId _ -> ()
+  in
   let visit_borrows =
     object
       inherit [_] iter_eval_ctx as super
 
-      method! visit_borrow_content _ _ =
-        (* We can get there through shared loans: let's just ignore it for now
-           (this function should be used to explore abstractions which don't
-           have remaining loans - see its use below) *)
-        [%internal_error] span
+      (* The value of an ended shared loan can still contain concrete
+         borrows, e.g. when indexing a slice of shared references. Shared
+         borrows do not give values back. Check every nested mutable borrow
+         just like its abstract counterpart before simplifying the branch. *)
+      method! visit_borrow_content env bc =
+        (match bc with
+        | VMutBorrow (bid, _) -> check_loan bid
+        | VSharedBorrow _ | VReservedMutBorrow _ -> ());
+        super#visit_borrow_content env bc
 
       method! visit_aborrow_content env lc =
         super#visit_aborrow_content env lc;
         match lc with
-        | AMutBorrow (_, bid, _) ->
-            (* Lookup the loan *)
-            let abs_or_var, _ = ctx_lookup_loan span ek_all bid ctx in
-            begin
-              match abs_or_var with
-              | AbsId abs_id ->
-                  if AbsId.Set.mem abs_id fixed_abs_ids then raise Found else ()
-              | LocalId _ | DummyVarId _ -> ()
-            end;
-            super#visit_aborrow_content env lc
+        | AMutBorrow (_, bid, _) -> check_loan bid
         | ASharedBorrow _
         | AIgnoredMutBorrow _
         | AEndedMutBorrow _

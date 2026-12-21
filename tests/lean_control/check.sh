@@ -102,6 +102,12 @@ fi
     --crate-name borrowed --crate-type lib --edition 2024 borrowed.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/borrowed.llbc"
+# An outer shared loan may contain a concrete mutable borrow.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/rows.llbc" -- \
+    --crate-name rows --crate-type lib --edition 2024 rows.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
+    -dest "$tmp/out" "$tmp/rows.llbc"
+cp RowProofs.lean "$tmp/out/"
 # Dependency roots selected by name must survive trait-call simplification,
 # even when there is no incoming edge from the local crate.
 rustc --crate-name dep --crate-type lib --edition 2024 -Zalways-encode-mir \
@@ -165,3 +171,5 @@ for file in Calls/{Types,FunsExternal,Funs}; do
     "$lean" -DwarningAsError=true -o "$file.olean" "$file.lean"
 done
 "$lean" -DwarningAsError=true CallProofs.lean
+"$lean" -DwarningAsError=true -o Rows.olean Rows.lean
+"$lean" -DwarningAsError=true RowProofs.lean
