@@ -134,3 +134,22 @@ pub fn count_names(t: &Names<'_>) -> usize {
     let names = &t.names;
     if enabled(t) { names.len() } else { 0 }
 }
+
+// The same lifetime occurs on a reference and inside its referent.
+// Joining an unexpanded Option with None must not split that region.
+pub fn select_optional<'a>(flag: bool, input: Option<&'a S<'a>>) -> u8 {
+    let selected = if flag { input } else { None };
+    match selected {
+        Some(s) => *s.r,
+        None => 9,
+    }
+}
+
+#[verify::test]
+pub fn select_optional_test() {
+    let s = S { r: &3 };
+    assert!(select_optional(true, Some(&s)) == 3);
+    assert!(select_optional(false, Some(&s)) == 9);
+    assert!(select_optional(true, None) == 9);
+    assert!(select_optional(false, None) == 9);
+}

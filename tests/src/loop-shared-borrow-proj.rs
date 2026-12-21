@@ -89,3 +89,60 @@ pub fn count_pages(pages: &Pages<'_>, n: usize) -> usize {
     }
     sum
 }
+
+#[derive(Clone, Copy)]
+pub struct Request<'a, 'b> {
+    pub pages: &'a Pages<'b>,
+    pub fallback: usize,
+}
+
+fn selected(request: Request<'_, '_>) -> usize {
+    if request.pages.ready {
+        page_count(request.pages)
+    } else {
+        request.fallback
+    }
+}
+
+// The request is passed by value, but its shared reference freezes the
+// inner mutable slices. A backward function is needed only for dst.
+pub fn store(dst: &mut [u8], request: Request<'_, '_>) {
+    if !dst.is_empty() {
+        dst[0] = selected(request) as u8;
+    }
+}
+
+pub struct ReadOnly<'a, T> {
+    pub values: &'a Vec<T>,
+    pub count: usize,
+}
+
+pub fn count_only(request: ReadOnly<'_, &mut u32>) -> usize {
+    request.count
+}
+
+pub struct Write<T> {
+    pub value: T,
+}
+
+pub fn update(request: Write<&mut u32>) {
+    *request.value = 9;
+}
+
+#[verify::test]
+pub fn write_test() {
+    let mut value = 3;
+    update(Write { value: &mut value });
+    assert!(value == 9);
+}
+
+// Indexing the vector borrows a mutable slice through a shared loan.
+// Reborrowing the whole Pages at the branch must not duplicate that
+// borrow or leave it unregistered in an ended shared loan.
+pub fn inspect(pages: &Pages<'_>, n: usize, value: u32) -> u32 {
+    if pages.ready && pages.entries[n][0] == 0 {
+        return 0;
+    }
+    let x = if value == 0 { page_count(pages) as u32 } else { value };
+    x.wrapping_add(pages.entries[n][1])
+}

@@ -1255,8 +1255,8 @@ let loop_join_break_ctxs (config : config) (span : Meta.span)
 
 (** TODO: this is a bit of a hack: remove once the avalues are properly
     destructured. *)
-let destructure_shared_loans (span : Meta.span) (fixed_aids : AbsId.Set.t) :
-    cm_fun =
+let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
+    (fixed_aids : AbsId.Set.t) : cm_fun =
  fun ctx ->
   let bindings = ref [] in
 
@@ -1300,11 +1300,15 @@ let destructure_shared_loans (span : Meta.span) (fixed_aids : AbsId.Set.t) :
           | VSharedLoan (lid, sv) ->
               let sv, avl = destructure_value abs sv in
               let ty = sv.ty in
-              [%cassert] span
-                (not
-                   (TypesUtils.ty_has_borrows (Some span)
-                      ctx.type_ctx.type_infos ty))
-                "Not implemented";
+              (* We can split out this loan only when copying its
+                 payload cannot duplicate a borrow. Concrete types can
+                 contain erased lifetimes, which the region analysis
+                 cannot assign to an abstraction. Leave the branches
+                 separate in that case. *)
+              [%cassert_recover] recoverable span
+                (not (ty_has_erased_regions ty)
+                && not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
+                "Cannot split a shared loan containing nested borrows";
               let ref_ty = TRef (abs_pick_region span abs, ty, RShared) in
               let child = ValuesUtils.mk_aignored span ty None in
               let av = ALoan (ASharedLoan (PNone, lid, copy_value sv, child)) in
@@ -1341,6 +1345,12 @@ let destructure_shared_loans (span : Meta.span) (fixed_aids : AbsId.Set.t) :
                   avl0 @ avl1 )
             | AEndedSharedLoan (sv, child) ->
                 let sv, avl0 = destructure_value abs sv in
+                (* An ended loan has no marker for the borrows inside
+                   its payload. The reduction immediately following this
+                   pass cannot register these in its borrow maps. *)
+                [%cassert_recover] recoverable span
+                  (not (tvalue_has_loans_or_borrows (Some span) ctx sv))
+                  "Cannot join borrows inside an ended shared loan";
                 let child, avl1 = destructure_avalue abs child in
                 (AEndedSharedLoan (sv, child), avl0 @ avl1)
             | AIgnoredMutLoan (lid, child) ->
@@ -1455,7 +1465,7 @@ let match_ctx_with_target (config : config) (span : Meta.span)
      We destructure the shared loans in the abstractions which appear in
      [tgt_ctx] but not [src_ctx]. TODO: generalize. *)
   let tgt_ctx, cc =
-    comp cc (destructure_shared_loans span fixed_aids tgt_ctx)
+    comp cc (destructure_shared_loans span ~recoverable fixed_aids tgt_ctx)
   in
   [%ltrace
     "- tgt_ctx after simplify_ended_shared_loans:\n"
@@ -1620,7 +1630,7 @@ let match_ctx_with_target (config : config) (span : Meta.span)
         joined_ctx
     with
     | Some ctx -> ctx
-    | None -> [%craise] span "Could not match the contexts"
+    | None -> [%craise_recover] recoverable span "Could not match the contexts"
   in
   [%ltrace
     "The match was successful:" ^ "\n\n- src_ctx: "

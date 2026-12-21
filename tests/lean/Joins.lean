@@ -116,4 +116,36 @@ def shared_integer_scrutinee
   then ok 1#u32
   else ok 0#u32
 
+/-- [joins::Aggregate]
+    Source: 'tests/src/joins.rs', lines 87:0-93:1
+    Visibility: public -/
+structure Aggregate where
+  labels : Slice Std.U8
+  records : alloc.vec.Vec (Slice Std.U8)
+  cached : Option (Slice Std.U8)
+  written : Bool
+  base : Std.U32
+
+/-- [joins::offset]:
+    Source: 'tests/src/joins.rs', lines 95:0-97:1 -/
+def offset (a : Aggregate) : Result Std.U32 := do
+  ok a.base
+
+/-- [joins::shared_aggregate]:
+    Source: 'tests/src/joins.rs', lines 99:0-104:1
+    Visibility: public -/
+def shared_aggregate
+  (a : Aggregate) (first : Bool) (extra : Bool) : Result Std.U32 := do
+  let n ← if first
+            then ok 12#u32
+            else ok 17#u32
+  let n1 ← if extra
+             then ok 9#u32
+             else ok 13#u32
+  let n2 ← if a.written
+             then ok n
+             else ok n1
+  let i ← offset a
+  ok (core.num.U32.wrapping_add i n2)
+
 end joins

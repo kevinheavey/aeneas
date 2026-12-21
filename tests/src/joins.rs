@@ -80,3 +80,44 @@ fn shared_integer_scrutinee(n: &u8, x: u32, y: u32) -> u32 {
         0
     }
 }
+
+// The shared aggregate is the same in every arm. The concrete reference,
+// the nested symbolic option and the frozen mutable entries must survive
+// the joins without introducing a backward result or duplicating the tail.
+pub struct Aggregate<'a> {
+    pub labels: &'a [u8],
+    pub records: Vec<&'a mut [u8]>,
+    pub cached: Option<&'a [&'a u8]>,
+    pub written: bool,
+    pub base: u32,
+}
+
+fn offset(a: &Aggregate<'_>) -> u32 {
+    a.base
+}
+
+pub fn shared_aggregate(a: &Aggregate<'_>, first: bool, extra: bool) -> u32 {
+    let x = if first { 12 } else { 17 };
+    let y = if extra { 9 } else { 13 };
+    let n = if a.written { x } else { y };
+    offset(a).wrapping_add(n)
+}
+
+#[test]
+fn check_shared_aggregate() {
+    let mut page = [5];
+    let mut a = Aggregate {
+        labels: &[1, 2],
+        records: vec![&mut page],
+        cached: None,
+        written: true,
+        base: 4,
+    };
+    assert_eq!(shared_aggregate(&a, true, false), 16);
+    assert_eq!(shared_aggregate(&a, false, true), 21);
+    a.written = false;
+    assert_eq!(shared_aggregate(&a, false, true), 13);
+    assert_eq!(shared_aggregate(&a, true, false), 17);
+    a.records[0][0] = 7;
+    assert_eq!(page, [7]);
+}

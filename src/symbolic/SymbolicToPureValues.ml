@@ -238,8 +238,12 @@ let compute_tavalue_proj_kind span type_infos (abs_regions : T.region_set)
           | AIgnoredSharedLoan _ -> ()
           | AMutLoan _ | AEndedMutLoan _ -> set_has_mut_loans level
         end;
-        (* Continue exploring as a sanity check: we want to make sure we don't find borrows *)
-        super#visit_ALoan (level, ty) lc
+        (* Shared loans have no mutable continuation. In particular the
+           projection inside an ignored shared loan is frozen, just as
+           in aloan_content_to_consumed_aux below. *)
+        match lc with
+        | ASharedLoan _ | AEndedSharedLoan _ | AIgnoredSharedLoan _ -> ()
+        | _ -> super#visit_ALoan (level, ty) lc
 
       method! visit_ABorrow (level, ty) bc =
         set_has_borrows level;

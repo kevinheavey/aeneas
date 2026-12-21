@@ -37,6 +37,16 @@ type type_borrows_info = {
 }
 [@@deriving show]
 
+(** Paths that can contribute to a backward function. A shared reference
+    stops a path, even if a field below it contains mutable references.
+    Keep the syntactic borrow information separately for lifetime analysis. *)
+type write_paths = {
+  regions : RegionId.Set.t;
+  static : bool;
+  params : TypeVarId.Set.t;
+}
+[@@deriving show]
+
 (** Generic definition *)
 type 'p g_type_info = {
   borrows_info : type_borrows_info;
@@ -46,6 +56,7 @@ type 'p g_type_info = {
       (** If true, it means the type is a record that we should extract as a
           tuple. This field is only valid for type declarations. *)
   has_regions : bool;
+  paths : write_paths;
   mut_regions : RegionId.Set.t;
       (** The set of regions used in mutable borrows *)
   is_rec : bool;  (** This field is only meaningful for type definitions *)
@@ -97,6 +108,7 @@ let initialize_g_type_info (is_tuple_struct : bool) ~(is_rec : bool)
     borrows_info = type_borrows_info_init;
     is_tuple_struct;
     param_infos;
+    paths = { regions = mut_regions; static = false; params = TypeVarId.Set.empty };
     mut_regions;
     is_rec;
     has_regions;
@@ -176,8 +188,19 @@ let initialize_type_decl_info (span : Meta.span option) (crate : crate)
             mut_regions)
     | _ -> RegionId.Set.empty
   in
-  initialize_g_type_info is_tuple_struct ~is_rec ~has_regions ~mut_regions
-    param_infos
+  let info =
+    initialize_g_type_info is_tuple_struct ~is_rec ~has_regions ~mut_regions
+      param_infos
+  in
+  match def.kind with
+  | Opaque ->
+      (* Conservatively propagate writes through all opaque parameters. *)
+      let params =
+        TypeVarId.Set.of_list
+          (List.map (fun (p : type_param) -> p.index) def.generics.types)
+      in
+      { info with paths = { info.paths with params } }
+  | _ -> info
 
 let type_decl_info_to_partial_type_info (info : type_decl_info) :
     partial_type_info =
@@ -185,6 +208,7 @@ let type_decl_info_to_partial_type_info (info : type_decl_info) :
     borrows_info = info.borrows_info;
     is_tuple_struct = info.is_tuple_struct;
     param_infos = Some info.param_infos;
+    paths = info.paths;
     mut_regions = info.mut_regions;
     is_rec = info.is_rec;
     has_regions = info.has_regions;
@@ -196,6 +220,7 @@ let partial_type_info_to_type_decl_info (info : partial_type_info) :
     borrows_info = info.borrows_info;
     is_tuple_struct = info.is_tuple_struct;
     param_infos = Option.get info.param_infos;
+    paths = info.paths;
     mut_regions = info.mut_regions;
     is_rec = info.is_rec;
     has_regions = info.has_regions;
@@ -225,7 +250,7 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
   in
   let r_is_static (r : region) : bool = r = RStatic in
   let update_mut_regions_with_rid mut_regions rid =
-    if RegionId.Set.mem rid mut_regions then ty_info.mut_regions
+    if RegionId.Set.mem rid mut_regions then mut_regions
     else (
       updated := true;
       RegionId.Set.add rid mut_regions)
@@ -390,8 +415,29 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
           [%silent_unwrap_opt_span] span
             (TypeDeclId.TreeMap.find_opt adt_id infos)
         in
-        (* Update the type info with the information from the adt *)
-        let ty_info = update_ty_info ty_info None adt_info.borrows_info in
+        (* The summary describes the fields of the ADT in isolation.
+           Account for the path to this occurrence too: in e.g.
+           [Option<&Header<'a>>] the reference to Header nests the
+           borrows in its fields. Otherwise a join with None may introduce
+           independent projections for two occurrences of the same region. *)
+        let fields = adt_info.borrows_info in
+        let contains_borrow = fields.contains_borrow || adt_info.has_regions in
+        let fields =
+          {
+            fields with
+            contains_borrow;
+            contains_nested_borrows =
+              fields.contains_nested_borrows
+              || (expl_info.under_borrow && contains_borrow);
+            contains_borrow_under_mut =
+              fields.contains_borrow_under_mut
+              || (expl_info.under_mut_borrow && contains_borrow);
+            contains_nested_mut =
+              fields.contains_nested_mut
+              || (expl_info.under_mut_borrow && fields.contains_mut_borrow);
+          }
+        in
+        let ty_info = update_ty_info ty_info None fields in
         (* Check if there are regions, and if 'static appears in the region
            parameters (and is used for mutable borrows) *)
         let found_static = List.exists r_is_static generics.regions in
@@ -405,8 +451,6 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
         let borrows_info =
           {
             borrows_info with
-            contains_borrow =
-              borrows_info.contains_borrow || adt_info.has_regions;
             contains_static =
               check_update_bool borrows_info.contains_static found_static;
             contains_static_mut =
@@ -528,6 +572,59 @@ let type_decl_is_opaque (d : type_decl) : bool =
   | Opaque -> true
   | _ -> false
 
+(** Follow references, fields and generic arguments that may be updated.
+    A parameter may occur both directly and below a shared reference. In
+    that case the direct occurrence still requires a backward result. *)
+let iter_write_paths (infos : type_infos) ~region ~param (ty : ty) : unit =
+  let visitor =
+    object
+      inherit [_] iter_ty as super
+
+      method! visit_TRef env r ty kind =
+        match kind with
+        | RShared -> ()
+        | RMut ->
+            region r;
+            super#visit_TRef env r ty kind
+
+      method! visit_TVar _ v =
+        match v with Free i -> param i | Bound _ -> ()
+
+      method! visit_TAdt env tref =
+        match tref.builtin with
+        | Some (TTuple | TBox | TStr) -> super#visit_TAdt env tref
+        | None ->
+            let paths = (TypeDeclId.TreeMap.find tref.id infos).paths in
+            if paths.static then region RStatic;
+            RegionId.iteri
+              (fun i r -> if RegionId.Set.mem i paths.regions then region r)
+              tref.generics.regions;
+            TypeVarId.iteri
+              (fun i ty ->
+                if TypeVarId.Set.mem i paths.params then super#visit_ty env ty)
+              tref.generics.types
+    end
+  in
+  visitor#visit_ty () ty
+
+let collect_write_paths updated infos paths fields =
+  let regions = ref paths.regions in
+  let params = ref paths.params in
+  let static = ref paths.static in
+  let region = function
+    | RVar (Free r) -> regions := RegionId.Set.add r !regions
+    | RStatic -> static := true
+    | _ -> ()
+  in
+  let param i = params := TypeVarId.Set.add i !params in
+  List.iter (iter_write_paths infos ~region ~param) fields;
+  if
+    !static <> paths.static
+    || not (RegionId.Set.equal !regions paths.regions)
+    || not (TypeVarId.Set.equal !params paths.params)
+  then updated := true;
+  { regions = !regions; params = !params; static = !static }
+
 let analyze_type_decl (updated : bool ref) (infos : type_infos)
     (def : type_decl) : type_infos =
   (* We analyze the type declaration only if it is not opaque (we need to explore
@@ -561,6 +658,10 @@ let analyze_type_decl (updated : bool ref) (infos : type_infos)
         type_decl_info fields_tys
     in
     let type_decl_info = partial_type_info_to_type_decl_info type_decl_info in
+    let paths =
+      collect_write_paths updated infos type_decl_info.paths fields_tys
+    in
+    let type_decl_info = { type_decl_info with paths } in
     (* Update the information for the type definition we explored *)
     let infos = TypeDeclId.TreeMap.add def.def_id type_decl_info infos in
     (* Return *)

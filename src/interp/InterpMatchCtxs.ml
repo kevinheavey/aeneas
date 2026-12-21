@@ -361,6 +361,23 @@ let rec match_types (span : Meta.span) ~(recover : bool) (ctx0 : eval_ctx)
 module MakeMatcher (M : PrimMatcher) : Matcher = struct
   let span = M.span
 
+  (* A shared loan can contain both concrete shared borrows and
+     symbols whose types contain mutable references. The latter are
+     frozen, just as in a shared loan containing only a symbol. *)
+  let only_shared_borrows v =
+    let visitor =
+      object
+        inherit [_] iter_tvalue
+        method! visit_loan_content _ _ = raise Found
+        method! visit_VMutBorrow _ _ = raise Found
+        method! visit_VReservedMutBorrow _ _ = raise Found
+      end
+    in
+    try
+      visitor#visit_tvalue () v;
+      true
+    with Found -> false
+
   let rec match_tvalues (ctx0 : eval_ctx) (ctx1 : eval_ctx) (v0 : tvalue)
       (v1 : tvalue) : tvalue =
     [%ldebug
@@ -439,14 +456,20 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             [%craise_recover] M.recover M.span "Unimplemented"
       end
     | VSymbolic sv0, VSymbolic sv1 ->
-        [%cassert_recover] M.recover M.span
-          (not
-             (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos v0.ty))
-          "Nested borrows are not supported yet.";
-        [%cassert_recover] M.recover M.span
-          (not
-             (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos v1.ty))
-          "Nested borrows are not supported yet.";
+        (* A symbol carried unchanged through both arms needs no new
+           projections, even if its type has nested borrows. Still run
+           the matcher to register and check its identity mapping. *)
+        if sv0 <> sv1 then (
+          [%cassert_recover] M.recover M.span
+            (not
+               (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
+                  v0.ty))
+            "Nested borrows are not supported yet.";
+          [%cassert_recover] M.recover M.span
+            (not
+               (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
+                  v1.ty))
+            "Nested borrows are not supported yet.");
         (* Match *)
         let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
         { v1 with value = VSymbolic sv }
@@ -570,14 +593,7 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             let av = match_arec av0 av1 in
             [%sanity_check_recover] M.recover M.span
               ((not (value_has_borrows sv.value))
-              || sv0 = sv1
-                 && (not (concrete_loans_in_value sv))
-                 && (not (reserved_in_value sv))
-                 (* Matching the same symbol under the same shared
-                    loan cannot thaw a hidden mutable borrow. Continue
-                    to exclude concrete mutable and reserved borrows. *)
-                 && ((not (concrete_borrows_in_value sv))
-                    || not (value_has_mut_borrows (Some M.span) ctx0 sv.value)));
+              || (sv0 = sv1 && only_shared_borrows sv));
             M.match_ashared_loans match_rec ctx0 ctx1 v0.ty pm0 id0 sv0 av0
               v1.ty pm1 id1 sv1 av1 ty sv av
         | AEndedSharedLoan (sv0, av0), AEndedSharedLoan (sv1, av1) ->

@@ -162,4 +162,122 @@ def count_pages (pages : Pages) (n : Std.Usize) : Result Std.Usize := do
   count_pages_loop { start := 0#usize, «end» := n } pages.entries pages.ready
     0#usize
 
+/-- [loop_shared_borrow_proj::Request]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 94:0-97:1
+    Visibility: public -/
+structure Request where
+  pages : Pages
+  fallback : Std.Usize
+
+/-- [loop_shared_borrow_proj::{impl core::clone::Clone for loop_shared_borrow_proj::Request<'a, 'b>}::clone]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 93:9-93:14
+    Visibility: public -/
+def Request.Insts.CoreCloneClone.clone (self : Request) : Result Request := do
+  ok self
+
+/-- Trait implementation: [loop_shared_borrow_proj::{impl core::clone::Clone for loop_shared_borrow_proj::Request<'a, 'b>}]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 93:9-93:14 -/
+@[reducible]
+def Request.Insts.CoreCloneClone : core.clone.Clone Request := {
+  clone := Request.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [loop_shared_borrow_proj::{impl core::marker::Copy for loop_shared_borrow_proj::Request<'a, 'b>}]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 93:16-93:20 -/
+@[reducible]
+def Request.Insts.CoreMarkerCopy : core.marker.Copy Request := {
+  cloneInst := Request.Insts.CoreCloneClone
+}
+
+/-- [loop_shared_borrow_proj::selected]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 99:0-105:1 -/
+def selected (request : Request) : Result Std.Usize := do
+  if request.pages.ready
+  then page_count request.pages
+  else ok request.fallback
+
+/-- [loop_shared_borrow_proj::store]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 109:0-113:1
+    Visibility: public -/
+def store
+  (dst : Slice Std.U8) (request : Request) : Result (Slice Std.U8) := do
+  let b ← core.slice.Slice.is_empty dst
+  if b
+  then ok dst
+  else
+    let i ← selected request
+    let i1 ← lift (UScalar.cast .U8 i)
+    Slice.update dst 0#usize i1
+
+/-- [loop_shared_borrow_proj::ReadOnly]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 115:0-118:1
+    Visibility: public -/
+structure ReadOnly (T : Type _) where
+  values : alloc.vec.Vec T
+  count : Std.Usize
+
+/-- [loop_shared_borrow_proj::count_only]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 120:0-122:1
+    Visibility: public -/
+def count_only (request : ReadOnly Std.U32) : Result Std.Usize := do
+  ok request.count
+
+/-- [loop_shared_borrow_proj::Write]
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 124:0-126:1
+    Visibility: public -/
+structure Write (T : Type _) where
+  value : T
+
+/-- [loop_shared_borrow_proj::update]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 128:0-130:1
+    Visibility: public -/
+def update (request : Write Std.U32) : Result (Write Std.U32) := do
+  ok { value := 9#u32 }
+
+/-- [loop_shared_borrow_proj::write_test]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 133:0-137:1
+    Visibility: public -/
+def write_test : Result Unit := do
+  let w ← update { value := 3#u32 }
+  massert (w.value = 9#u32)
+
+/- Unit test for [loop_shared_borrow_proj::write_test] -/
+#guard (write_test).reducesTo ()
+
+/-- [loop_shared_borrow_proj::inspect]:
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 142:0-148:1
+    Visibility: public -/
+def inspect
+  (pages : Pages) (n : Std.Usize) (value : Std.U32) : Result Std.U32 := do
+  if pages.ready
+  then
+    let s ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice
+        Std.U32)) pages.entries n
+    let i ← Slice.index_usize s 0#usize
+    if i = 0#u32
+    then ok 0#u32
+    else
+      if value = 0#u32
+      then
+        let i1 ← page_count pages
+        let x ← lift (UScalar.cast .U32 i1)
+        let i2 ← Slice.index_usize s 1#usize
+        ok (core.num.U32.wrapping_add x i2)
+      else
+        let i1 ← Slice.index_usize s 1#usize
+        ok (core.num.U32.wrapping_add value i1)
+  else
+    let x ←
+      if value = 0#u32
+      then do
+           let i ← page_count pages
+           ok (UScalar.cast .U32 i)
+      else ok value
+    let s ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice
+        Std.U32)) pages.entries n
+    let i ← Slice.index_usize s 1#usize
+    ok (core.num.U32.wrapping_add x i)
+
 end loop_shared_borrow_proj

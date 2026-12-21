@@ -378,96 +378,26 @@ let ty_has_borrow_under_mut span (infos : TypesAnalysis.type_infos) (ty : ty) :
   let info = TypesAnalysis.analyze_ty span infos ty in
   info.TypesAnalysis.contains_borrow_under_mut
 
-(** Check if a {!type:Charon.Types.ty} contains a mutable borrow which uses a
-    region from a given set.
-
-    We take into account the static mutable borrows hidden in ADTs (see
-    {!adt_has_hidden_static}). *)
+(** Check for a mutable borrow reachable without crossing a shared
+    reference. This includes writes via instantiated type parameters. *)
 let ty_has_mut_borrow_for_region_in_pred (infos : TypesAnalysis.type_infos)
     (pred : region -> bool) (ty : ty) : bool =
-  let obj =
-    object
-      inherit [_] iter_ty as super
-
-      method! visit_TRef env r ty rkind =
-        begin
-          match rkind with
-          | RMut -> if pred r then raise Found
-          | RShared -> ()
-        end;
-        super#visit_TRef env r ty rkind
-
-      method! visit_TAdt env tref =
-        (* Lookup the information for this ADT *)
-        begin
-          match tref.builtin with
-          | Some (TTuple | TBox | TStr) -> ()
-          | None ->
-              let info = TypeDeclId.TreeMap.find tref.id infos in
-              if info.borrows_info.contains_static_mut && pred RStatic then
-                raise Found;
-              RegionId.iteri
-                (fun adt_rid r ->
-                  if RegionId.Set.mem adt_rid info.mut_regions && pred r then
-                    raise Found
-                  else ())
-                tref.generics.regions
-        end;
-        super#visit_TAdt env tref
-    end
-  in
+  let region r = if pred r then raise Found in
   try
-    obj#visit_ty () ty;
+    TypesAnalysis.iter_write_paths infos ~region ~param:ignore ty;
     false
   with Found -> true
 
-(** Compute which regions from a set are effectively used as mutable borrows in
-    a type. Note that a mutable borrow below a shared borrow is effectively
-    shared.
-
-    We take into account the static mutable borrows hidden in ADTs (see
-    {!adt_has_hidden_static}). *)
+(** Compute the same set of projections for the loan invariant. *)
 let ty_get_mutable_regions (infos : TypesAnalysis.type_infos)
     (owned_regions : region_set) (ty : rty) : region_set =
   let result = ref RegionSet.empty in
-  let add_region (r : region) =
-    match r with
-    | RVar (Free _) | RStatic ->
+  let region = function
+    | (RVar (Free _) | RStatic) as r ->
         if RegionSet.mem r owned_regions then result := RegionSet.add r !result
     | _ -> ()
   in
-
-  let obj =
-    object
-      inherit [_] iter_ty as super
-
-      method! visit_TRef env r ty rkind =
-        match rkind with
-        | RMut ->
-            add_region r;
-            super#visit_TRef env r ty rkind
-        | RShared ->
-            (* Stop there: borrows below shared borrows are effectively shared *)
-            ()
-
-      method! visit_TAdt env tref =
-        (* Lookup the information for this ADT *)
-        begin
-          match tref.builtin with
-          | Some (TTuple | TBox | TStr) -> ()
-          | None ->
-              (* Check which region parameters are mutable *)
-              let info = TypeDeclId.TreeMap.find tref.id infos in
-              if info.borrows_info.contains_static_mut then add_region RStatic;
-              RegionId.iteri
-                (fun adt_rid r ->
-                  if RegionId.Set.mem adt_rid info.mut_regions then add_region r)
-                tref.generics.regions
-        end;
-        super#visit_TAdt env tref
-    end
-  in
-  obj#visit_ty () ty;
+  TypesAnalysis.iter_write_paths infos ~region ~param:ignore ty;
   !result
 
 let ty_has_mut_borrow_for_region_in_set (infos : TypesAnalysis.type_infos)

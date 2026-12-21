@@ -170,4 +170,30 @@ def count_names (t : Names) : Result Std.Usize := do
   then ok (alloc.vec.Vec.len t.names)
   else ok 0#usize
 
+/-- [nested_shared_borrows::select_optional]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 140:0-146:1
+    Visibility: public -/
+def select_optional (flag : Bool) (input : Option S) : Result Std.U8 := do
+  if flag
+  then match input with
+       | none => ok 9#u8
+       | some s => ok s.r
+  else ok 9#u8
+
+/-- [nested_shared_borrows::select_optional_test]:
+    Source: 'tests/src/nested-shared-borrows.rs', lines 149:0-155:1
+    Visibility: public -/
+def select_optional_test : Result Unit := do
+  let i ← select_optional true (some { r := 3#u8 })
+  massert (i = 3#u8)
+  let i1 ← select_optional false (some { r := 3#u8 })
+  massert (i1 = 9#u8)
+  let i2 ← select_optional true none
+  massert (i2 = 9#u8)
+  let i3 ← select_optional false none
+  massert (i3 = 9#u8)
+
+/- Unit test for [nested_shared_borrows::select_optional_test] -/
+#guard (select_optional_test).reducesTo ()
+
 end nested_shared_borrows
