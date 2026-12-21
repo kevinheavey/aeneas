@@ -352,6 +352,9 @@ let lean_builtin_funs =
     mk_fun "alloc::boxed::{core::convert::AsRef<Box<@T>, @T>}::as_ref"
       "alloc.boxed.AsRefBox.as_ref"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BorrowFilter.lean", line: 45 *)
+    mk_fun "alloc::boxed::{core::default::Default<Box<[@T]>>}::default"
+      "alloc.boxed.DefaultBoxSlice.default";
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 13 *)
     mk_fun "alloc::boxed::{core::ops::deref::Deref<Box<@T>, @T>}::deref"
       "alloc.boxed.Box.deref"
@@ -3429,6 +3432,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 58 *)
     mk_trait_impl "core::convert::{core::convert::TryInto<@T, @U>}"
       "core.convert.TryIntoFrom";
+    (* file: "Aeneas/Std/BorrowFilter.lean", line: 49 *)
+    mk_trait_impl "core::default::Default<Box<[@T]>>"
+      "alloc.boxed.DefaultBoxSlice";
     (* file: "Aeneas/Std/Array/Array.lean", line: 472 *)
     mk_trait_impl "core::default::Default<[@T; 0]>"
       "core.default.DefaultArrayEmpty";

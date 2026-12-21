@@ -1113,6 +1113,8 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        "core.result.Result.Insts.CoreOpsTry.branch";
                        "core.option.Option.ok_or";
                        "core.option.Option.ok_or_else";
+                       "core.option.Option.filter";
+                       "core.option.FromResidual.from_residual";
                        "core.iter.traits.iterator.Iterator.enumerate.trait_default";
                        "core.option.Option.and_then";
                      ]

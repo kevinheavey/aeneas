@@ -58,6 +58,7 @@ package «tests» {}
 @[default_target] lean_lib DynamicSize
 @[default_target] lean_lib EnumWriteback
 @[default_target] lean_lib FilterMapBorrow
+@[default_target] lean_lib FilterMut
 @[default_target] lean_lib FlatMap
 @[default_target] lean_lib FlattenArray
 @[default_target] lean_lib FnPtrGeneric
