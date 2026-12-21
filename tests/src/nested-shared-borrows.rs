@@ -132,7 +132,11 @@ fn enabled(t: &Names<'_>) -> bool {
 // The field is on loan when the whole struct is borrowed again.
 pub fn count_names(t: &Names<'_>) -> usize {
     let names = &t.names;
-    if enabled(t) { names.len() } else { 0 }
+    if enabled(t) {
+        names.len()
+    } else {
+        0
+    }
 }
 
 // The same lifetime occurs on a reference and inside its referent.

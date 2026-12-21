@@ -20,8 +20,8 @@ open Contexts
     ]}
 
     Parameters:
-    - [recover]: retry a switch with separate continuations if a nested
-      borrow prevents conversion. The default is a hard error.
+    - [recover]: retry a switch with separate continuations if a nested borrow
+      prevents conversion. The default is a hard error.
     - [abs_kind]
     - [can_end]
     - [ctx]

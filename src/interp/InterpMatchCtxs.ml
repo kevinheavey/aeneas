@@ -241,12 +241,12 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
          its marker. Register the edge to the referenced loan, including
          the copy id for a shared borrow. A mutable borrow may contain
          further loans and borrows. *)
-      method! visit_borrow_content (abs, pm) = function
+      method! visit_borrow_content (abs, pm) =
+        function
         | VMutBorrow (bid, child) ->
             register_borrow_id abs pm bid None;
             self#visit_tvalue (abs, pm) child
-        | VSharedBorrow (bid, sid) ->
-            register_borrow_id abs pm bid (Some sid)
+        | VSharedBorrow (bid, sid) -> register_borrow_id abs pm bid (Some sid)
         | VReservedMutBorrow _ -> [%craise] span "Unexpected reserved borrow"
 
       method! visit_borrow_id _ _ = [%internal_error] span

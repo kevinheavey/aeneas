@@ -378,8 +378,8 @@ let ty_has_borrow_under_mut span (infos : TypesAnalysis.type_infos) (ty : ty) :
   let info = TypesAnalysis.analyze_ty span infos ty in
   info.TypesAnalysis.contains_borrow_under_mut
 
-(** Check for a mutable borrow reachable without crossing a shared
-    reference. This includes writes via instantiated type parameters. *)
+(** Check for a mutable borrow reachable without crossing a shared reference.
+    This includes writes via instantiated type parameters. *)
 let ty_has_mut_borrow_for_region_in_pred (infos : TypesAnalysis.type_infos)
     (pred : region -> bool) (ty : ty) : bool =
   let region r = if pred r then raise Found in

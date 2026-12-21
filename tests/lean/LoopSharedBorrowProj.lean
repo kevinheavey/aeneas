@@ -245,7 +245,7 @@ def write_test : Result Unit := do
 #guard (write_test).reducesTo ()
 
 /-- [loop_shared_borrow_proj::inspect]:
-    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 142:0-148:1
+    Source: 'tests/src/loop-shared-borrow-proj.rs', lines 142:0-152:1
     Visibility: public -/
 def inspect
   (pages : Pages) (n : Std.Usize) (value : Std.U32) : Result Std.U32 := do

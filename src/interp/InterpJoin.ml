@@ -1312,7 +1312,7 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
                  cannot assign to an abstraction. Leave the branches
                  separate in that case. *)
               [%cassert_recover] recoverable span
-                (not (ty_has_erased_regions ty)
+                ((not (ty_has_erased_regions ty))
                 && not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
                 "Cannot split a shared loan containing nested borrows";
               let ref_ty = TRef (abs_pick_region span abs, ty, RShared) in
