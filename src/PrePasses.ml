@@ -2799,6 +2799,21 @@ let recover_static_capture (crate : crate) =
   in
   { crate with type_decls }
 
+let closure_regions (fields : field list) (params : generic_params) =
+  let used = ref RegionSet.empty in
+  let visitor =
+    object
+      inherit [_] iter_ty as super
+
+      method! visit_region env r =
+        used := RegionSet.add r !used;
+        super#visit_region env r
+    end
+  in
+  List.iter (fun f -> visitor#visit_ty () f.field_ty) fields;
+  visitor#visit_generic_params () params;
+  !used
+
 (** When a closure captures a reference to another closure, Charon can leave
     lifetime arguments erased on the inner closure. Fill in only phantom
     arguments: if the parameter occurs in a field or a predicate, the enclosing
@@ -2812,24 +2827,13 @@ let fix_nested_closure_regions (crate : crate) =
         | Some
             { src = ClosureType _; kind = Struct fields; generics = params; _ }
           ->
-            let used = ref RegionSet.empty in
-            let visitor =
-              object
-                inherit [_] iter_ty as super
-
-                method! visit_region env r =
-                  used := RegionSet.add r !used;
-                  super#visit_region env r
-              end
-            in
-            List.iter (fun f -> visitor#visit_ty () f.field_ty) fields;
-            visitor#visit_generic_params () params;
+            let used = closure_regions fields params in
             let regions =
               List.map2
                 (fun (p : region_param) arg ->
                   if
                     arg = RErased
-                    && not (RegionSet.mem (RVar (Free p.index)) !used)
+                    && not (RegionSet.mem (RVar (Free p.index)) used)
                   then r
                   else arg)
                 params.regions generics.regions
@@ -2849,6 +2853,83 @@ let fix_nested_closure_regions (crate : crate) =
       crate.type_decls
   in
   { crate with type_decls }
+
+(** A closure declared directly in this function inherits its named region
+    parameters. Only fill in a missing inherited parameter if it is phantom both
+    in the captured fields and in the constraints. *)
+let restore_phantom_closure_args (crate : crate) (f : fun_decl)
+    (id : TypeDeclId.id) (regions : region list) : region list =
+  match TypeDecls.find_opt id crate.type_decls with
+  | Some { src = ClosureType _; kind = Struct fields; generics; item_meta; _ }
+    when List.mem RErased regions
+         && List.length regions = List.length generics.regions
+         &&
+         match List.rev item_meta.name with
+         | PeBuiltin (PeClosure, _) :: parent ->
+             parent = List.rev f.item_meta.name
+         | _ -> false ->
+      let used = closure_regions fields generics in
+      List.map2
+        (fun (p : region_param) arg ->
+          let r = RVar (Free p.index) in
+          if
+            arg = RErased && p.name <> None
+            && (not (RegionSet.mem r used))
+            && List.exists
+                 (fun (q : region_param) ->
+                   q.index = p.index && q.name = p.name)
+                 f.generics.regions
+          then r
+          else arg)
+        generics.regions regions
+  | _ -> regions
+
+(** An iterator returning shared heads and borrowed runs of operands may be
+    followed by a filter_map returning the head. Charon separates the lifetimes
+    of the input and output of the closure method. For a returned adapter we can
+    check the concrete instantiation in the creating function's signature.
+    Require the input, the elements of the run and the output to have the very
+    same free lifetime there. The closure body is still checked. *)
+let returned_item_regions_agree (crate : crate) (receiver : ty) (head : region)
+    (element : region) (output : region) : bool =
+  let check id (args : generic_args) =
+    match TypeDecls.find_opt id crate.type_decls with
+    | Some { src = ClosureType _; item_meta; _ } -> (
+        match List.rev item_meta.name with
+        | PeBuiltin (PeClosure, _) :: parent ->
+            FunDecls.fold
+              (fun _ (owner : fun_decl) found ->
+                if found || List.rev owner.item_meta.name <> parent then found
+                else
+                  match owner.signature.output with
+                  | TAdt { generics = { types = [ _; TAdt t ]; _ }; _ }
+                    when t.id = id
+                         && List.length args.regions
+                            = List.length t.generics.regions -> (
+                      let subst =
+                        List.combine args.regions t.generics.regions
+                      in
+                      let lookup r =
+                        match
+                          List.filter_map
+                            (fun (p, v) -> if p = r then Some v else None)
+                            subst
+                        with
+                        | [ (RVar (Free _) as v) ] -> Some v
+                        | _ -> None
+                      in
+                      match lookup head with
+                      | Some r ->
+                          lookup element = Some r && lookup output = Some r
+                      | None -> false)
+                  | _ -> false)
+              crate.fun_decls false
+        | _ -> false)
+    | _ -> false
+  in
+  match receiver with
+  | TAdt t | TRef (_, TAdt t, _) -> check t.id t.generics
+  | _ -> false
 
 (** Repair the return lifetime of closure trait implementations.
 
@@ -2944,7 +3025,7 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
      the result separate lifetimes. Recover the input lifetime only when the
      item is the sole possible shared source. Do not cross an ADT, follow a
      mutable borrow or choose between captures and arguments. *)
-  let item_source fields args target =
+  let item_source receiver fields args target result =
     let unrelated = function
       | TScalar _ -> true
       | TRef (_, (TScalar _ as ty), RShared)
@@ -2956,18 +3037,26 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
           List.concat_map flatten generics.types
       | t -> [ t ]
     in
-    if List.for_all unrelated fields then
-      match
-        List.filter
-          (fun t -> not (ty_no_regions t))
-          (List.concat_map flatten args)
-      with
-      | [ (TRef (RVar (Free _), ty, RShared) as arg) ] when ty = target ->
-          Some arg
-      | _ -> None
-    else None
+    match
+      List.filter
+        (fun t -> not (ty_no_regions t))
+        (List.concat_map flatten args)
+    with
+    | [ (TRef (RVar (Free _), ty, RShared) as arg) ]
+      when ty = target && List.for_all unrelated fields -> Some arg
+    | [
+     (TRef ((RVar (Free _) as head), ty, RShared) as arg);
+     TRef
+       (_, TSlice (TRef ((RVar (Free _) as element), elem, RShared), _), RShared);
+    ]
+      when !Config.opt_backend = Some Lean
+           && ty = target && elem = target
+           && List.for_all ty_no_regions fields
+           && returned_item_regions_agree crate receiver head element result ->
+        Some arg
+    | _ -> None
   in
-  let repair fields args output =
+  let repair receiver fields args output =
     match output with
     | TAdt
         ({
@@ -2990,11 +3079,13 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
         Option.map
           (fun source ->
             TAdt { pair with generics = { g with types = [ source; source ] } })
-          (item_source fields args str)
+          (item_source receiver fields args str RErased)
     | TAdt
         ({
            id;
-           generics = { types = [ TRef (RVar (Free _), ty, RShared) ]; _ } as g;
+           generics =
+             { types = [ TRef ((RVar (Free _) as result), ty, RShared) ]; _ } as
+             g;
            builtin = None;
          } as opt)
       when is_option id && ty_no_regions ty
@@ -3002,7 +3093,7 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
         Option.map
           (fun source ->
             TAdt { opt with generics = { g with types = [ source ] } })
-          (item_source fields args ty)
+          (item_source receiver fields args ty result)
     | TRef (RVar _, ref_ty, kind) ->
         Option.map
           (fun rid -> TRef (RVar rid, ref_ty, kind))
@@ -3043,7 +3134,7 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
   | first_input :: args -> (
       match
         Option.bind (captured_fields first_input) (fun fields ->
-            repair fields args f.signature.output)
+            repair first_input fields args f.signature.output)
       with
       | Some output ->
           let signature = { f.signature with output } in
@@ -3075,10 +3166,10 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
 
     We can repair the signature when it binds exactly one region parameter: in
     that case every erased region argument of a closure type must refer to that
-    region. With several region parameters, we cannot determine which lifetime
-    the closure captured and leave the signature unchanged. Also note that the
-    closure type may be nested inside another type, such as
-    [Map<Range<i32>, f::closure<'_>>], so we have to be quite general.
+    region. With several region parameters, only restore a named inherited
+    phantom parameter, never a capture. Also note that the closure type may be
+    nested inside another type, such as [Map<Range<i32>, f::closure<'_>>], so we
+    have to be quite general.
 
     This complements [fix_closure_lifetimes], which repairs the generated
     closure methods rather than the function creating the closure.
@@ -3089,9 +3180,8 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
     TODO: remove once the Charon issue is fixed. *)
 let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
   match f.generics.regions with
-  | [ rp ] ->
-      (* Only one region parameter: we can eventually fix *)
-      let region = RVar (Free rp.index) in
+  | [] -> f
+  | _ ->
       let updated = ref false in
       let is_closure_ty (id : TypeDeclId.id) : bool =
         match TypeDecls.find_opt id crate.type_decls with
@@ -3104,18 +3194,22 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
 
           method! visit_TAdt env tref =
             let tref =
-              if is_closure_ty tref.id then
+              if is_closure_ty tref.id then (
+                let old = tref.generics.regions in
                 let regions =
-                  List.map
-                    (fun region0 ->
-                      match region0 with
-                      | RErased ->
-                          updated := true;
-                          region
-                      | _ -> region0)
-                    tref.generics.regions
+                  match f.generics.regions with
+                  | [ rp ] ->
+                      List.map
+                        (function
+                          | RErased -> RVar (Free rp.index)
+                          | r -> r)
+                        old
+                  | _ when !Config.opt_backend = Some Lean ->
+                      restore_phantom_closure_args crate f tref.id old
+                  | _ -> old
                 in
-                { tref with generics = { tref.generics with regions } }
+                if old <> regions then updated := true;
+                { tref with generics = { tref.generics with regions } })
               else tref
             in
             super#visit_TAdt env tref
@@ -3132,7 +3226,6 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
         f
       end
       else f
-  | _ -> f
 
 (** Charon can erase lifetimes in the extra type arguments it lifts from
     associated types. In a flattened array of options the original iterator

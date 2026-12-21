@@ -1862,6 +1862,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 811 *)
     mk_fun "core::iter::traits::iterator::Iterator::rev"
       "core.iter.traits.iterator.Iterator.rev.trait_default";
+    (* file: "Aeneas/Std/ReversePosition.lean", line: 25 *)
+    mk_fun "core::iter::traits::iterator::Iterator::rposition"
+      "core.iter.traits.iterator.Iterator.rposition.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 112 *)
     mk_fun "core::iter::traits::iterator::Iterator::size_hint"
       "core.iter.traits.iterator.Iterator.size_hint.trait_default";
@@ -2856,6 +2859,11 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
        @T>, &'a @T>}::position"
       "core.slice.iter.IteratorSliceIter.position";
+    (* file: "Aeneas/Std/ReversePosition.lean", line: 60 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
+       @T>, &'a @T>}::rposition"
+      "core.slice.iter.IteratorSliceIter.rposition";
     (* file: "Aeneas/Std/SliceIter.lean", line: 46 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::IterMut<'a, \
