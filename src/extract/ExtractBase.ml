@@ -1114,6 +1114,7 @@ let keywords () =
           "Std.Array.empty";
           "opaque_defs";
           "toStr";
+          "toStrChunks";
           dyn_constructor ();
         ]
     | HOL4 ->

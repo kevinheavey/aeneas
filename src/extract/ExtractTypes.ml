@@ -67,14 +67,40 @@ let extract_pure_string (fmt : F.formatter) (s : string) : unit =
     let s = String.concat "" (List.map Char.escaped chars) in
     F.pp_print_string fmt ("\"" ^ s ^ "\"")
 
+(** Reducing [String.ofList] in Lean's kernel repeatedly extends a byte array.
+    Bound that cost for large Rust literals, splitting on UTF-8 character
+    boundaries before escaping each chunk. *)
+let lean_chunk_bytes = 64
+
+let extract_lean_chunks (fmt : F.formatter) (s : string) =
+  let len = String.length s in
+  let rec emit start i =
+    if i = len then extract_pure_string fmt (String.sub s start (len - start))
+    else
+      let next = i + Uchar.utf_decode_length (String.get_utf_8_uchar s i) in
+      if next - start > lean_chunk_bytes then (
+        extract_pure_string fmt (String.sub s start (i - start));
+        F.pp_print_string fmt ",";
+        F.pp_print_space fmt ();
+        emit i next)
+      else emit start next
+  in
+  F.pp_open_hovbox fmt 2;
+  F.pp_print_string fmt "toStrChunks [";
+  emit 0 0;
+  F.pp_print_string fmt "]";
+  F.pp_close_box fmt ()
+
 let extract_str (_span : Meta.span) (fmt : F.formatter) ~(inside : bool)
     (s : string) : unit =
-  (* We need to convert the string to a str (the conversion inserts a static check
-     that the string is not too long) *)
+  (* The conversion checks the byte length of the entire Rust string. *)
   if inside then F.pp_print_string fmt "(";
-  F.pp_print_string fmt "toStr";
-  F.pp_print_space fmt ();
-  extract_pure_string fmt s;
+  if backend () = Lean && String.length s > lean_chunk_bytes then
+    extract_lean_chunks fmt s
+  else (
+    F.pp_print_string fmt "toStr";
+    F.pp_print_space fmt ();
+    extract_pure_string fmt s);
   if inside then F.pp_print_string fmt ")"
 
 (** Format a constant value.

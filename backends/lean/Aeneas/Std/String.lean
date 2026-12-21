@@ -103,4 +103,63 @@ theorem alloc.boxed.FromStr.from_spec (s : Str) :
     alloc.boxed.FromStr.from s ⦃ t => t = s ⦄ := by
   simp [alloc.boxed.FromStr.from]
 
+/-- The loop used by ByteArray.toList reads the same bytes in order. -/
+theorem ByteArray.toList_eq_data (bs : ByteArray) :
+    bs.toList = bs.data.toList := by
+  have loop :
+      ∀ (i : Nat) (r : List UInt8), i ≤ bs.size →
+        ByteArray.toList.loop bs i r = r.reverse ++ bs.data.toList.drop i := by
+    intro i r hi
+    fun_induction ByteArray.toList.loop bs i r with
+    | case1 i r h ih =>
+      rw [ih h, List.drop_eq_getElem_cons (l := bs.data.toList) (i := i) h]
+      have get : bs.get! i = bs.data[i] := by
+        cases bs with
+        | mk xs => exact getElem!_pos xs i h
+      simp [get]
+    | case2 i r h =>
+      have eq : i = bs.size := by omega
+      rw [eq, List.drop_eq_nil_of_le (show bs.data.toList.length ≤ bs.size by rfl)]
+      simp
+  rw [ByteArray.toList, loop 0 [] (Nat.zero_le _)]
+  simp
+
+theorem toStrChunks.join_bytes (ss : List String) :
+    ss.flatMap (fun s => s.toByteArray.data.toList) = (String.join ss).toByteArray.data.toList := by
+  induction ss with
+  | nil => rw [String.join_nil, String.toByteArray_empty]; rfl
+  | cons s ss ih =>
+    rw [String.join_cons, String.toByteArray_append, _root_.ByteArray.toList_data_append, List.flatMap_cons, ih]
+
+
+theorem toStrChunks.length (ss : List String) :
+    (ss.flatMap (fun s => s.toByteArray.data.toList)).length =
+      (ss.map (fun s => s.toByteArray.size)).sum := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih =>
+    rw [List.flatMap_cons, List.length_append, ih, List.map_cons, List.sum_cons]
+    rfl
+
+/-- Convert a large literal a chunk at a time. Kernel reduction of the
+byte array of a single long string repeatedly copies an expanding array.
+The bound still applies to the total number of bytes. Keep this definition
+closed during simplification of generated globals. -/
+@[expose, irreducible]
+def toStrChunks (ss : List String)
+    (h : (ss.map (fun s => s.toByteArray.size)).sum ≤ U32.max := by
+      rw [U32.max_eq]; decide +kernel) : Str :=
+  .from ((ss.flatMap (fun s => s.toByteArray.data.toList)).map
+    (fun x => ⟨x.toNat, by
+      cases x; simp only [UInt8.toNat_ofBitVec, UScalarTy.U8_numBits_eq, Nat.reducePow]; omega⟩))
+    (by rw [List.length_map, toStrChunks.length]; exact h.trans (by scalar_tac))
+
+/-- Splitting between Unicode scalar values preserves every UTF-8 byte. -/
+theorem toStrChunks_eq (ss : List String) (h) :
+    toStrChunks ss h = toStr (String.join ss) (by
+      rw [← toStrChunks.length, toStrChunks.join_bytes] at h
+      exact h) := by
+  apply Slice.ext
+  simp [toStrChunks, toStr, ByteArray.toList_eq_data, toStrChunks.join_bytes]
+
 end Aeneas.Std
