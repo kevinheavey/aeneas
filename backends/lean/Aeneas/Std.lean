@@ -8,6 +8,7 @@ public import Aeneas.Std.IteratorFlattenSpec
 public import Aeneas.Std.IteratorFold
 public import Aeneas.Std.IteratorPartition
 public import Aeneas.Std.IteratorQuantifiers
+public import Aeneas.Std.IteratorTrace
 public import Aeneas.Std.RangeClone
 public import Aeneas.Std.RangeBounds
 public import Aeneas.Std.BTreeMap
@@ -42,6 +43,7 @@ public import Aeneas.Std.Std
 public import Aeneas.Std.String
 public import Aeneas.Std.ChoiceAdapters
 public import Aeneas.Std.StringDef
+public import Aeneas.Std.StringBorrow
 public import Aeneas.Std.StringIter
 public import Aeneas.Std.StringPattern
 public import Aeneas.Std.Target

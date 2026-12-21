@@ -215,6 +215,14 @@ def core.iter.adapters.map.Map.next {B I F A : Type _}
     let (b, f) ← fnMut.call_mut s.f a
     ok (some b, ⟨i, f⟩)
 
+@[expose, rust_fun
+  "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, @F>, @B>}::size_hint"]
+def core.iter.adapters.map.Map.size_hint
+    {B I F A : Type _} (it : core.iter.traits.iterator.Iterator I A)
+    (_fnMut : core.ops.function.FnMut F A B) (s : core.iter.adapters.map.Map I F) :
+    Result (Usize × Option Usize) :=
+  it.size_hint s.iter
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, @F>, @B>"]
 def core.iter.traits.iterator.IteratorMap {B I F A : Type _}
@@ -222,6 +230,7 @@ def core.iter.traits.iterator.IteratorMap {B I F A : Type _}
     (fnMut : core.ops.function.FnMut F A B) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.map.Map I F) B where
   next := core.iter.adapters.map.Map.next it fnMut
+  size_hint := core.iter.adapters.map.Map.size_hint it fnMut
 
 /-- Stop at the first missing item. A later callback can panic or diverge.
 Only specialize to Vec, as a custom collector may stop even earlier. -/

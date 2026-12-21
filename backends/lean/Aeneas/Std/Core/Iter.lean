@@ -98,6 +98,9 @@ structure core.iter.traits.iterator.Iterator (Self : Type _) (Self_Item : Type _
   step_by : Self → Usize → Result (core.iter.adapters.step_by.StepBy Self) := core.iter.traits.iterator.Iterator.step_by.default
   enumerate : Self → Result (core.iter.adapters.enumerate.Enumerate Self) := core.iter.traits.iterator.Iterator.enumerate.default
   take : Self → Usize → Result (core.iter.adapters.take.Take Self) := core.iter.traits.iterator.Iterator.take.default
+  -- An unmodeled library override may return different bounds. Rust
+  -- implementations using the trait default get size_hint.trait_default.
+  size_hint : Self → Result (Usize × Option Usize) := fun _ => fail .undef
   -- TODO: adding more fields like rev leads to a circularity.
   -- As an approximation we could only require these methods to implement a smaller version of
   -- `Iterator` with, e.g., only the `next` method. Most implementations should satisfy this
@@ -105,6 +108,12 @@ structure core.iter.traits.iterator.Iterator (Self : Type _) (Self_Item : Type _
   -- `Iterator` to `SimpleIterator`.
   -- rev : Self → Result (core.iter.adapters.rev.Rev Self) -- this leads to a circularity
   -- TODO: collect
+
+@[trait_default, rust_fun "core::iter::traits::iterator::Iterator::size_hint"]
+def core.iter.traits.iterator.Iterator.size_hint.trait_default
+    {Self Item : Type _} (_it : core.iter.traits.iterator.Iterator Self Item) (_s : Self) :
+    Result (Usize × Option Usize) :=
+  ok (0#usize, none)
 
 @[trait_default, rust_fun "core::iter::traits::iterator::Iterator::step_by"]
 def core.iter.traits.iterator.Iterator.step_by.trait_default
@@ -558,12 +567,21 @@ def core.iter.adapters.enumerate.IteratorEnumerate.next
       let count' ← self.count + 1#usize
       ok (some (self.count, a), { iter := iter', count := count' })
 
+@[rust_fun
+  "core::iter::adapters::enumerate::{core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, (usize, @Clause0_Item)>}::size_hint"]
+def core.iter.adapters.enumerate.IteratorEnumerate.size_hint
+    {I Item : Type _} (it : core.iter.traits.iterator.Iterator I Item)
+    (s : core.iter.adapters.enumerate.Enumerate I) :
+    Result (Usize × Option Usize) :=
+  it.size_hint s.iter
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::enumerate::Enumerate<@I>, (usize, @Clause0_Item)>"]
 impl_def core.iter.traits.iterator.IteratorEnumerate {I : Type _} {Item : Type _}
     (IteratorInst : core.iter.traits.iterator.Iterator I Item) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.enumerate.Enumerate I) (Usize × Item) := {
   next := core.iter.adapters.enumerate.IteratorEnumerate.next IteratorInst
+  size_hint := core.iter.adapters.enumerate.IteratorEnumerate.size_hint IteratorInst
   step_by := core.iter.traits.iterator.Iterator.step_by.trait_default
     (core.iter.traits.iterator.IteratorEnumerate IteratorInst)
   enumerate := core.iter.traits.iterator.Iterator.enumerate.trait_default
@@ -591,12 +609,46 @@ def core.iter.adapters.take.IteratorTake.next
     let (opt, iter') ← IteratorInst.next self.iter
     ok (opt, { iter := iter', n := n' })
 
+@[rust_fun
+  "core::iter::adapters::take::{core::iter::traits::iterator::Iterator<core::iter::adapters::take::Take<@I>, @Clause0_Item>}::size_hint"]
+def core.iter.adapters.take.IteratorTake.size_hint
+    {I Item : Type _} (it : core.iter.traits.iterator.Iterator I Item)
+    (s : core.iter.adapters.take.Take I) :
+    Result (Usize × Option Usize) :=
+  if s.n.val = 0 then ok (0#usize, some 0#usize)
+  else do
+    let (lo, hi) ← it.size_hint s.iter
+    let upper := match hi with
+      | some x => if x < s.n then x else s.n
+      | none => s.n
+    ok ((if lo < s.n then lo else s.n), some upper)
+
+/-- With an exact hint on the source, taking a prefix has an exact
+hint too. No addition is needed even for the largest machine count. -/
+theorem core.iter.adapters.take.IteratorTake.size_hint.exact
+    {I Item : Type _} (it : core.iter.traits.iterator.Iterator I Item)
+    (s : core.iter.adapters.take.Take I) (len : Usize)
+    (h : it.size_hint s.iter = ok (len, some len)) :
+    ∃ m, size_hint it s = ok (m, some m) ∧ m.val = min len.val s.n.val := by
+  by_cases empty : s.n.val = 0
+  · exact ⟨0#usize, by simp [size_hint,empty], by simp [empty]⟩
+  by_cases lt : len.val < s.n.val
+  · exact ⟨len, by simp [size_hint,empty,h,lt], (Nat.min_eq_left (Nat.le_of_lt lt)).symm⟩
+  · exact ⟨s.n, by simp [size_hint,empty,h,lt], (Nat.min_eq_right (Nat.le_of_not_lt lt)).symm⟩
+
+theorem core.iter.adapters.take.IteratorTake.size_hint.empty
+    {I Item : Type _} (it : core.iter.traits.iterator.Iterator I Item)
+    (s : core.iter.adapters.take.Take I) (h : s.n.val = 0) :
+    size_hint it s = ok (0#usize, some 0#usize) := by
+  simp [size_hint,h]
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::take::Take<@I>, @Clause0_Item>"]
 impl_def core.iter.traits.iterator.IteratorTake {I : Type _} {Item : Type _}
     (IteratorInst : core.iter.traits.iterator.Iterator I Item) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.take.Take I) Item := {
   next := core.iter.adapters.take.IteratorTake.next IteratorInst
+  size_hint := core.iter.adapters.take.IteratorTake.size_hint IteratorInst
   step_by := core.iter.traits.iterator.Iterator.step_by.trait_default
     (core.iter.traits.iterator.IteratorTake IteratorInst)
   enumerate := core.iter.traits.iterator.Iterator.enumerate.trait_default
@@ -620,12 +672,34 @@ def core.iter.range.IteratorRange.next
       | some n => ok ⟨ some range', {range with start := n} ⟩
     else ok ⟨ none, range ⟩
 
+@[rust_fun
+  "core::iter::range::{core::iter::traits::iterator::Iterator<core::ops::range::Range<@A>, @A>}::size_hint"]
+def core.iter.range.IteratorRange.size_hint
+    {A : Type _} (step : core.iter.range.Step A) (r : core.ops.range.Range A) :
+    Result (Usize × Option Usize) :=
+  do
+    let lt ← step.partialOrdInst.lt r.start r.end
+    if lt then step.steps_between r.start r.end else ok (0#usize, some 0#usize)
+
+theorem core.iter.range.IteratorRange.size_hint.usize
+    (r : core.ops.range.Range Usize) :
+    ∃ n, size_hint core.iter.range.StepUsize r = ok (n, some n) ∧
+      n.val = r.end.val - r.start.val := by
+  have bound : r.end.val - r.start.val ≤ Usize.max :=
+    Nat.le_trans (Nat.sub_le _ _) (by scalar_tac)
+  by_cases h : r.start.val < r.end.val
+  · simp [size_hint,UScalarStep,UScalarStep.steps_between,core.cmp.impls.PartialOrdUsize.lt,
+      h, Nat.not_lt_of_ge (Nat.le_of_lt h),bound]
+  · simp [size_hint,UScalarStep,core.cmp.impls.PartialOrdUsize.lt,h,
+      Nat.sub_eq_zero_of_le (Nat.le_of_not_lt h)]
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::ops::range::Range<@A>, @A>"]
 impl_def core.iter.traits.iterator.IteratorRange {A : Type _}
   (StepInst : core.iter.range.Step A) : core.iter.traits.iterator.Iterator
   (core.ops.range.Range A) A := {
   next := core.iter.range.IteratorRange.next StepInst
+  size_hint := core.iter.range.IteratorRange.size_hint StepInst
   step_by := core.iter.traits.iterator.Iterator.step_by.trait_default
     (core.iter.traits.iterator.IteratorRange StepInst)
   enumerate := core.iter.traits.iterator.Iterator.enumerate.trait_default

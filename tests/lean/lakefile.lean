@@ -94,6 +94,7 @@ package «tests» {}
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
 @[default_target] lean_lib IteratorFold
+@[default_target] lean_lib IteratorHints
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray
 @[default_target] lean_lib IteratorsScalar
@@ -165,6 +166,7 @@ package «tests» {}
 @[default_target] lean_lib StdAdapters
 @[default_target] lean_lib StepBy
 @[default_target] lean_lib StepOverflowing
+@[default_target] lean_lib StringBorrow
 @[default_target] lean_lib StringBytes
 @[default_target] lean_lib StringChars
 @[default_target] lean_lib StringPattern
