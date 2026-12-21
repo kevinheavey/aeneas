@@ -162,7 +162,7 @@ def enabled (t : Names) : Result Bool := do
   ok t.active
 
 /-- [nested_shared_borrows::count_names]:
-    Source: 'tests/src/nested-shared-borrows.rs', lines 133:0-136:1
+    Source: 'tests/src/nested-shared-borrows.rs', lines 133:0-140:1
     Visibility: public -/
 def count_names (t : Names) : Result Std.Usize := do
   let b ← enabled t
@@ -171,7 +171,7 @@ def count_names (t : Names) : Result Std.Usize := do
   else ok 0#usize
 
 /-- [nested_shared_borrows::select_optional]:
-    Source: 'tests/src/nested-shared-borrows.rs', lines 140:0-146:1
+    Source: 'tests/src/nested-shared-borrows.rs', lines 144:0-150:1
     Visibility: public -/
 def select_optional (flag : Bool) (input : Option S) : Result Std.U8 := do
   if flag
@@ -181,7 +181,7 @@ def select_optional (flag : Bool) (input : Option S) : Result Std.U8 := do
   else ok 9#u8
 
 /-- [nested_shared_borrows::select_optional_test]:
-    Source: 'tests/src/nested-shared-borrows.rs', lines 149:0-155:1
+    Source: 'tests/src/nested-shared-borrows.rs', lines 153:0-159:1
     Visibility: public -/
 def select_optional_test : Result Unit := do
   let i ← select_optional true (some { r := 3#u8 })

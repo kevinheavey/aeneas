@@ -67,6 +67,10 @@ let run_aeneas (env : runner_env) (case : Input.t) (backend : Backend.t) =
   let dest_command =
     match backend with
     | Backend.BorrowCheck -> []
+    | _ when action = KnownFailure ->
+        (* A backend can reject a declaration after writing the start of a
+           file. Only the diagnostic is a fixture for a negative test. *)
+        [ "-dest"; env.llbc_dir ]
     | _ ->
         let subdir =
           match subdir with

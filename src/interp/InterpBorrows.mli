@@ -122,8 +122,9 @@ val promote_reserved_mut_borrow :
 
     Parameters:
     {ul
-     {- [recoverable]: a switch join can retry with separate continuations
-        if destructuring would lose nested borrows. Defaults to [false]. }
+     {- [recoverable]: a switch join can retry with separate continuations if
+        destructuring would lose nested borrows. Defaults to [false].
+     }
      {- [abs_kind] }
      {- [can_end] }
      {- [destructure_shared_values]: if [true], explore shared values and

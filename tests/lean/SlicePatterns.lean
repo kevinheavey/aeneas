@@ -52,8 +52,7 @@ def group («name» : Slice Std.U8) : Result Std.U8 := do
               (Array.make 6#usize [
                 46#u8, 100#u8, 97#u8, 116#u8, 97#u8, 46#u8
                 ]))
-          let b ←
-            core.slice.Slice.starts_with core.cmp.PartialEqU8 «name» s3
+          let b ← core.slice.Slice.starts_with core.cmp.PartialEqU8 «name» s3
           if b
           then ok 3#u8
           else ok 0#u8

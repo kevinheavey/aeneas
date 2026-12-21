@@ -853,16 +853,15 @@ let reduce_ctx config (span : Meta.span)
   in
   eliminate_shared_loans span ctx
 
-(** Neither reduction nor merging dual markers may change a frozen
-    abstraction or an abstraction with no markers. In particular, a
-    shared value common to both branches can contain borrows that the
-    merge maps cannot represent. Leave it out of those maps entirely. *)
+(** Neither reduction nor merging dual markers may change a frozen abstraction
+    or an abstraction with no markers. In particular, a shared value common to
+    both branches can contain borrows that the merge maps cannot represent.
+    Leave it out of those maps entirely. *)
 let fixed_for_collapse ctx =
   let fixed = ref (ctx_get_frozen_abs_set ctx) in
   env_iter_abs
     (fun abs ->
-      if not (abs_has_markers abs) then
-        fixed := AbsId.Set.add abs.abs_id !fixed)
+      if not (abs_has_markers abs) then fixed := AbsId.Set.add abs.abs_id !fixed)
     ctx.env;
   !fixed
 
@@ -1324,8 +1323,8 @@ let merge_into_first_abstraction (span : Meta.span) (abs_kind : abs_kind)
   InterpAbs.merge_into_first_abstraction span abs_kind ~can_end ~with_abs_conts
     (Some merge_funs) ctx aid0 aid1
 
-(** Check whether an abstraction that might be merged contains a shared loan whose
-    shared value contains concrete borrows.
+(** Check whether an abstraction that might be merged contains a shared loan
+    whose shared value contains concrete borrows.
 
     The collapse doesn't support this case: when computing the maps from
     abstractions to borrows/loans (see

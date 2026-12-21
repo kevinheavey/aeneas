@@ -520,11 +520,30 @@ def core.array.iter.IntoIter.next {T : Type _} {N : Usize} (it : core.array.iter
   | [] => ok (none, it)
   | x :: xs => ok (some x, ⟨xs⟩)
 
+/-- Consuming an array leaves an exact count. Abstract states with more
+elements than a machine word can hold cannot originate from an array. -/
+@[expose, rust_fun
+  "core::array::iter::{core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, @N>, @T>}::size_hint"]
+def core.array.iter.IntoIter.size_hint {T : Type _} {N : Usize} (it : core.array.iter.IntoIter T N) :
+    Result (Usize × Option Usize) :=
+  if h : it.remaining.length ≤ Usize.max then
+    let n := Usize.ofNatCore it.remaining.length (by scalar_tac)
+    ok (n, some n)
+  else fail .maximumSizeExceeded
+
+@[step]
+theorem core.array.iter.IntoIter.size_hint.spec {T : Type _} {N : Usize}
+    (it : core.array.iter.IntoIter T N) (h : it.remaining.length ≤ N.val) :
+    it.size_hint ⦃ p => p.1.val = it.remaining.length ∧ p.2 = some p.1 ⦄ := by
+  have bound : it.remaining.length ≤ Usize.max := by scalar_tac
+  simp [size_hint,bound]
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, @N>, @T>"]
 def core.iter.traits.iterator.IteratorIntoIterArray (T : Type _) (N : Usize) :
     core.iter.traits.iterator.Iterator (core.array.iter.IntoIter T N) T where
   next := core.array.iter.IntoIter.next
+  size_hint := core.array.iter.IntoIter.size_hint
 
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::collect::IntoIterator<[@T; @N], @T, core::array::iter::IntoIter<@T, @N>>"]

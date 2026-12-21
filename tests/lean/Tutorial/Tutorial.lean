@@ -269,7 +269,7 @@ partial_fixpoint
     Visibility: public -/
 @[reducible]
 def reverse {T : Type _} (l : CList T) : Result (CList T) := do
-  reverse_loop l CList.CNil
+  reverse_loop l (CList.CNil : CList T)
 
 /-- [tutorial::zero]: loop 0:
     Source: 'src/lib.rs', lines 164:4-167:5

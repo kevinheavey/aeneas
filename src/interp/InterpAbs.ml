@@ -11,13 +11,14 @@ open InterpBorrows
 let log = Logging.abs_log
 
 (* Decompose all the shared loans inside a value *)
-let rec decompose_shared_value ~recover span pm (rid : RegionId.id)
-    (v : tvalue) : tavalue list * tvalue =
+let rec decompose_shared_value ~recover span pm (rid : RegionId.id) (v : tvalue)
+    : tavalue list * tvalue =
   match v.value with
   | VLiteral _ -> ([], v)
   | VAdt { variant_id; fields } ->
       let avll, fields =
-        List.split (List.map (decompose_shared_value ~recover span pm rid) fields)
+        List.split
+          (List.map (decompose_shared_value ~recover span pm rid) fields)
       in
       let v = { v with value = VAdt { variant_id; fields } } in
       (List.flatten avll, v)

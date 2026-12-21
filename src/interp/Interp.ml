@@ -571,12 +571,11 @@ let evaluate_function_symbolic_synthesize_backward_from_return (config : config)
     the translation. Otherwise, we do not (the symbolic execution then simply
     borrow-checks the function).
 
-    [keep_backward] says which backward expressions the pure translation
-    will use. It does not affect which regions we check. *)
+    [keep_backward] says which backward expressions the pure translation will
+    use. It does not affect which regions we check. *)
 let evaluate_function_symbolic ?(keep_backward = fun _ -> true)
-    (synthesize : bool) (decls_ctx : decls_ctx)
-    (marked_ids : marked_ids) (fdef : fun_decl) :
-    symbolic_value list * SA.expr option =
+    (synthesize : bool) (decls_ctx : decls_ctx) (marked_ids : marked_ids)
+    (fdef : fun_decl) : symbolic_value list * SA.expr option =
   (* Debug *)
   let span = fdef.item_meta.span in
   let name_to_string () =

@@ -86,7 +86,8 @@ def accumulate
   core.iter.traits.iterator.Iterator T Std.U8) (it : T) (start : Std.U32) :
   Result Std.U32
   := do
-  coreitertraitsiteratorIteratorTU8Inst.fold
+  core.iter.traits.iterator.Iterator.fold.default
+    coreitertraitsiteratorIteratorTU8Inst
     (accumulate.closure.Insts.CoreOpsFunctionFnMutPairU32U8U32
     coreitertraitsiteratorIteratorTU8Inst) it start ()
 

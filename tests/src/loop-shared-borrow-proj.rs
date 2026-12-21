@@ -143,6 +143,10 @@ pub fn inspect(pages: &Pages<'_>, n: usize, value: u32) -> u32 {
     if pages.ready && pages.entries[n][0] == 0 {
         return 0;
     }
-    let x = if value == 0 { page_count(pages) as u32 } else { value };
+    let x = if value == 0 {
+        page_count(pages) as u32
+    } else {
+        value
+    };
     x.wrapping_add(pages.entries[n][1])
 }

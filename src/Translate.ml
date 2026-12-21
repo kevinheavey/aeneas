@@ -31,8 +31,8 @@ let translate_function_to_symbolics ~keep_backward (trans_ctx : trans_ctx)
          exceptions to at least generate a dummy body if we do not abort on failure. *)
       let synthesize = true in
       let inputs, symb =
-        evaluate_function_symbolic ~keep_backward synthesize trans_ctx marked_ids
-          fdef
+        evaluate_function_symbolic ~keep_backward synthesize trans_ctx
+          marked_ids fdef
       in
       Some (inputs, Option.get symb)
   | TargetDispatchBody targets ->

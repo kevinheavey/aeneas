@@ -37,9 +37,9 @@ type type_borrows_info = {
 }
 [@@deriving show]
 
-(** Paths that can contribute to a backward function. A shared reference
-    stops a path, even if a field below it contains mutable references.
-    Keep the syntactic borrow information separately for lifetime analysis. *)
+(** Paths that can contribute to a backward function. A shared reference stops a
+    path, even if a field below it contains mutable references. Keep the
+    syntactic borrow information separately for lifetime analysis. *)
 type write_paths = {
   regions : RegionId.Set.t;
   static : bool;
@@ -108,7 +108,8 @@ let initialize_g_type_info (is_tuple_struct : bool) ~(is_rec : bool)
     borrows_info = type_borrows_info_init;
     is_tuple_struct;
     param_infos;
-    paths = { regions = mut_regions; static = false; params = TypeVarId.Set.empty };
+    paths =
+      { regions = mut_regions; static = false; params = TypeVarId.Set.empty };
     mut_regions;
     is_rec;
     has_regions;
@@ -572,9 +573,9 @@ let type_decl_is_opaque (d : type_decl) : bool =
   | Opaque -> true
   | _ -> false
 
-(** Follow references, fields and generic arguments that may be updated.
-    A parameter may occur both directly and below a shared reference. In
-    that case the direct occurrence still requires a backward result. *)
+(** Follow references, fields and generic arguments that may be updated. A
+    parameter may occur both directly and below a shared reference. In that case
+    the direct occurrence still requires a backward result. *)
 let iter_write_paths (infos : type_infos) ~region ~param (ty : ty) : unit =
   let visitor =
     object
@@ -588,7 +589,9 @@ let iter_write_paths (infos : type_infos) ~region ~param (ty : ty) : unit =
             super#visit_TRef env r ty kind
 
       method! visit_TVar _ v =
-        match v with Free i -> param i | Bound _ -> ()
+        match v with
+        | Free i -> param i
+        | Bound _ -> ()
 
       method! visit_TAdt env tref =
         match tref.builtin with
@@ -620,7 +623,7 @@ let collect_write_paths updated infos paths fields =
   List.iter (iter_write_paths infos ~region ~param) fields;
   if
     !static <> paths.static
-    || not (RegionId.Set.equal !regions paths.regions)
+    || (not (RegionId.Set.equal !regions paths.regions))
     || not (TypeVarId.Set.equal !params paths.params)
   then updated := true;
   { regions = !regions; params = !params; static = !static }

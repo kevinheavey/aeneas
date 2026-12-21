@@ -242,7 +242,9 @@ def adapters : Result Unit := do
   let b4 ←
     core.option.PartialEqOption.eq core.cmp.PartialEqUsize o4 (some 17#usize)
   massert b4
-  let o5 ← core.result.Result.ok (core.result.Result.Err 5#u64)
+  let o5 ←
+    core.result.Result.ok (core.result.Result.Err 5#u64 : core.result.Result
+      Std.U64 Std.U64)
   let b5 ← core.option.PartialEqOption.eq core.cmp.PartialEqU64 o5 none
   massert b5
   let i4 ←

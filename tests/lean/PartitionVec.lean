@@ -147,7 +147,8 @@ def generic
   core.iter.traits.iterator.Iterator T0 Std.U16) (iter : T0) :
   Result ((alloc.vec.Vec Std.U16) × (alloc.vec.Vec Std.U16))
   := do
-  coreitertraitsiteratorIteratorT0U16Inst.partition
+  core.iter.traits.iterator.Iterator.partition.default
+    coreitertraitsiteratorIteratorT0U16Inst
     (alloc.vec.Vec.Insts.CoreDefaultDefault Std.U16)
     (core.iter.traits.collect.ExtendVec Std.U16)
     (generic.closure.Insts.CoreOpsFunctionFnMutTupleShared0U16Bool
