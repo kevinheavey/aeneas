@@ -182,6 +182,7 @@ package «tests» {}
 @[default_target] lean_lib StrLen
 @[default_target] lean_lib SwitchTest
 @[default_target] lean_lib TargetFeatures
+@[default_target] lean_lib TextViews
 @[default_target] lean_lib Traits
 @[default_target] lean_lib TupleEq
 @[default_target] lean_lib TupleTable

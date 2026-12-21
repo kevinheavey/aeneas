@@ -450,6 +450,13 @@ let lean_builtin_funs =
     mk_fun
       "alloc::str::{core::borrow::Borrow<alloc::string::String, str>}::borrow"
       "alloc.string.String.Insts.CoreBorrowBorrowStr.borrow";
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 12 *)
+    mk_fun "alloc::string::{core::clone::Clone<alloc::string::String>}::clone"
+      "alloc.string.String.Insts.CoreCloneClone.clone";
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 15 *)
+    mk_fun
+      "alloc::string::{core::clone::Clone<alloc::string::String>}::clone_from"
+      "alloc.string.String.Insts.CoreCloneClone.clone_from";
     (* file: "Aeneas/Std/Cow.lean", line: 58 *)
     mk_fun
       "alloc::string::{core::cmp::PartialEq<alloc::string::String, \
@@ -468,6 +475,11 @@ let lean_builtin_funs =
       "alloc::string::{core::convert::From<alloc::string::String, &'0 \
        str>}::from"
       "alloc.string.String.Insts.CoreConvertFromShared0Str.from";
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 31 *)
+    mk_fun
+      "alloc::string::{core::ops::deref::Deref<alloc::string::String, \
+       str>}::deref"
+      "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 398 *)
     mk_fun "alloc::vec::from_elem" "alloc.vec.from_elem";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 417 *)
@@ -590,6 +602,13 @@ let lean_builtin_funs =
        alloc::vec::Vec<@T>, &'a @T, core::slice::iter::Iter<'a, \
        @T>>}::into_iter"
       "alloc.vec.IntoIteratorSharedVec.into_iter"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 41 *)
+    mk_fun
+      "alloc::vec::{core::iter::traits::collect::IntoIterator<&'a mut \
+       alloc::vec::Vec<@T>, &'a mut @T, core::slice::iter::IterMut<'a, \
+       @T>>}::into_iter"
+      "alloc.vec.IntoIteratorMutVec.into_iter"
       ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 45 *)
     mk_fun
@@ -3321,6 +3340,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 18 *)
     mk_trait_impl "core::clone::Clone<alloc::alloc::Global>"
       "core.clone.CloneGlobal";
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 19 *)
+    mk_trait_impl "core::clone::Clone<alloc::string::String>"
+      "alloc.string.String.Insts.CoreCloneClone";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 632 *)
     mk_trait_impl "core::clone::Clone<alloc::vec::Vec<@T>>"
       "core.clone.CloneallocvecVec"
@@ -3783,6 +3805,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Cow.lean", line: 35 *)
     mk_trait_impl "core::ops::deref::Deref<alloc::borrow::Cow<'0, @B, @O>, @B>"
       "alloc.borrow.Cow.Deref";
+    (* file: "Aeneas/Std/OwnedAdapters.lean", line: 35 *)
+    mk_trait_impl "core::ops::deref::Deref<alloc::string::String, str>"
+      "alloc.string.String.Insts.CoreOpsDerefDerefStr";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 449 *)
     mk_trait_impl "core::ops::deref::Deref<alloc::vec::Vec<@T>, [@T]>"
       "core.ops.deref.DerefVec"

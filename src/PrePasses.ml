@@ -2863,6 +2863,12 @@ let fix_nested_closure_regions (crate : crate) =
       call_mut<'a, 'b, 'c>(v@1 : &'c mut closure<'a, 'b>) -> &'a T
     ]}
 
+    The Lean backend also repairs an [Option<&str>] from a single captured
+    string slice and pairs of shared strings returned by a capture-free closure
+    with one shared string argument. The latter pattern arises in
+    [strip_prefix(...).map(|v| (key_literal, v))]. Static references can be
+    shortened to the lifetime of that argument.
+
     The same repair applies to [call] and [call_once]. For a shared slice
     returned inside an option, also allow captures of scalar parameters. The
     interpreter still checks the closure body against the repaired signature.
@@ -2965,6 +2971,28 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
     match output with
     | TAdt
         ({
+           builtin = Some TTuple;
+           generics =
+             {
+               types =
+                 [
+                   TRef
+                     ( RVar (Free _),
+                       (TAdt { builtin = Some TStr; _ } as str),
+                       RShared );
+                   TRef (RVar (Free _), other, RShared);
+                 ];
+               _;
+             } as g;
+           _;
+         } as pair)
+      when !Config.opt_backend = Some Lean && fields = [] && str = other ->
+        Option.map
+          (fun source ->
+            TAdt { pair with generics = { g with types = [ source; source ] } })
+          (item_source fields args str)
+    | TAdt
+        ({
            id;
            generics = { types = [ TRef (RVar (Free _), ty, RShared) ]; _ } as g;
            builtin = None;
@@ -2991,6 +3019,15 @@ let fix_closure_lifetimes (crate : crate) (f : fun_decl) : fun_decl =
             fields
         in
         match (g.types, sources) with
+        | ( [
+              TRef
+                ( RVar (Free _),
+                  (TAdt { builtin = Some TStr; _ } as str),
+                  RShared );
+            ],
+            [ (TRef (RVar (Free _), other, RShared) as capture) ] )
+          when !Config.opt_backend = Some Lean && str = other ->
+            Some (TAdt { opt with generics = { g with types = [ capture ] } })
         | ( [ TRef (RVar (Free _), (TSlice _ as slice), RShared) ],
             [ (TRef (_, _, RShared) as capture) ] )
           when ty_no_regions slice ->
