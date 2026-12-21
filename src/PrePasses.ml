@@ -3097,6 +3097,71 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
       else f
   | _ -> f
 
+(** Charon can erase lifetimes in the extra type arguments it lifts from
+    associated types. In a flattened array of options the original iterator
+    still has the full [Option<T>] item type. Rust's concrete [Iterator] and
+    [IntoIterator] impls force the other three arguments to be [Option<T>], [T]
+    and [option::IntoIter<T>]. Restore just these projections if they are exact
+    erasures, never a lifetime chosen by position in the enclosing function's
+    parameter list. *)
+let recover_flatten_array_regions (crate : crate) (f : fun_decl) : fun_decl =
+  if !Config.opt_backend <> Some Lean then f
+  else
+    let named id name =
+      match TypeDecls.find_opt id crate.type_decls with
+      | Some d when not d.item_meta.is_local ->
+          ExtractName.match_name crate
+            (NameMatcher.parse_pattern name)
+            d.item_meta.name
+      | _ -> false
+    in
+    let unary name = function
+      | TAdt { id; generics = { types = [ arg ]; _ }; _ } when named id name ->
+          Some arg
+      | _ -> None
+    in
+    let recover (ty : ty) =
+      let ( let* ) = Option.bind in
+      match ty with
+      | TAdt ({ id; generics; _ } as flat) -> (
+          match generics.types with
+          | [ outer; lifted; elem; TAdt inner ]
+            when named id "core::iter::adapters::flatten::Flatten"
+                 && named inner.id "core::option::IntoIter"
+                 && inner.generics.types = [ elem ] ->
+              let* item = unary "core::array::iter::IntoIter" outer in
+              let* t = unary "core::option::Option" item in
+              if
+                ty_is_rty item
+                && lifted = ty_erase_regions item
+                && elem = ty_erase_regions t
+              then
+                let inner =
+                  TAdt
+                    {
+                      inner with
+                      generics = { inner.generics with types = [ t ] };
+                    }
+                in
+                let types = [ outer; item; t; inner ] in
+                Some (TAdt { flat with generics = { generics with types } })
+              else None
+          | _ -> None)
+      | _ -> None
+    in
+    let visitor =
+      object
+        inherit [_] map_ty as super
+
+        method! visit_TAdt env tref =
+          let ty = super#visit_TAdt env tref in
+          Option.value (recover ty) ~default:ty
+      end
+    in
+    let inputs = List.map (visitor#visit_ty ()) f.signature.inputs in
+    let output = visitor#visit_ty () f.signature.output in
+    { f with signature = { f.signature with inputs; output } }
+
 (** Rust promotes the right operand of [s == b"abc"] or [s == "abc"] to a double
     reference. A call returning it would leave nested shared loans in a region
     abstraction at loop joins. Keep the immutable literal and both borrows as
@@ -4067,6 +4132,7 @@ let apply_passes (crate : crate) : crate =
     [
       ("fix_closure_lifetimes", fix_closure_lifetimes);
       ("fix_closure_signature_regions", fix_closure_signature_regions);
+      ("recover_flatten_array_regions", recover_flatten_array_regions);
       ("fix_anon_const_initializers", fix_anon_const_initializers);
       ("erase_body_regions", erase_body_regions);
       ("remove_unreachable", remove_unreachable);

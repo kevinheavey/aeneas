@@ -73,6 +73,9 @@ let lean_builtin_types =
              ("callback", Some "callback");
              ("inner", Some "inner");
            ]);
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 40 *)
+    mk_type "core::iter::adapters::flatten::Flatten"
+      "core.iter.adapters.flatten.Flatten";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 1006 *)
     mk_type "core::iter::adapters::map::Map" "core.iter.adapters.map.Map"
       ~kind:(KStruct [ ("iter", Some "iter"); ("f", Some "f") ]);
@@ -156,6 +159,8 @@ let lean_builtin_types =
     mk_type "core::ops::range::RangeToInclusive"
       "core.ops.range.RangeToInclusive"
       ~kind:(KStruct [ ("end", Some "end") ]);
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 10 *)
+    mk_type "core::option::IntoIter" "core.option.IntoIter";
     (* file: "Aeneas/Std/Core/Core.lean", line: 14 *)
     mk_type "core::option::Option" "Option" ~prefix_variant_names:false
       ~kind:(KEnum [ ("None", Some "none"); ("Some", Some "some") ]);
@@ -1260,6 +1265,11 @@ let lean_builtin_funs =
       "core::iter::adapters::flatten::{core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, \
        @U, @F, @B, @J>, @B>}::next"
       "core.iter.adapters.flatten.FlatMap.next";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 59 *)
+    mk_fun
+      "core::iter::adapters::flatten::{core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::Flatten<@I, \
+       @A, @B, @J>, @B>}::next"
+      "core.iter.adapters.flatten.Flatten.next";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 204 *)
     mk_fun
       "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
@@ -1570,6 +1580,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 597 *)
     mk_fun "core::iter::traits::iterator::Iterator::flat_map"
       "core.iter.traits.iterator.Iterator.flat_map.default";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 45 *)
+    mk_fun "core::iter::traits::iterator::Iterator::flatten"
+      "core.iter.traits.iterator.Iterator.flatten.default";
     (* file: "Aeneas/Std/IteratorFold.lean", line: 10 *)
     mk_fun "core::iter::traits::iterator::Iterator::fold"
       "core.iter.traits.iterator.Iterator.fold.default";
@@ -1625,6 +1638,66 @@ let lean_builtin_funs =
        core::num::nonzero::NonZero<u64, \
        core::num::niche_types::NonZeroU64Inner>, u64>}::rem"
       "core.num.nonzero.RemU64NonZeroU64.rem";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 103 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<i128, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrI128.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 82 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<i16, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrI16.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 89 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<i32, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrI32.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 96 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<i64, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrI64.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 75 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<i8, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrI8.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 110 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<isize, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrIsize.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 145 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<u128, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrU128.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 124 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<u16, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrU16.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 131 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<u32, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrU32.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 138 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<u64, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrU64.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 117 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<u8, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrU8.from_str";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 152 *)
+    mk_fun
+      "core::num::{core::str::traits::FromStr<usize, \
+       core::num::error::ParseIntError>}::from_str"
+      "core.num.FromStrUsize.from_str";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 706 *)
     mk_fun "core::num::{i128}::cast_unsigned" "core.num.I128.cast_unsigned";
     (* file: "Aeneas/Std/Scalar/CheckedOps/CheckedShift.lean", line: 83 *)
@@ -2122,6 +2195,16 @@ let lean_builtin_funs =
       "core::option::{core::iter::traits::collect::FromIterator<core::option::Option<@V>, \
        core::option::Option<@T>>}::from_iter"
       "core.option.FromIteratorOptionVec.from_iter";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 26 *)
+    mk_fun
+      "core::option::{core::iter::traits::collect::IntoIterator<core::option::Option<@T>, \
+       @T, core::option::IntoIter<@T>>}::into_iter"
+      "core.option.IntoIter.into_iter";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 14 *)
+    mk_fun
+      "core::option::{core::iter::traits::iterator::Iterator<core::option::IntoIter<@A>, \
+       @A>}::next"
+      "core.option.IntoIter.next";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 61 *)
     mk_fun
       "core::option::{core::ops::try_trait::FromResidual<core::option::Option<@T>, \
@@ -2598,6 +2681,8 @@ let lean_builtin_funs =
     mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
     (* file: "Aeneas/Std/StringIter.lean", line: 131 *)
     mk_fun "core::str::{str}::len" "core.str.Str.len";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 13 *)
+    mk_fun "core::str::{str}::parse" "core.str.Str.parse";
     (* file: "Aeneas/Std/StringIter.lean", line: 49 *)
     mk_fun "core::str::{str}::split_at" "core.str.Str.split_at";
     (* file: "Aeneas/Std/StringPattern.lean", line: 100 *)
@@ -2897,6 +2982,9 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/StringPattern.lean", line: 11 *)
     mk_trait_decl "core::str::pattern::Pattern" "core.str.pattern.Pattern"
       ~methods:[ ("literals", "literals") ];
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 9 *)
+    mk_trait_decl "core::str::traits::FromStr" "core.str.traits.FromStr"
+      ~methods:[ ("from_str", "from_str") ];
   ]
 
 let lean_builtin_trait_impls =
@@ -3137,6 +3225,11 @@ let lean_builtin_trait_impls =
        alloc::vec::into_iter::IntoIter<@T, @A>>"
       "core.iter.traits.collect.IntoIteratorVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 31 *)
+    mk_trait_impl
+      "core::iter::traits::collect::IntoIterator<core::option::Option<@T>, @T, \
+       core::option::IntoIter<@T>>"
+      "core.iter.traits.collect.IntoIteratorOption";
     (* file: "Aeneas/Std/BTreeMap.lean", line: 213 *)
     mk_trait_impl
       "core::iter::traits::double_ended::DoubleEndedIterator<alloc::collections::btree::map::Range<'a, \
@@ -3188,6 +3281,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::FlatMap<@I, \
        @U, @F, @B, @J>, @B>"
       "core.iter.traits.iterator.IteratorFlatMap";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 68 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::flatten::Flatten<@I, \
+       @A, @B, @J>, @B>"
+      "core.iter.traits.iterator.IteratorFlatten";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 218 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
@@ -3227,6 +3325,10 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::ops::range::RangeInclusive<@A>, \
        @A>"
       "core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator";
+    (* file: "Aeneas/Std/IteratorFlatten.lean", line: 20 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::option::IntoIter<@A>, @A>"
+      "core.iter.traits.iterator.IteratorIntoIterOption";
     (* file: "Aeneas/Std/SliceIter.lean", line: 214 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
@@ -3380,4 +3482,52 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/StringPattern.lean", line: 23 *)
     mk_trait_impl "core::str::pattern::Pattern<char>"
       "core.str.pattern.PatternChar";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 107 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<i128, core::num::error::ParseIntError>"
+      "core.num.FromStrI128";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 86 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<i16, core::num::error::ParseIntError>"
+      "core.num.FromStrI16";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 93 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<i32, core::num::error::ParseIntError>"
+      "core.num.FromStrI32";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 100 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<i64, core::num::error::ParseIntError>"
+      "core.num.FromStrI64";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 79 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<i8, core::num::error::ParseIntError>"
+      "core.num.FromStrI8";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 114 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<isize, core::num::error::ParseIntError>"
+      "core.num.FromStrIsize";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 149 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<u128, core::num::error::ParseIntError>"
+      "core.num.FromStrU128";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 128 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<u16, core::num::error::ParseIntError>"
+      "core.num.FromStrU16";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 135 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<u32, core::num::error::ParseIntError>"
+      "core.num.FromStrU32";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 142 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<u64, core::num::error::ParseIntError>"
+      "core.num.FromStrU64";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 121 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<u8, core::num::error::ParseIntError>"
+      "core.num.FromStrU8";
+    (* file: "Aeneas/Std/DecimalParse.lean", line: 156 *)
+    mk_trait_impl
+      "core::str::traits::FromStr<usize, core::num::error::ParseIntError>"
+      "core.num.FromStrUsize";
   ]

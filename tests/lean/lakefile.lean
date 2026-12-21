@@ -40,6 +40,7 @@ package «tests» {}
 @[default_target] lean_lib ConstTraitValues
 @[default_target] lean_lib CursorSharedProjection
 @[default_target] lean_lib Curve25519
+@[default_target] lean_lib DecimalParse
 @[default_target] lean_lib Default
 @[default_target] lean_lib DefaultedMethod
 @[default_target] lean_lib Demo
@@ -54,6 +55,7 @@ package «tests» {}
 @[default_target] lean_lib EnumWriteback
 @[default_target] lean_lib FilterMapBorrow
 @[default_target] lean_lib FlatMap
+@[default_target] lean_lib FlattenArray
 @[default_target] lean_lib FnPtrGeneric
 @[default_target] lean_lib FromTo
 @[default_target] lean_lib GenericUnitOutput
@@ -86,7 +88,6 @@ package «tests» {}
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
-@[default_target] lean_lib IterMutSharedField
 @[default_target] lean_lib IteratorAll
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
@@ -94,6 +95,7 @@ package «tests» {}
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray
 @[default_target] lean_lib IteratorsScalar
+@[default_target] lean_lib IterMutSharedField
 @[default_target] lean_lib JoinDuplicate
 @[default_target] lean_lib JoinedSliceErrors
 @[default_target] lean_lib Joins
