@@ -108,6 +108,18 @@ fi
 "$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/rows.llbc"
 cp RowProofs.lean "$tmp/out/"
+# Renaming a parent changes the child even if its own values still agree.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/parent.llbc" -- \
+    --crate-name parent --crate-type lib --edition 2024 parent.rs
+if "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
+    -dest "$tmp/out" "$tmp/parent.llbc" >"$tmp/parent.log" 2>&1; then
+    echo "Unexpected join with a non-fixed parent" >&2
+    exit 1
+fi
+grep -Fq 'Cannot join branches with a non-fixed parent abstraction' "$tmp/parent.log"
+"$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
+    -dest "$tmp/out" "$tmp/parent.llbc"
+cp ParentProofs.lean "$tmp/out/"
 # Dependency roots selected by name must survive trait-call simplification,
 # even when there is no incoming edge from the local crate.
 rustc --crate-name dep --crate-type lib --edition 2024 -Zalways-encode-mir \
@@ -173,3 +185,5 @@ done
 "$lean" -DwarningAsError=true CallProofs.lean
 "$lean" -DwarningAsError=true -o Rows.olean Rows.lean
 "$lean" -DwarningAsError=true RowProofs.lean
+"$lean" -DwarningAsError=true -o Parent.olean Parent.lean
+"$lean" -DwarningAsError=true ParentProofs.lean

@@ -837,6 +837,12 @@ let join_ctxs (span : Meta.span) (fresh_abs_kind : abs_kind)
            Note that we ignore the continuation expressions: when computing fixed
            points we might remove/add continuations while the presence/absence
            shouldn't have an impact on the way we match/unify contexts. *)
+        (* Refreshing an abstraction that changed on one branch also
+           renames its id in a child's [parents] set. Such a child cannot
+           be shared in the prefix. Preserve both continuations instead. *)
+        if not (AbsId.Set.equal abs0.parents abs1.parents) then
+          [%craise_recover] recoverable span
+            "Cannot join branches with a non-fixed parent abstraction";
         [%sanity_check] span
           (equal_abs { abs0 with cont = None } { abs1 with cont = None });
         (* Continue *)
