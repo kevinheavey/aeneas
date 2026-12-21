@@ -59,35 +59,68 @@ def widen
 def checked (x : Std.I128) : Result (Option Std.U64) := do
   narrow core.convert.num.TryFromU64I128 x
 
+/-- [wide_convert::magnitude]:
+    Source: 'tests/src/wide_convert.rs', lines 24:0-26:1
+    Visibility: public -/
+def magnitude
+  {T : Type _} (coreconvertTryFromTU64TryFromIntErrorInst :
+  core.convert.TryFrom T Std.U64 core.num.error.TryFromIntError) (x : Std.U64)
+  :
+  Result (Option T)
+  := do
+  let r ← coreconvertTryFromTU64TryFromIntErrorInst.try_from x
+  core.result.Result.ok r
+
+/-- [wide_convert::positive]:
+    Source: 'tests/src/wide_convert.rs', lines 28:0-30:1
+    Visibility: public -/
+def positive (x : Std.U64) : Result (Option Std.I64) := do
+  magnitude core.convert.num.TryFromI64U64 x
+
 /-- [wide_convert::endpoints]:
-    Source: 'tests/src/wide_convert.rs', lines 25:0-33:1
+    Source: 'tests/src/wide_convert.rs', lines 33:0-45:1
     Visibility: public -/
 def endpoints : Result Unit := do
-  let o ← coordinate 0#u32 (-1)#i64
-  let b := core.option.Option.is_none o
+  let o ← positive 0#u64
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqI64 o (some 0#i64)
   massert b
-  let o1 ← coordinate core.num.U32.MAX 1#i64
+  let r ← core.convert.num.TryFromI64U64.try_from 9223372036854775807#u64
+  let o1 ← core.result.Result.ok r
   let b1 ←
-    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o1 (some
-      4294967296#u64)
+    core.option.PartialEqOption.eq core.cmp.PartialEqI64 o1 (some
+      core.num.I64.MAX)
   massert b1
-  let i ← widen core.convert.num.FromI128U32 core.num.U32.MAX
-  massert (i = 4294967295#i128)
-  let o2 ← checked (-1)#i128
+  let o2 ← positive 9223372036854775808#u64
   let b2 := core.option.Option.is_none o2
   massert b2
-  let o3 ← checked 0#i128
-  let b3 ←
-    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o3 (some 0#u64)
+  let o3 ← positive core.num.U64.MAX
+  let b3 := core.option.Option.is_none o3
   massert b3
-  let o4 ← checked 18446744073709551615#i128
-  let b4 ←
-    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o4 (some
-      core.num.U64.MAX)
+  let o4 ← coordinate 0#u32 (-1)#i64
+  let b4 := core.option.Option.is_none o4
   massert b4
-  let o5 ← checked 18446744073709551616#i128
-  let b5 := core.option.Option.is_none o5
+  let o5 ← coordinate core.num.U32.MAX 1#i64
+  let b5 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o5 (some
+      4294967296#u64)
   massert b5
+  let i ← widen core.convert.num.FromI128U32 core.num.U32.MAX
+  massert (i = 4294967295#i128)
+  let o6 ← checked (-1)#i128
+  let b6 := core.option.Option.is_none o6
+  massert b6
+  let o7 ← checked 0#i128
+  let b7 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o7 (some 0#u64)
+  massert b7
+  let o8 ← checked 18446744073709551615#i128
+  let b8 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU64 o8 (some
+      core.num.U64.MAX)
+  massert b8
+  let o9 ← checked 18446744073709551616#i128
+  let b9 := core.option.Option.is_none o9
+  massert b9
 
 /- Unit test for [wide_convert::endpoints] -/
 #guard (endpoints).reducesTo ()

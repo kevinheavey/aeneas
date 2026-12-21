@@ -179,6 +179,7 @@ package «tests» {}
 @[default_target] lean_lib StringBytes
 @[default_target] lean_lib StringChars
 @[default_target] lean_lib StringPattern
+@[default_target] lean_lib StringRange
 @[default_target] lean_lib StrLen
 @[default_target] lean_lib SwitchTest
 @[default_target] lean_lib TargetFeatures

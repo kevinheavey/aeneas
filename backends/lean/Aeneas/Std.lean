@@ -56,6 +56,7 @@ public import Aeneas.Std.Cow
 public import Aeneas.Std.HashSet
 public import Aeneas.Std.StringIter
 public import Aeneas.Std.StringPattern
+public import Aeneas.Std.StringRange
 public import Aeneas.Std.Target
 public import Aeneas.Data.Tuples
 public import Aeneas.Std.RangeIter

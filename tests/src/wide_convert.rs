@@ -21,8 +21,20 @@ pub fn checked(x: i128) -> Option<u64> {
     narrow(x)
 }
 
+pub fn magnitude<T: TryFrom<u64, Error = TryFromIntError>>(x: u64) -> Option<T> {
+    T::try_from(x).ok()
+}
+
+pub fn positive(x: u64) -> Option<i64> {
+    magnitude(x)
+}
+
 #[verify::test]
 pub fn endpoints() {
+    assert!(positive(0) == Some(0));
+    assert!(i64::try_from(9_223_372_036_854_775_807u64).ok() == Some(i64::MAX));
+    assert!(positive(9_223_372_036_854_775_808).is_none());
+    assert!(positive(u64::MAX).is_none());
     assert!(coordinate(0, -1).is_none());
     assert!(coordinate(u32::MAX, 1) == Some(4_294_967_296));
     assert!(widen::<i128>(u32::MAX) == 4_294_967_295);

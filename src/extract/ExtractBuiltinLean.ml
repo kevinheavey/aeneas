@@ -875,6 +875,11 @@ let lean_builtin_funs =
       "core::convert::num::{core::convert::TryFrom<i32, i64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromI32I64.try_from";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 55 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<i64, u64, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromI64U64.try_from";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 545 *)
     mk_fun
       "core::convert::num::{core::convert::TryFrom<u32, i64, \
@@ -2966,6 +2971,69 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/String.lean", line: 46 *)
     mk_fun "core::str::traits::{core::cmp::PartialEq<str, str>}::eq"
       "core.str.traits.PartialEqStr.eq";
+    (* file: "Aeneas/Std/StringRange.lean", line: 13 *)
+    mk_fun "core::str::traits::{core::ops::index::Index<str, @I, @O>}::index"
+      "core.str.traits.Str.index";
+    (* file: "Aeneas/Std/StringRange.lean", line: 86 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::get"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.get";
+    (* file: "Aeneas/Std/StringRange.lean", line: 91 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::get_mut"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.get_mut";
+    (* file: "Aeneas/Std/StringRange.lean", line: 106 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::get_unchecked"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.get_unchecked";
+    (* file: "Aeneas/Std/StringRange.lean", line: 111 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::get_unchecked_mut"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.get_unchecked_mut";
+    (* file: "Aeneas/Std/StringRange.lean", line: 96 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::index"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.index";
+    (* file: "Aeneas/Std/StringRange.lean", line: 101 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
+       str, str>}::index_mut"
+      "core.str.traits.SliceIndexRangeFromUsizeStr.index_mut";
+    (* file: "Aeneas/Std/StringRange.lean", line: 56 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::get"
+      "core.str.traits.SliceIndexRangeToUsizeStr.get";
+    (* file: "Aeneas/Std/StringRange.lean", line: 61 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::get_mut"
+      "core.str.traits.SliceIndexRangeToUsizeStr.get_mut";
+    (* file: "Aeneas/Std/StringRange.lean", line: 76 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::get_unchecked"
+      "core.str.traits.SliceIndexRangeToUsizeStr.get_unchecked";
+    (* file: "Aeneas/Std/StringRange.lean", line: 81 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::get_unchecked_mut"
+      "core.str.traits.SliceIndexRangeToUsizeStr.get_unchecked_mut";
+    (* file: "Aeneas/Std/StringRange.lean", line: 66 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::index"
+      "core.str.traits.SliceIndexRangeToUsizeStr.index";
+    (* file: "Aeneas/Std/StringRange.lean", line: 71 *)
+    mk_fun
+      "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, \
+       str, str>}::index_mut"
+      "core.str.traits.SliceIndexRangeToUsizeStr.index_mut";
     (* file: "Aeneas/Std/StringIter.lean", line: 35 *)
     mk_fun "core::str::{str}::as_bytes" "core.str.Str.as_bytes";
     (* file: "Aeneas/Std/StringIter.lean", line: 75 *)
@@ -2979,6 +3047,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/StringPattern.lean", line: 114 *)
     mk_fun "core::str::{str}::eq_ignore_ascii_case"
       "core.str.Str.eq_ignore_ascii_case";
+    (* file: "Aeneas/Std/StringRange.lean", line: 8 *)
+    mk_fun "core::str::{str}::get" "core.str.Str.get";
     (* file: "Aeneas/Std/StringIter.lean", line: 38 *)
     mk_fun "core::str::{str}::is_empty" "core.str.Str.is_empty";
     (* file: "Aeneas/Std/StringIter.lean", line: 131 *)
@@ -3444,6 +3514,10 @@ let lean_builtin_trait_impls =
       "core::convert::TryFrom<&'a [@T; @N], &'a [@T], \
        core::array::TryFromSliceError>"
       "core.convert.TryFromSharedArraySliceTryFromSliceError";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 63 *)
+    mk_trait_impl
+      "core::convert::TryFrom<i64, u64, core::num::error::TryFromIntError>"
+      "core.convert.num.TryFromI64U64";
     (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 35 *)
     mk_trait_impl
       "core::convert::TryFrom<u64, i128, core::num::error::TryFromIntError>"
@@ -3900,6 +3974,11 @@ let lean_builtin_trait_impls =
       "core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, \
        [@T], [@T]>"
       "core.slice.index.SliceIndexRangeFromUsizeSlice";
+    (* file: "Aeneas/Std/StringRange.lean", line: 48 *)
+    mk_trait_impl
+      "core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, \
+       str>"
+      "core.str.traits.SliceIndexRangeFromUsizeStr";
     (* file: "Aeneas/Std/Slice.lean", line: 558 *)
     mk_trait_impl
       "core::slice::index::SliceIndex<core::ops::range::RangeFull, [@T], [@T]>"
@@ -3909,6 +3988,11 @@ let lean_builtin_trait_impls =
       "core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, [@T], \
        [@T]>"
       "core.slice.index.SliceIndexRangeToUsizeSlice";
+    (* file: "Aeneas/Std/StringRange.lean", line: 42 *)
+    mk_trait_impl
+      "core::slice::index::SliceIndex<core::ops::range::RangeTo<usize>, str, \
+       str>"
+      "core.str.traits.SliceIndexRangeToUsizeStr";
     (* file: "Aeneas/Std/Slice.lean", line: 615 *)
     mk_trait_impl "core::slice::index::SliceIndex<usize, [@T], @T>"
       "core.slice.index.SliceIndexUsizeSlice";
