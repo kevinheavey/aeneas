@@ -1340,8 +1340,8 @@ let set_lean_branch_indent (ctx : gen_ctx) (fmt : Format.formatter) =
     let margin = Format.pp_get_margin fmt () + max_indent - old_indent in
     Format.pp_set_geometry fmt ~max_indent ~margin
 
-let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
-    : unit =
+let extract_file ?external_class (config : gen_config) (ctx : gen_ctx)
+    (fi : extract_file_info) : unit =
   (* Open the file and create the formatter *)
   let out = open_out fi.filename in
   let fmt = Format.formatter_of_out_channel out in
@@ -1465,7 +1465,15 @@ let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
       (* If we are inside the namespace: declare it *)
       if fi.in_namespace then Printf.fprintf out "\nnamespace %s\n" fi.namespace;
       (* We might need to open the namespace *)
-      if fi.open_namespace then Printf.fprintf out "open %s\n" fi.namespace
+      if fi.open_namespace then Printf.fprintf out "open %s\n" fi.namespace;
+      (* An instance declared in FunsExternal lets Lean generalize just
+         the definitions that use external operations, transitively. The
+         generated bodies stay unchanged. *)
+      Option.iter
+        (fun name ->
+          Printf.fprintf out
+            "\nset_option linter.concreteInstances false\nvariable [%s]\n" name)
+        external_class
   | HOL4 ->
       Printf.fprintf out "open primitivesLib divDefLib\n";
       (* Add the custom imports and includes *)
@@ -1514,9 +1522,10 @@ let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
   (* Flush and close the file *)
   close_out out
 
-let extract_translated_crate (filename : string) (dest_dir : string)
-    (subdir : string option) (crate : crate) (trans_ctx : trans_ctx)
-    (trans_crate : translated_crate) (extracted_opaque : bool ref) : unit =
+let extract_translated_crate ?external_class (filename : string)
+    (dest_dir : string) (subdir : string option) (crate : crate)
+    (trans_ctx : trans_ctx) (trans_crate : translated_crate)
+    (extracted_opaque : bool ref) : unit =
   let {
     type_decls = trans_types;
     fun_decls = trans_funs;
@@ -2157,7 +2166,7 @@ let extract_translated_crate (filename : string) (dest_dir : string)
          noncomputable = has_opaque && not !Config.all_computable;
        }
      in
-     extract_file fun_config ctx file_info)
+     extract_file ?external_class fun_config ctx file_info)
    else
      let gen_config =
        {
@@ -2257,7 +2266,7 @@ let extract_translated_crate (filename : string) (dest_dir : string)
         log#linfo (lazy ("Generated: " ^ filename)))
 
 (** Translate a crate and write the synthesized code to an output file. *)
-let translate_crate (filename : string) (dest_dir : string)
+let translate_crate ?external_class (filename : string) (dest_dir : string)
     (subdir : string option) (crate : crate) (extracted_opaque : bool ref)
     (marked_ids : marked_ids) : unit =
   [%ltrace
@@ -2267,5 +2276,5 @@ let translate_crate (filename : string) (dest_dir : string)
   (* Translate the module to the pure AST *)
   let trans_ctx, trans_crate = translate_crate_to_pure crate marked_ids in
 
-  extract_translated_crate filename dest_dir subdir crate trans_ctx trans_crate
-    extracted_opaque
+  extract_translated_crate ?external_class filename dest_dir subdir crate
+    trans_ctx trans_crate extracted_opaque

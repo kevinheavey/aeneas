@@ -75,6 +75,7 @@ let () =
   let control_data = ref [] in
   let control_boolean = ref [] in
   let focus = ref [] in
+  let external_class = ref None in
   let control_layouts = ref [] in
 
   let set_max_heartbeats = ref false in
@@ -175,6 +176,10 @@ let () =
         Arg.String (fun s -> control_layouts := s :: !control_layouts),
         " alias=path Also extract the compiler's chosen layout for a local \
          struct (repeatable)" );
+      ( "-lean-external-class",
+        Arg.String (fun s -> external_class := Some s),
+        " Name of a Lean type class supplied by FunsExternal. Make it \
+         available as a section instance in Funs (-split-files)" );
       ( "-focus-function",
         Arg.String (fun s -> focus := s :: !focus),
         " Select one LLBC function and its transitive dependencies by path \
@@ -524,6 +529,24 @@ let () =
   check_arg_implies !diagnose_detailed "-diagnose-detailed"
     !diagnose_micro_passes "-diagnose-micro-passes";
 
+  Option.iter
+    (fun name ->
+      check
+        (!opt_backend = Some Lean && !split_files && not !lean_control)
+        "-lean-external-class requires the split Lean LLBC backend";
+      let first = function
+        | 'a' .. 'z' | 'A' .. 'Z' | '_' -> true
+        | _ -> false
+      in
+      let rest c = first c || ('0' <= c && c <= '9') in
+      let valid part =
+        part <> "" && first part.[0] && String.for_all rest part
+      in
+      check
+        (List.for_all valid (String.split_on_char '.' name))
+        "-lean-external-class expects a dotted identifier")
+    !external_class;
+
   if !borrow_check then (
     check (!dest_dir = "") "Options -borrow-check and -dest are not compatible";
     check_not !split_files
@@ -849,8 +872,8 @@ let () =
       let extracted_opaque = ref false in
       if !borrow_check then Aeneas.BorrowCheck.borrow_check_crate m marked_ids
       else
-        Aeneas.Translate.translate_crate filename dest_dir !Config.subdir m
-          extracted_opaque marked_ids;
+        Aeneas.Translate.translate_crate ?external_class:!external_class
+          filename dest_dir !Config.subdir m extracted_opaque marked_ids;
 
       let has_errors =
         if !Errors.error_list <> [] then true

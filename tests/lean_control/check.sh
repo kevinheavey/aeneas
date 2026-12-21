@@ -73,6 +73,21 @@ extract -control-function choose=choose -control-function 'classify=class*' -con
     --dest-file "$tmp/forward.llbc" -- --crate-name forward --crate-type lib --edition 2024 forward.rs
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
     -dest "$tmp/out" "$tmp/forward.llbc"
+# Supply an external operation as an instance. It must propagate
+# through both calls, including a branch that can return early.
+"$charon" rustc --preset=aeneas --sysroot default --opaque crate::query \
+    --dest-file "$tmp/calls.llbc" -- --crate-name calls --crate-type lib --edition 2024 calls.rs
+if "$aeneas" -backend lean -split-files -lean-external-class 'Lookup],x' \
+    -dest "$tmp/out" "$tmp/calls.llbc" >"$tmp/class.log" 2>&1; then
+    echo "Expected rejection of malformed class name" >&2
+    exit 1
+fi
+grep -Fq 'expects a dotted identifier' "$tmp/class.log"
+mkdir "$tmp/out/Calls"
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar -checks \
+    -split-files -lean-external-class calls.Lookup -no-name-hints -dest "$tmp/out/Calls" "$tmp/calls.llbc"
+cp Lookup.lean "$tmp/out/Calls/FunsExternal.lean"
+cp CallProofs.lean "$tmp/out/"
 # Check the evaluated values of named constants with nested constructors.
 "$charon" rustc --preset=aeneas --sysroot default --consts values \
     --dest-file "$tmp/evaluated.llbc" -- --crate-name evaluated --crate-type lib --edition 2024 evaluated.rs
@@ -146,3 +161,7 @@ export LEAN_PATH="$PWD:$libs"
 "$lean" -DwarningAsError=true FocusProofs.lean
 "$lean" -DwarningAsError=true -o Borrowed.olean Borrowed.lean
 "$lean" -DwarningAsError=true BorrowedProofs.lean
+for file in Calls/{Types,FunsExternal,Funs}; do
+    "$lean" -DwarningAsError=true -o "$file.olean" "$file.lean"
+done
+"$lean" -DwarningAsError=true CallProofs.lean
