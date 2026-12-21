@@ -1653,6 +1653,124 @@ let lean_builtin_funs =
       "core::iter::sources::once::{core::iter::traits::iterator::Iterator<core::iter::sources::once::Once<@T>, \
        @T>}::next"
       "core.iter.sources.once.Once.next";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 85 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i128, &'a \
+       i128>}::sum"
+      "core.iter.traits.accum.checked.SumSharedI128.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 85 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i128, \
+       i128>}::sum"
+      "core.iter.traits.accum.checked.SumI128.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 82 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i16, &'a \
+       i16>}::sum"
+      "core.iter.traits.accum.checked.SumSharedI16.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 82 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i16, \
+       i16>}::sum"
+      "core.iter.traits.accum.checked.SumI16.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 83 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i32, &'a \
+       i32>}::sum"
+      "core.iter.traits.accum.checked.SumSharedI32.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 83 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i32, \
+       i32>}::sum"
+      "core.iter.traits.accum.checked.SumI32.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 84 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i64, &'a \
+       i64>}::sum"
+      "core.iter.traits.accum.checked.SumSharedI64.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 84 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i64, \
+       i64>}::sum"
+      "core.iter.traits.accum.checked.SumI64.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 81 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i8, &'a \
+       i8>}::sum"
+      "core.iter.traits.accum.checked.SumSharedI8.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 81 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<i8, i8>}::sum"
+      "core.iter.traits.accum.checked.SumI8.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 86 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<isize, &'a \
+       isize>}::sum"
+      "core.iter.traits.accum.checked.SumSharedIsize.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 86 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<isize, \
+       isize>}::sum"
+      "core.iter.traits.accum.checked.SumIsize.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 79 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u128, &'a \
+       u128>}::sum"
+      "core.iter.traits.accum.checked.SumSharedU128.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 79 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u128, \
+       u128>}::sum"
+      "core.iter.traits.accum.checked.SumU128.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 76 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u16, &'a \
+       u16>}::sum"
+      "core.iter.traits.accum.checked.SumSharedU16.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 76 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u16, \
+       u16>}::sum"
+      "core.iter.traits.accum.checked.SumU16.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 77 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u32, &'a \
+       u32>}::sum"
+      "core.iter.traits.accum.checked.SumSharedU32.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 77 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u32, \
+       u32>}::sum"
+      "core.iter.traits.accum.checked.SumU32.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 78 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u64, &'a \
+       u64>}::sum"
+      "core.iter.traits.accum.checked.SumSharedU64.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 78 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u64, \
+       u64>}::sum"
+      "core.iter.traits.accum.checked.SumU64.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 75 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u8, &'a \
+       u8>}::sum"
+      "core.iter.traits.accum.checked.SumSharedU8.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 75 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<u8, u8>}::sum"
+      "core.iter.traits.accum.checked.SumU8.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 80 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<usize, &'a \
+       usize>}::sum"
+      "core.iter.traits.accum.checked.SumSharedUsize.sum";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 80 *)
+    mk_fun
+      "core::iter::traits::accum::{core::iter::traits::accum::Sum<usize, \
+       usize>}::sum"
+      "core.iter.traits.accum.checked.SumUsize.sum";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 204 *)
     mk_fun
       "core::iter::traits::collect::{core::iter::traits::collect::IntoIterator<@I, \
@@ -1700,7 +1818,7 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)
     mk_fun "core::iter::traits::iterator::Iterator::map"
       "core.iter.traits.iterator.Iterator.map.default";
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 159 *)
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 139 *)
     mk_fun "core::iter::traits::iterator::Iterator::partition"
       "core.iter.traits.iterator.Iterator.partition.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 78 *)
@@ -1715,6 +1833,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 118 *)
     mk_fun "core::iter::traits::iterator::Iterator::step_by"
       "core.iter.traits.iterator.Iterator.step_by.trait_default";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 11 *)
+    mk_fun "core::iter::traits::iterator::Iterator::sum"
+      "core.iter.traits.iterator.Iterator.sum.default";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 134 *)
     mk_fun "core::iter::traits::iterator::Iterator::take"
       "core.iter.traits.iterator.Iterator.take.trait_default";
@@ -3367,12 +3488,84 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::iter::range::Step<u8>" "core.iter.range.StepU8";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 405 *)
     mk_trait_impl "core::iter::range::Step<usize>" "core.iter.range.StepUsize";
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 134 *)
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 85 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i128, &'a i128>"
+      "core.iter.traits.accum.checked.SumSharedI128";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 85 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i128, i128>"
+      "core.iter.traits.accum.checked.SumI128";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 82 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i16, &'a i16>"
+      "core.iter.traits.accum.checked.SumSharedI16";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 82 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i16, i16>"
+      "core.iter.traits.accum.checked.SumI16";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 83 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i32, &'a i32>"
+      "core.iter.traits.accum.checked.SumSharedI32";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 83 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i32, i32>"
+      "core.iter.traits.accum.checked.SumI32";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 84 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i64, &'a i64>"
+      "core.iter.traits.accum.checked.SumSharedI64";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 84 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i64, i64>"
+      "core.iter.traits.accum.checked.SumI64";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 81 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i8, &'a i8>"
+      "core.iter.traits.accum.checked.SumSharedI8";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 81 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<i8, i8>"
+      "core.iter.traits.accum.checked.SumI8";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 86 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<isize, &'a isize>"
+      "core.iter.traits.accum.checked.SumSharedIsize";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 86 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<isize, isize>"
+      "core.iter.traits.accum.checked.SumIsize";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 79 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u128, &'a u128>"
+      "core.iter.traits.accum.checked.SumSharedU128";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 79 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u128, u128>"
+      "core.iter.traits.accum.checked.SumU128";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 76 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u16, &'a u16>"
+      "core.iter.traits.accum.checked.SumSharedU16";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 76 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u16, u16>"
+      "core.iter.traits.accum.checked.SumU16";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 77 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u32, &'a u32>"
+      "core.iter.traits.accum.checked.SumSharedU32";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 77 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u32, u32>"
+      "core.iter.traits.accum.checked.SumU32";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 78 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u64, &'a u64>"
+      "core.iter.traits.accum.checked.SumSharedU64";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 78 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u64, u64>"
+      "core.iter.traits.accum.checked.SumU64";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 75 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u8, &'a u8>"
+      "core.iter.traits.accum.checked.SumSharedU8";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 75 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<u8, u8>"
+      "core.iter.traits.accum.checked.SumU8";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 80 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<usize, &'a usize>"
+      "core.iter.traits.accum.checked.SumSharedUsize";
+    (* file: "Aeneas/Std/IteratorSum.lean", line: 80 *)
+    mk_trait_impl "core::iter::traits::accum::Sum<usize, usize>"
+      "core.iter.traits.accum.checked.SumUsize";
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 114 *)
     mk_trait_impl
       "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, &'a @T>"
       "core.iter.traits.collect.ExtendSharedVec"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/IteratorPartition.lean", line: 129 *)
+    (* file: "Aeneas/Std/IteratorPartition.lean", line: 109 *)
     mk_trait_impl "core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, @T>"
       "core.iter.traits.collect.ExtendVec"
       ~keep_params:(Some [ true; false ]);

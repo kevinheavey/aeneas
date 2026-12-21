@@ -51,6 +51,21 @@ let generic_args_to_string (ctx : extraction_ctx) =
 let texpr_to_string (ctx : extraction_ctx) =
   PrintPure.texpr_to_string (extraction_ctx_to_fmt_env ctx) false "" "  "
 
+(** Rust integer reductions inherit the calling crate's overflow checks. Select
+    the same arithmetic for direct method calls and for a trait instance passed
+    to a generic iterator consumer. *)
+let builtin_reduction_name (ctx : extraction_ctx) (name : string) =
+  let prefix = "core.iter.traits.accum.checked." in
+  if
+    backend () = Lean
+    && (not ctx.crate.runtime_checks.overflow_checks)
+    && String.starts_with ~prefix name
+  then
+    let n = String.length prefix in
+    "core.iter.traits.accum.wrapping."
+    ^ String.sub name n (String.length name - n)
+  else name
+
 (** Compute the names for all the pure functions generated from a rust function.
 *)
 let extract_fun_decl_register_names (ctx : extraction_ctx)
@@ -84,7 +99,9 @@ let extract_fun_decl_register_names (ctx : extraction_ctx)
       in
       let f = def.f in
       let fun_id = (Pure.FunId f.def_id, f.loop_id) in
-      ctx_add f.item_meta.span (FunId (FromLlbc fun_id)) info.extract_name ctx
+      ctx_add f.item_meta.span (FunId (FromLlbc fun_id))
+        (builtin_reduction_name ctx info.extract_name)
+        ctx
   | None ->
       (* Not builtin *)
       (* Register the decrease clauses, if necessary *)
@@ -3098,7 +3115,7 @@ let extract_trait_impl_register_names (ctx : extraction_ctx)
   let name =
     match builtin_info with
     | None -> ctx_compute_trait_impl_name ctx trait_impl
-    | Some info -> info.extract_name
+    | Some info -> builtin_reduction_name ctx info.extract_name
   in
   ctx_add trait_impl.item_meta.span (TraitImplId trait_impl.def_id) name ctx
 

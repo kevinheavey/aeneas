@@ -91,6 +91,51 @@ theorem chain {jt : Iterator J T} {j : J} {ys : List T} (left : it.Yields i xs)
     refine .cons ?_ ih
     simp [chain.Chain.next, next]
 
+/-- A callback preserving its state on the reachable inputs maps the
+finite run pointwise. -/
+theorem map (fn : core.ops.function.FnMut F T U) (f : F)
+    (g : T → U) (h : it.Yields i xs)
+    (call : ∀ x ∈ xs, fn.call_mut f x = ok (g x,f)) :
+    (IteratorMap it fn).Yields ⟨i,f⟩ (xs.map g) := by
+  induction h with
+  | @nil s t stop =>
+    refine .nil (t := ⟨t,f⟩) ?_
+    simp [map.Map.next,stop]
+  | @cons s t x xs step _ ih =>
+    rw [List.map_cons]
+    refine .cons ?_ (ih (fun y mem => call y (List.mem_cons_of_mem _ mem)))
+    simp [map.Map.next,step,call x (by simp)]
+
+/-- A platform-sized range is empty if reversed. Advancing the last
+element of a nonempty range cannot overflow. -/
+theorem range (lo hi : Usize) :
+    ∃ xs, (IteratorRange core.iter.range.StepUsize).Yields ⟨lo,hi⟩ xs ∧
+      xs.map UScalar.val = List.range' lo.val (hi.val - lo.val) := by
+  generalize eq : hi.val - lo.val = n
+  induction n generalizing lo with
+  | zero =>
+    have done : ¬lo.val < hi.val := by omega
+    refine ⟨[],.nil (t := ⟨lo,hi⟩) ?_,rfl⟩
+    simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,
+      core.cmp.impls.PartialOrdUsize.lt,done]
+  | succ n ih =>
+    have lt : lo.val < hi.val := by omega
+    have small : lo.val < UScalar.max .Usize := by
+      have := UScalar.hmax hi
+      rw [UScalar.max]
+      omega
+    let j := UScalar.ofNatCore (ty := .Usize) (lo.val + 1) (by
+      have bound := hi.bv.isLt
+      exact Nat.lt_of_le_of_lt lt bound)
+    have val : j.val = lo.val + 1 := rfl
+    obtain ⟨ys,run,values⟩ := ih j (by omega)
+    refine ⟨lo :: ys,.cons ?_ run,?_⟩
+    · simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,
+        core.cmp.impls.PartialOrdUsize.lt,core.iter.range.UScalarStep.forward_checked,lt,small]
+      apply UScalar.eq_of_val_eq
+      simp [val]
+    · simp [List.range',values,val]
+
 /-- A callback that leaves its environment unchanged implements
 `List.filterMap`. The premise is required only on reachable inputs. -/
 theorem filterMap (fn : core.ops.function.FnMut F T (Option U)) (f : F)

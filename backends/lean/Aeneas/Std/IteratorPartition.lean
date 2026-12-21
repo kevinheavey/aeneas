@@ -1,5 +1,5 @@
 module
-public import Aeneas.Std.IteratorAdapters
+public import Aeneas.Std.IteratorTrace
 public import Aeneas.Std.Alloc.Vec.IntoIter
 public section
 
@@ -44,60 +44,40 @@ private theorem pushEq {T : Type} (v : Vec T) (x : T)
   cases h : v.push x <;> rw [h] at spec <;> simp at spec
   exact congrArg Result.ok (Vec.ext _ _ (by simpa using spec))
 
-private theorem drainVec {T : Type} (xs : List T) (size : xs.length ≤ Usize.max)
-    (v : Vec T) (room : (v.val ++ xs).length ≤ Usize.max) :
-    loop (Vec.extendStep (IteratorVecIntoIter T)) (v, Vec.from xs size) =
-      ok (Vec.from (v.val ++ xs) room) := by
-  induction xs generalizing v with
-  | nil =>
-    have stop : into_iter.IteratorIntoIter.next (T := T) (Vec.from [] size) = ok (none, Vec.from [] size) := by
-      unfold into_iter.IteratorIntoIter.next
-      split <;> rename_i he <;> rw [Vec.from_val] at he <;> simp_all [into_iter.IntoIter]
+/-- Every finite run extends a vector by exactly its output in order.
+All intermediate pushes fit under the single final length bound. -/
+theorem Vec.extend_run {T I : Type} {it : Iterator I T} {i : I} {xs : List T}
+    (h : it.Yields i xs) (v : Vec T) (room : (v.val ++ xs).length ≤ Usize.max) :
+    loop (Vec.extendStep it) (v,i) = ok (Vec.from (v.val ++ xs) room) := by
+  induction h generalizing v with
+  | nil stop =>
     rw [loop.eq_def]
-    simp [Vec.extendStep, stop, into_iter.IntoIter]
-  | cons x xs ih =>
+    simp [Vec.extendStep,stop]
+  | @cons i j x xs step _ ih =>
     have space : (v.val ++ [x]).length ≤ Usize.max := by simp at room ⊢; omega
-    have fits : xs.length ≤ Usize.max := by simp at size; omega
     let v' := Vec.from (v.val ++ [x]) space
     have more : (v'.val ++ xs).length ≤ Usize.max := by simpa [v'] using room
-    have next : into_iter.IteratorIntoIter.next (T := T) (Vec.from (x :: xs) size) =
-        ok (some x, Vec.from xs fits) := by
-      unfold into_iter.IteratorIntoIter.next
-      split <;> rename_i he <;> rw [Vec.from_val] at he <;> simp_all [into_iter.IntoIter]
-    have step : Vec.extendStep (IteratorVecIntoIter T) (v, Vec.from (x :: xs) size) =
-        ok (.cont (v', Vec.from xs fits)) := by
-      simp [Vec.extendStep, next, into_iter.IntoIter, pushEq v x space, v']
-    rw [loop.eq_def, step]
-    simpa [v'] using ih fits v' more
+    have go : Vec.extendStep it (v,i) = ok (.cont (v',j)) := by
+      simp [Vec.extendStep,step,pushEq v x space,v']
+    rw [loop.eq_def,go]
+    simpa [v'] using ih v' more
+
+theorem Vec.extend_eq {T I J : Type} (into : IntoIterator I T J) (v : Vec T) (extra : I)
+    {i : J} {xs : List T} (init : into.into_iter extra = ok i)
+    (run : into.iteratorInst.Yields i xs) (room : (v.val ++ xs).length ≤ Usize.max) :
+    Vec.extend into v extra = ok (Vec.from (v.val ++ xs) room) := by
+  rw [Vec.extend,init,bind_ok]
+  exact Vec.extend_run run v room
 
 theorem Vec.extend_vec {T : Type} (v w : Vec T)
     (size : (v.val ++ w.val).length ≤ Usize.max) :
-    Vec.extend (IntoIteratorVec T) v w = ok (Vec.from (v.val ++ w.val) size) := by
-  simpa [Vec.extend, IntoIteratorVec.into_iter, into_iter.IntoIter] using drainVec w.val w.property v size
-
-private theorem drainArray {T : Type} (n : Usize) (xs : List T) (v : Vec T)
-    (room : (v.val ++ xs).length ≤ Usize.max) :
-    loop (Vec.extendStep (IteratorIntoIterArray T n)) (v, ⟨xs⟩) =
-      ok (Vec.from (v.val ++ xs) room) := by
-  induction xs generalizing v with
-  | nil =>
-    rw [loop.eq_def]
-    simp [Vec.extendStep, core.array.iter.IntoIter.next]
-  | cons x xs ih =>
-    have space : (v.val ++ [x]).length ≤ Usize.max := by simp at room ⊢; omega
-    let v' := Vec.from (v.val ++ [x]) space
-    have more : (v'.val ++ xs).length ≤ Usize.max := by simpa [v'] using room
-    have push : v.push x = ok v' := pushEq v x space
-    have step : Vec.extendStep (IteratorIntoIterArray T n) (v,⟨x::xs⟩) =
-        ok (.cont (v',⟨xs⟩)) := by
-      simp [Vec.extendStep, core.array.iter.IntoIter.next, push]
-    rw [loop.eq_def, step]
-    simpa [v'] using ih v' more
+    Vec.extend (IntoIteratorVec T) v w = ok (Vec.from (v.val ++ w.val) size) :=
+  Vec.extend_eq _ _ _ rfl (Iterator.Yields.ofVec w) size
 
 theorem Vec.extend_array {T : Type} {n : Usize} (v : Vec T) (a : Array T n)
     (room : (v.val ++ a.val).length ≤ Usize.max) :
-    Vec.extend (IntoIteratorArray T n) v a = ok (Vec.from (v.val ++ a.val) room) := by
-  simpa [Vec.extend,core.array.iter.IntoIter.into_iter] using drainArray n a.val v room
+    Vec.extend (IntoIteratorArray T n) v a = ok (Vec.from (v.val ++ a.val) room) :=
+  Vec.extend_eq _ _ _ rfl (Iterator.Yields.ofArray n a.val) room
 
 /-- For a successful identity clone each source item is appended once. -/
 @[step]

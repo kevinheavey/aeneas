@@ -102,6 +102,7 @@ package «tests» {}
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray
 @[default_target] lean_lib IteratorsScalar
+@[default_target] lean_lib IteratorSum
 @[default_target] lean_lib IterMutSharedField
 @[default_target] lean_lib JoinDuplicate
 @[default_target] lean_lib JoinedSliceErrors

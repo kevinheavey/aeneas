@@ -178,6 +178,21 @@ if "$aeneas" -backend lean -sequential -abort-on-error -dest "$tmp/out" \
     exit 1
 fi
 grep -Fq 'Unsupported operation: &raw const' "$tmp/mixed.log"
+# Integer Sum inherits the caller's overflow checks in both the direct
+# method and the trait instance passed to Iterator::sum.
+for checks in yes no; do
+    name=sum_checked
+    if [[ $checks = no ]]; then name=sum_wrapping; fi
+    "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/$name.llbc" -- \
+        --crate-name "$name" --crate-type lib --edition 2021 -C overflow-checks="$checks" ../src/iterator_sum.rs
+    "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -filter-trait-methods \
+        -no-progress-bar -dest "$tmp/out" "$tmp/$name.llbc"
+done
+if grep -nE '^axiom |^opaque |sorry' "$tmp/out"/Sum{Checked,Wrapping}.lean; then
+    echo "Unexpected external declarations in integer sums" >&2
+    exit 1
+fi
+cp SumProofs.lean "$tmp/out/"
 cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
@@ -207,3 +222,6 @@ done
 "$lean" -DwarningAsError=true ParentProofs.lean
 "$lean" -DwarningAsError=true -o Shared.olean Shared.lean
 "$lean" -DwarningAsError=true SharedProofs.lean
+"$lean" -DwarningAsError=true -o SumChecked.olean SumChecked.lean
+"$lean" -DwarningAsError=true -o SumWrapping.olean SumWrapping.lean
+"$lean" -DwarningAsError=true SumProofs.lean
