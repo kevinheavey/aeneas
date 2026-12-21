@@ -32,6 +32,7 @@ public import Aeneas.Std.Scalar.CheckedOps.NextMultiple
 public import Aeneas.Std.Scalar.NonZero
 public import Aeneas.Std.Scalar.NonZeroOps
 public import Aeneas.Std.Scalar.SaturatingMul
+public import Aeneas.Std.Scalar.WideConvert
 public import Aeneas.Std.Slice
 public import Aeneas.Std.FearlessSimd
 public import Aeneas.Std.SliceDef
@@ -42,6 +43,7 @@ public import Aeneas.Std.SlicePattern
 public import Aeneas.Std.SlicePartition
 public import Aeneas.Std.SliceSearch
 public import Aeneas.Std.SliceSort
+public import Aeneas.Std.SliceSorted
 public import Aeneas.Std.Std
 public import Aeneas.Std.String
 public import Aeneas.Std.ChoiceAdapters

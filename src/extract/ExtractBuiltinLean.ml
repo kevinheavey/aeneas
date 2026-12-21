@@ -842,6 +842,9 @@ let lean_builtin_funs =
       "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, \
        u64, core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 10 *)
+    mk_fun "core::convert::num::{core::convert::From<i128, u32>}::from"
+      "core.convert.num.FromI128U32.from" ~can_fail:false;
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 153 *)
     mk_fun "core::convert::num::{core::convert::From<i64, u32>}::from"
       "core.convert.num.FromI64U32.from" ~can_fail:false;
@@ -860,6 +863,11 @@ let lean_builtin_funs =
       "core::convert::num::{core::convert::TryFrom<u32, u64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromU32U64.try_from";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 27 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<u64, i128, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromU64I128.try_from";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 218 *)
     mk_fun "core::convert::{core::convert::AsRef<&'0 @T, @U>}::as_ref"
       "core.convert.AsRefShared.as_ref";
@@ -2863,6 +2871,9 @@ let lean_builtin_funs =
     mk_fun "core::slice::{[@T]}::get_unchecked" "core.slice.Slice.get_unchecked";
     (* file: "Aeneas/Std/Slice.lean", line: 123 *)
     mk_fun "core::slice::{[@T]}::is_empty" "core.slice.Slice.is_empty";
+    (* file: "Aeneas/Std/SliceSorted.lean", line: 27 *)
+    mk_fun "core::slice::{[@T]}::is_sorted_by_key"
+      "core.slice.Slice.is_sorted_by_key";
     (* file: "Aeneas/Std/SliceIter.lean", line: 37 *)
     mk_fun "core::slice::{[@T]}::iter" "core.slice.Slice.iter";
     (* file: "Aeneas/Std/SliceIter.lean", line: 64 *)
@@ -3396,6 +3407,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 532 *)
     mk_trait_impl "core::convert::From<alloc::vec::Vec<@T>, [@T; @N]>"
       "core.convert.FromVecArray";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 22 *)
+    mk_trait_impl "core::convert::From<i128, u32>"
+      "core.convert.num.FromI128U32";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 166 *)
     mk_trait_impl "core::convert::From<i64, u32>" "core.convert.num.FromI64U32";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 21 *)
@@ -3405,6 +3419,10 @@ let lean_builtin_trait_impls =
       "core::convert::TryFrom<&'a [@T; @N], &'a [@T], \
        core::array::TryFromSliceError>"
       "core.convert.TryFromSharedArraySliceTryFromSliceError";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 35 *)
+    mk_trait_impl
+      "core::convert::TryFrom<u64, i128, core::num::error::TryFromIntError>"
+      "core.convert.num.TryFromU64I128";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 64 *)
     mk_trait_impl "core::convert::TryInto<@T, @U, @E>"
       "core.convert.TryInto.Blanket";

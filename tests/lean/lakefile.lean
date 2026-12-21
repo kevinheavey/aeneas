@@ -165,6 +165,7 @@ package «tests» {}
 @[default_target] lean_lib SlicePatterns
 @[default_target] lean_lib SlicePatternTail
 @[default_target] lean_lib Slices
+@[default_target] lean_lib SliceSorted
 @[default_target] lean_lib SliceStrip
 @[default_target] lean_lib SortedSearch
 @[default_target] lean_lib SparseIterators
@@ -187,5 +188,6 @@ package «tests» {}
 @[default_target] lean_lib Vec
 @[default_target] lean_lib VecIter
 @[default_target] lean_lib VecMethods
+@[default_target] lean_lib WideConvert
 @[default_target] lean_lib WrappingShifts
 @[default_target] lean_lib WrappingSigned
