@@ -891,22 +891,21 @@ and eval_global_ref (config : config) (span : Meta.span) (dest : place)
 and eval_switch (config : config) (span : Meta.span) (data : switch_data)
     (branches : block list) : stl_cm_fun =
  fun ctx ->
-  let ctx, cc = eval_switch_prepare span ctx in
-  comp cc (eval_switch_raw config span data branches ctx)
-
-(** Prepare the context before evaluating a switch.
-
-    TODO: generalize the join so that we don't have to do so. The problem is
-    that we may symbolically expand some shared values which are in frozen
-    region abstractions (and which we thus want to remain the same in the left
-    and right branches). *)
-and eval_switch_prepare (span : Meta.span) : cm_fun =
- fun ctx ->
-  InterpJoin.reborrow_ashared_loans_symbolic_borrows span None
-    ~with_abs_conts:true ctx
+  (* A join must keep the frozen abstractions identical across the
+     branches, even when a shared value expands in just one arm. If an
+     arm exits, we never attempt this join. Avoid copying the entire
+     frozen input for every early return, including every Rust [?]. *)
+  let join = not (List.exists block_has_break_continue_return branches) in
+  let ctx, cc =
+    if join then
+      InterpJoin.reborrow_ashared_loans_symbolic_borrows span None
+        ~with_abs_conts:true ctx
+    else (ctx, fun e -> e)
+  in
+  comp cc (eval_switch_raw config span data branches ~join ctx)
 
 and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
-    (branches : block list) : stl_cm_fun =
+    (branches : block list) ~(join : bool) : stl_cm_fun =
  fun ctx ->
   (* We evaluate the scrutinee in two steps:
      first we prepare it, then we check if its value is concrete or
@@ -949,11 +948,6 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
               expand_symbolic_bool span sv
                 (S.mk_opt_place_from_op span op ctx)
                 ctx
-            in
-            (* Check if we should join the states after the if then else *)
-            let join =
-              (not (block_has_break_continue_return true_block))
-              && not (block_has_break_continue_return false_block)
             in
             let resl_true = eval_block config true_block true_ctx in
             let resl_false = eval_block config false_block false_ctx in
@@ -1008,11 +1002,6 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
             (* Then evaluate the "otherwise" branch *)
             let resl_otherwise = eval_block config otherwise ctx_otherwise in
 
-            (* Should we join the contexts after the switch? *)
-            let join =
-              (not (List.exists block_has_break_continue_return target_blocks))
-              && not (block_has_break_continue_return otherwise)
-            in
             let resl, cf =
               comp_seqs __FILE__ __LINE__ span
                 (resl_branches @ [ resl_otherwise ])
@@ -1074,10 +1063,6 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
               List.map
                 (fun ctx -> (eval_switch config span data branches) ctx)
                 ctxl
-            in
-            (* Should we join the contexts after the match? *)
-            let join =
-              not (List.exists block_has_break_continue_return branches)
             in
             let ctx_resl, cf = comp_seqs __FILE__ __LINE__ span resl in
             let cc = cc_comp cf_expand cf in
