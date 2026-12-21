@@ -142,6 +142,7 @@ val promote_reserved_mut_borrow :
      {- [abs] }
     } *)
 val destructure_abs :
+  ?recoverable:bool ->
   Meta.span ->
   abs_kind ->
   can_end:bool ->

@@ -2041,8 +2041,9 @@ let returned_shared_projections span ctx (abs : abs) =
   in
   paired
 
-let destructure_abs (span : Meta.span) (abs_kind : abs_kind) ~(can_end : bool)
-    ~(destructure_shared_values : bool) (ctx : eval_ctx) (abs0 : abs) : abs =
+let destructure_abs ?(recoverable = false) (span : Meta.span)
+    (abs_kind : abs_kind) ~(can_end : bool) ~(destructure_shared_values : bool)
+    (ctx : eval_ctx) (abs0 : abs) : abs =
   [%ltrace "- abs:\n" ^ abs_to_string span ctx abs0];
   (* Accumulator to store the destructured values *)
   let avalues = ref [] in
@@ -2179,8 +2180,9 @@ let destructure_abs (span : Meta.span) (abs_kind : abs_kind) ~(can_end : bool)
             list_avalues allow_borrows push_avalue child_av;
             list_avalues allow_borrows push_avalue given_back
         | AProjSharedBorrow asb ->
-            (* We don't support nested borrows *)
-            [%cassert] span (asb = [])
+            (* A switch join can still translate the two continuations
+               separately. Never discard a nested shared projection. *)
+            [%cassert_recover] recoverable span (asb = [])
               "Found a case of unsupported nested borrows";
             (* Nothing specific to do *)
             ()
