@@ -20,6 +20,30 @@ set_option maxRecDepth 2048
 
 namespace iterator_last
 
+/-- Trait implementation: [core::slice::iter::{impl core::iter::traits::exact_size::ExactSizeIterator<&'_ T> for core::slice::iter::Iter<'_0, T>}]
+    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 140:8-140:50; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
+    Name pattern: [core::iter::traits::exact_size::ExactSizeIterator<core::slice::iter::Iter<'0, @T>, &'_ @T>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::exact_size::ExactSizeIterator<core::slice::iter::Iter<'0, @T>, &'_ @T>"]
+def core.slice.iter.Iter.Insts.CoreIterTraitsExact_sizeExactSizeIteratorSharedT
+  (T : Type _) : core.iter.traits.exact_size.ExactSizeIterator
+  (core.slice.iter.Iter T) T := {
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+}
+
+/-- Trait implementation: [core::slice::iter::{impl core::iter::traits::double_ended::DoubleEndedIterator<&'_ T> for core::slice::iter::Iter<'a, T>}]
+    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 431:8-431:56; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
+    Name pattern: [core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>"]
+def
+  core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+  (T : Type _) : core.iter.traits.double_ended.DoubleEndedIterator
+  (core.slice.iter.Iter T) T := {
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+  next_back := core.slice.iter.IteratorSliceIter.next_back
+}
+
 /-- [iterator_last::last]:
     Source: 'tests/src/iterator_last.rs', lines 6:0-8:1
     Visibility: public -/
@@ -124,5 +148,125 @@ def filtered : Result Unit := do
 
 /- Unit test for [iterator_last::filtered] -/
 #guard (filtered).reducesTo ()
+
+/-- [iterator_last::remaining_slice::{closure}]
+    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+@[reducible]
+def remaining_slice.closure := Unit
+
+/-- [iterator_last::remaining_slice::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+def
+  remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+  (c : remaining_slice.closure) (tupled_args : Std.U8) :
+  Result (Bool × remaining_slice.closure)
+  := do
+  ok (tupled_args = 3#u8, ())
+
+/-- [iterator_last::remaining_slice::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+def
+  remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+  (c : remaining_slice.closure) (i : Std.U8) : Result Bool := do
+  let (b, _) ←
+    remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [iterator_last::remaining_slice::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}]
+    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+@[reducible]
+def remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
+  core.ops.function.FnOnce remaining_slice.closure Std.U8 Bool := {
+  call_once :=
+    remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+}
+
+/-- Trait implementation: [iterator_last::remaining_slice::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}]
+    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+@[reducible]
+def remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
+  core.ops.function.FnMut remaining_slice.closure Std.U8 Bool := {
+  FnOnceInst :=
+    remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool
+  call_mut :=
+    remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+}
+
+/-- [iterator_last::remaining_slice]:
+    Source: 'tests/src/iterator_last.rs', lines 26:0-37:1
+    Visibility: public -/
+def remaining_slice : Result Unit := do
+  let s ←
+    lift (Array.to_slice (Array.make 4#usize [ 2#u8, 7#u8, 3#u8, 6#u8 ]))
+  let it ← core.slice.Slice.iter s
+  let (o, it1) ← core.slice.iter.IteratorSliceIter.next it
+  let o1 ← core.option.Option.copied core.marker.CopyU8 o
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o1 (some 2#u8)
+  massert b
+  let (o2, it2) ←
+    core.slice.iter.IteratorSliceIter.rposition
+      remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
+      (core.slice.iter.Iter.Insts.CoreIterTraitsExact_sizeExactSizeIteratorSharedT
+      Std.U8)
+      (core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+      Std.U8) it1 ()
+  let b1 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqUsize o2 (some 1#usize)
+  massert b1
+  let o3 ← core.slice.iter.IteratorSliceIter.last it2
+  let o4 ← core.option.Option.copied core.marker.CopyU8 o3
+  let b2 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o4 (some 7#u8)
+  massert b2
+  let s1 ← lift (Array.to_slice (Array.make 1#usize [ 4#u8 ]))
+  let it3 ← core.slice.Slice.iter s1
+  let (o5, it4) ← core.slice.iter.IteratorSliceIter.next it3
+  let b3 := core.option.Option.is_some o5
+  massert b3
+  let o6 ← core.slice.iter.IteratorSliceIter.last it4
+  let b4 := core.option.Option.is_none o6
+  massert b4
+
+/- Unit test for [iterator_last::remaining_slice] -/
+#guard (remaining_slice).reducesTo ()
+
+/-- [iterator_last::Gap]
+    Source: 'tests/src/iterator_last.rs', lines 40:0-40:19
+    Visibility: public -/
+@[reducible]
+def Gap := Std.U8
+
+/-- [iterator_last::{impl core::iter::traits::iterator::Iterator<u8> for iterator_last::Gap}::next]:
+    Source: 'tests/src/iterator_last.rs', lines 45:4-61:5
+    Visibility: public -/
+def Gap.Insts.CoreIterTraitsIteratorIteratorU8.next
+  (self : Gap) : Result ((Option Std.U8) × Gap) := do
+  match self with
+  | 0#uscalar => ok (some 2#u8, 1#u8)
+  | 1#uscalar => ok (none, 2#u8)
+  | 2#uscalar => ok (some 7#u8, 3#u8)
+  | _ => ok (none, self)
+
+/-- Trait implementation: [iterator_last::{impl core::iter::traits::iterator::Iterator<u8> for iterator_last::Gap}]
+    Source: 'tests/src/iterator_last.rs', lines 42:0-62:1 -/
+@[reducible]
+impl_def Gap.Insts.CoreIterTraitsIteratorIteratorU8 :
+  core.iter.traits.iterator.Iterator Gap Std.U8 := {
+  next := Gap.Insts.CoreIterTraitsIteratorIteratorU8.next
+}
+
+/-- [iterator_last::first_none]:
+    Source: 'tests/src/iterator_last.rs', lines 65:0-68:1
+    Visibility: public -/
+def first_none : Result Unit := do
+  let o ← last Gap.Insts.CoreIterTraitsIteratorIteratorU8 0#u8
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o (some 2#u8)
+  massert b
+  let o1 ← last Gap.Insts.CoreIterTraitsIteratorIteratorU8 1#u8
+  let b1 := core.option.Option.is_none o1
+  massert b1
+
+/- Unit test for [iterator_last::first_none] -/
+#guard (first_none).reducesTo ()
 
 end iterator_last
