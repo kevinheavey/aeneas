@@ -246,7 +246,8 @@ def poll
   Result (Array (Option Std.U8) 4#usize)
   := do
   let pairs ←
-    coreitertraitsiteratorIteratorT0U8Inst.flat_map
+    core.iter.traits.iterator.Iterator.flat_map.default
+      coreitertraitsiteratorIteratorT0U8Inst
       (core.iter.traits.collect.IntoIteratorArray Std.U8 2#usize)
       (poll.closure.Insts.CoreOpsFunctionFnMutTupleU8ArrayU82
       coreitertraitsiteratorIteratorT0U8Inst) it 0#u8

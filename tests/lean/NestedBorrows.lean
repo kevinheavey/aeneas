@@ -94,7 +94,8 @@ def IterMut.next
   {T : Type _} (self : IterMut T) :
   Result ((Option T) × (IterMut T) × (IterMut T → Option T → IterMut T))
   := do
-  let (o, o1, replace_option_mut_back) ← replace_option_mut self.v none
+  let (o, o1, replace_option_mut_back) ←
+    replace_option_mut self.v (none : Option T)
   let back'a :=
     fun self1 o2 =>
       let o3 :=
