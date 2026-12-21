@@ -149,7 +149,7 @@ theorem core.slice.iter.IteratorSliceIter.position_eq {T P : Type}
       else ok (none, ⟨s, s.val.length⟩) :=
   positionLoop pred p key pure s 0#usize (by simp)
 
-@[rust_type "core::iter::adapters::filter_map::FilterMap"]
+@[rust_type "core::iter::adapters::filter_map::FilterMap" (body := .struct [⟨"iter", "inner"⟩])]
 structure core.iter.adapters.filter_map.FilterMap (I : Type u) (F : Type v) where
   inner : I
   f : F

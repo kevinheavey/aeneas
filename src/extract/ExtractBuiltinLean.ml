@@ -65,7 +65,7 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 152 *)
     mk_type "core::iter::adapters::filter_map::FilterMap"
       "core.iter.adapters.filter_map.FilterMap"
-      ~kind:(KStruct [ ("inner", Some "inner"); ("f", Some "f") ]);
+      ~kind:(KStruct [ ("iter", Some "inner"); ("f", Some "f") ]);
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 638 *)
     mk_type "core::iter::adapters::flatten::FlatMap"
       "core.iter.adapters.flatten.FlatMap"
@@ -1863,7 +1863,7 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorFold.lean", line: 10 *)
     mk_fun "core::iter::traits::iterator::Iterator::fold"
       "core.iter.traits.iterator.Iterator.fold.default";
-    (* file: "Aeneas/Std/IteratorLast.lean", line: 17 *)
+    (* file: "Aeneas/Std/IteratorLast.lean", line: 14 *)
     mk_fun "core::iter::traits::iterator::Iterator::last"
       "core.iter.traits.iterator.Iterator.last.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 197 *)

@@ -20,6 +20,138 @@ set_option maxRecDepth 2048
 
 namespace iterator_last
 
+/-- [core::iter::adapters::filter_map::filter_map_fold::{closure}]
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
+    Name pattern: [core::iter::adapters::filter_map::filter_map_fold::closure] -/
+@[rust_type "core::iter::adapters::filter_map::filter_map_fold::closure"]
+def core.iter.adapters.filter_map.filter_map_fold.closure (T : Type _) (B :
+  Type _) (Acc : Type _) (T3 : Type _) (T4 : Type _) :=
+  T3 × T4
+
+/-- [core::iter::adapters::filter_map::filter_map_fold]:
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 35:0-38:30
+    Name pattern: [core::iter::adapters::filter_map::filter_map_fold] -/
+@[rust_fun "core::iter::adapters::filter_map::filter_map_fold"]
+def core.iter.adapters.filter_map.filter_map_fold
+  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
+  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
+  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
+  Acc) (f : T3) (fold : T4) :
+  Result (core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4)
+  := do
+  ok (f, fold)
+
+/-- [core::iter::adapters::filter_map::filter_map_fold::{impl core::ops::function::FnMut<(Acc, T), Acc> for core::iter::adapters::filter_map::filter_map_fold::{closure}<T, B, Acc, T3, T4>}::call_mut]:
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
+    Name pattern: [core::iter::adapters::filter_map::filter_map_fold::{core::ops::function::FnMut<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>}::call_mut] -/
+@[rust_fun
+  "core::iter::adapters::filter_map::filter_map_fold::{core::ops::function::FnMut<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>}::call_mut"]
+def
+  core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc.call_mut
+  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
+  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
+  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
+  Acc)
+  (c : core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4)
+  (tupled_args : (Acc × T)) :
+  Result (Acc × (core.iter.adapters.filter_map.filter_map_fold.closure T B Acc
+    T3 T4))
+  := do
+  let (acc, item) := tupled_args
+  let (t, t1) := c
+  let (o, t2) ← opsfunctionFnMutT3TupleTOptionInst.call_mut t item
+  match o with
+  | none => ok (acc, (t2, t1))
+  | some x =>
+    let (acc1, t3) ← opsfunctionFnMutT4PairAccInst.call_mut t1 (acc, x)
+    ok (acc1, (t2, t3))
+
+/-- [core::iter::adapters::filter_map::filter_map_fold::{impl core::ops::function::FnOnce<(Acc, T), Acc> for core::iter::adapters::filter_map::filter_map_fold::{closure}<T, B, Acc, T3, T4>}::call_once]:
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
+    Name pattern: [core::iter::adapters::filter_map::filter_map_fold::{core::ops::function::FnOnce<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>}::call_once] -/
+@[rust_fun
+  "core::iter::adapters::filter_map::filter_map_fold::{core::ops::function::FnOnce<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>}::call_once"]
+def
+  core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnOncePairAcc.call_once
+  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
+  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
+  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
+  Acc)
+  (c : core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4)
+  (p : (Acc × T)) :
+  Result Acc
+  := do
+  let (t, _) ←
+    core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc.call_mut
+      opsfunctionFnMutT3TupleTOptionInst opsfunctionFnMutT4PairAccInst c p
+  ok t
+
+/-- Trait implementation: [core::iter::adapters::filter_map::filter_map_fold::{impl core::ops::function::FnOnce<(Acc, T), Acc> for core::iter::adapters::filter_map::filter_map_fold::{closure}<T, B, Acc, T3, T4>}]
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
+    Name pattern: [core::ops::function::FnOnce<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>] -/
+@[reducible, rust_trait_impl
+  "core::ops::function::FnOnce<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>"]
+def
+  core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnOncePairAcc
+  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
+  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
+  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
+  Acc) : core.ops.function.FnOnce
+  (core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4) (Acc ×
+  T) Acc := {
+  call_once :=
+    core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnOncePairAcc.call_once
+    opsfunctionFnMutT3TupleTOptionInst opsfunctionFnMutT4PairAccInst
+}
+
+/-- Trait implementation: [core::iter::adapters::filter_map::filter_map_fold::{impl core::ops::function::FnMut<(Acc, T), Acc> for core::iter::adapters::filter_map::filter_map_fold::{closure}<T, B, Acc, T3, T4>}]
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
+    Name pattern: [core::ops::function::FnMut<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>] -/
+@[reducible, rust_trait_impl
+  "core::ops::function::FnMut<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>"]
+def
+  core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc
+  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
+  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
+  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
+  Acc) : core.ops.function.FnMut
+  (core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4) (Acc ×
+  T) Acc := {
+  FnOnceInst :=
+    core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnOncePairAcc
+    opsfunctionFnMutT3TupleTOptionInst opsfunctionFnMutT4PairAccInst
+  call_mut :=
+    core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc.call_mut
+    opsfunctionFnMutT3TupleTOptionInst opsfunctionFnMutT4PairAccInst
+}
+
+/-- [core::iter::adapters::filter_map::{impl core::iter::traits::iterator::Iterator<B> for core::iter::adapters::filter_map::FilterMap<I, F>}::fold]:
+    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 142:4-144:44
+    Name pattern: [core::iter::adapters::filter_map::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, @F>, @B>}::fold]
+    Visibility: public -/
+@[rust_fun
+  "core::iter::adapters::filter_map::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, @F>, @B>}::fold"]
+def
+  core.iter.adapters.filter_map.FilterMap.Insts.CoreIterTraitsIteratorIterator.fold
+  {B : Type _} {I : Type _} {F : Type _} {Acc : Type _} {Fold : Type _}
+  {Clause0_Item : Type _} (traitsiteratorIteratorInst :
+  core.iter.traits.iterator.Iterator I Clause0_Item)
+  (opsfunctionFnMutFTupleClause0_ItemOptionInst : core.ops.function.FnMut F
+  Clause0_Item (Option B)) (opsfunctionFnMutFoldPairAccInst :
+  core.ops.function.FnMut Fold (Acc × B) Acc)
+  (self : core.iter.adapters.filter_map.FilterMap I F) (init : Acc)
+  (fold : Fold) :
+  Result Acc
+  := do
+  let c ←
+    core.iter.adapters.filter_map.filter_map_fold
+      opsfunctionFnMutFTupleClause0_ItemOptionInst
+      opsfunctionFnMutFoldPairAccInst self.f fold
+  core.iter.traits.iterator.Iterator.fold.default traitsiteratorIteratorInst
+    (core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc
+    opsfunctionFnMutFTupleClause0_ItemOptionInst
+    opsfunctionFnMutFoldPairAccInst) self.inner init c
+
 /-- Trait implementation: [core::slice::iter::{impl core::iter::traits::exact_size::ExactSizeIterator<&'_ T> for core::slice::iter::Iter<'_0, T>}]
     Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 140:8-140:50; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
     Name pattern: [core::iter::traits::exact_size::ExactSizeIterator<core::slice::iter::Iter<'0, @T>, &'_ @T>] -/
@@ -45,7 +177,7 @@ def
 }
 
 /-- [iterator_last::last]:
-    Source: 'tests/src/iterator_last.rs', lines 6:0-8:1
+    Source: 'tests/src/iterator_last.rs', lines 9:0-11:1
     Visibility: public -/
 def last
   {I : Type _} {Clause0_Item : Type _} (coreitertraitsiteratorIteratorInst :
@@ -56,12 +188,12 @@ def last
     coreitertraitsiteratorIteratorInst items
 
 /-- [iterator_last::rightmost::{closure}]
-    Source: 'tests/src/iterator_last.rs', lines 11:25-11:50 -/
+    Source: 'tests/src/iterator_last.rs', lines 14:25-14:50 -/
 @[reducible]
 def rightmost.closure := Unit
 
 /-- [iterator_last::rightmost::{impl core::ops::function::FnMut<(&'_1 u8,), core::option::Option<&'_2 u8>> for iterator_last::rightmost::{closure}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'tests/src/iterator_last.rs', lines 11:25-11:50 -/
+    Source: 'tests/src/iterator_last.rs', lines 14:25-14:50 -/
 def
   rightmost.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionShared2U8.call_mut
   (c : rightmost.closure) (tupled_args : Std.U8) :
@@ -71,7 +203,7 @@ def
   ok (o, ())
 
 /-- [iterator_last::rightmost::{impl core::ops::function::FnOnce<(&'_1 u8,), core::option::Option<&'_2 u8>> for iterator_last::rightmost::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: 'tests/src/iterator_last.rs', lines 11:25-11:50 -/
+    Source: 'tests/src/iterator_last.rs', lines 14:25-14:50 -/
 def
   rightmost.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionShared2U8.call_once
   (c : rightmost.closure) (i : Std.U8) : Result (Option Std.U8) := do
@@ -81,7 +213,7 @@ def
   ok o
 
 /-- Trait implementation: [iterator_last::rightmost::{impl core::ops::function::FnOnce<(&'_1 u8,), core::option::Option<&'_2 u8>> for iterator_last::rightmost::{closure}<'_0, '_1, '_2>}]
-    Source: 'tests/src/iterator_last.rs', lines 11:25-11:50 -/
+    Source: 'tests/src/iterator_last.rs', lines 14:25-14:50 -/
 @[reducible]
 def rightmost.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionShared2U8
   : core.ops.function.FnOnce rightmost.closure Std.U8 (Option Std.U8) := {
@@ -90,7 +222,7 @@ def rightmost.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionShared2U8
 }
 
 /-- Trait implementation: [iterator_last::rightmost::{impl core::ops::function::FnMut<(&'_1 u8,), core::option::Option<&'_2 u8>> for iterator_last::rightmost::{closure}<'_0, '_1, '_2>}]
-    Source: 'tests/src/iterator_last.rs', lines 11:25-11:50 -/
+    Source: 'tests/src/iterator_last.rs', lines 14:25-14:50 -/
 @[reducible]
 def rightmost.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionShared2U8 :
   core.ops.function.FnMut rightmost.closure Std.U8 (Option Std.U8) := {
@@ -101,7 +233,7 @@ def rightmost.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionShared2U8 :
 }
 
 /-- [iterator_last::rightmost]:
-    Source: 'tests/src/iterator_last.rs', lines 10:0-12:1
+    Source: 'tests/src/iterator_last.rs', lines 13:0-15:1
     Visibility: public -/
 def rightmost (xs : Slice Std.U8) : Result (Option Std.U8) := do
   let i ← core.slice.Slice.iter xs
@@ -114,10 +246,116 @@ def rightmost (xs : Slice Std.U8) : Result (Option Std.U8) := do
     (core.iter.traits.iterator.IteratorFilterMap
     (core.iter.traits.iterator.IteratorSliceIter Std.U8)
     rightmost.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionShared2U8)
-    fm
+    { fm with f := () }
+
+/-- [iterator_last::folded::{closure#1}]
+    Source: 'tests/src/iterator_last.rs', lines 21:20-21:34 -/
+@[reducible]
+def folded.closure_1 := Unit
+
+/-- [iterator_last::folded::{impl core::ops::function::FnMut<(core::option::Option<u8>, u8), core::option::Option<u8>> for iterator_last::folded::{closure#1}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_last.rs', lines 21:20-21:34 -/
+def folded.closure_1.Insts.CoreOpsFunctionFnMutPairOptionU8U8OptionU8.call_mut
+  (c : folded.closure_1) (tupled_args : ((Option Std.U8) × Std.U8)) :
+  Result ((Option Std.U8) × folded.closure_1)
+  := do
+  let (_, x) := tupled_args
+  ok (some x, ())
+
+/-- [iterator_last::folded::{impl core::ops::function::FnOnce<(core::option::Option<u8>, u8), core::option::Option<u8>> for iterator_last::folded::{closure#1}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_last.rs', lines 21:20-21:34 -/
+def
+  folded.closure_1.Insts.CoreOpsFunctionFnOncePairOptionU8U8OptionU8.call_once
+  (c : folded.closure_1) (p : ((Option Std.U8) × Std.U8)) :
+  Result (Option Std.U8)
+  := do
+  let (o, _) ←
+    folded.closure_1.Insts.CoreOpsFunctionFnMutPairOptionU8U8OptionU8.call_mut
+      () p
+  ok o
+
+/-- Trait implementation: [iterator_last::folded::{impl core::ops::function::FnOnce<(core::option::Option<u8>, u8), core::option::Option<u8>> for iterator_last::folded::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_last.rs', lines 21:20-21:34 -/
+@[reducible]
+def folded.closure_1.Insts.CoreOpsFunctionFnOncePairOptionU8U8OptionU8 :
+  core.ops.function.FnOnce folded.closure_1 ((Option Std.U8) × Std.U8) (Option
+  Std.U8) := {
+  call_once :=
+    folded.closure_1.Insts.CoreOpsFunctionFnOncePairOptionU8U8OptionU8.call_once
+}
+
+/-- Trait implementation: [iterator_last::folded::{impl core::ops::function::FnMut<(core::option::Option<u8>, u8), core::option::Option<u8>> for iterator_last::folded::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_last.rs', lines 21:20-21:34 -/
+@[reducible]
+def folded.closure_1.Insts.CoreOpsFunctionFnMutPairOptionU8U8OptionU8 :
+  core.ops.function.FnMut folded.closure_1 ((Option Std.U8) × Std.U8) (Option
+  Std.U8) := {
+  FnOnceInst :=
+    folded.closure_1.Insts.CoreOpsFunctionFnOncePairOptionU8U8OptionU8
+  call_mut :=
+    folded.closure_1.Insts.CoreOpsFunctionFnMutPairOptionU8U8OptionU8.call_mut
+}
+
+/-- [iterator_last::folded::{closure}]
+    Source: 'tests/src/iterator_last.rs', lines 20:20-20:46 -/
+@[reducible]
+def folded.closure := Unit
+
+/-- [iterator_last::folded::{impl core::ops::function::FnMut<(&'_1 u8,), core::option::Option<u8>> for iterator_last::folded::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'tests/src/iterator_last.rs', lines 20:20-20:46 -/
+def folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8.call_mut
+  (c : folded.closure) (tupled_args : Std.U8) :
+  Result ((Option Std.U8) × folded.closure)
+  := do
+  let o ← core.bool.Bool.then_some (tupled_args < 5#u8) tupled_args
+  ok (o, ())
+
+/-- [iterator_last::folded::{impl core::ops::function::FnOnce<(&'_1 u8,), core::option::Option<u8>> for iterator_last::folded::{closure}<'_0, '_1>}::call_once]:
+    Source: 'tests/src/iterator_last.rs', lines 20:20-20:46 -/
+def folded.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionU8.call_once
+  (c : folded.closure) (i : Std.U8) : Result (Option Std.U8) := do
+  let (o, _) ←
+    folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8.call_mut ()
+      i
+  ok o
+
+/-- Trait implementation: [iterator_last::folded::{impl core::ops::function::FnOnce<(&'_1 u8,), core::option::Option<u8>> for iterator_last::folded::{closure}<'_0, '_1>}]
+    Source: 'tests/src/iterator_last.rs', lines 20:20-20:46 -/
+@[reducible]
+def folded.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionU8 :
+  core.ops.function.FnOnce folded.closure Std.U8 (Option Std.U8) := {
+  call_once :=
+    folded.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionU8.call_once
+}
+
+/-- Trait implementation: [iterator_last::folded::{impl core::ops::function::FnMut<(&'_1 u8,), core::option::Option<u8>> for iterator_last::folded::{closure}<'_0, '_1>}]
+    Source: 'tests/src/iterator_last.rs', lines 20:20-20:46 -/
+@[reducible]
+def folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8 :
+  core.ops.function.FnMut folded.closure Std.U8 (Option Std.U8) := {
+  FnOnceInst :=
+    folded.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U8OptionU8
+  call_mut :=
+    folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8.call_mut
+}
+
+/-- [iterator_last::folded]:
+    Source: 'tests/src/iterator_last.rs', lines 18:0-22:1
+    Visibility: public -/
+def folded (xs : Slice Std.U8) : Result (Option Std.U8) := do
+  let i ← core.slice.Slice.iter xs
+  let fm ←
+    core.iter.traits.iterator.Iterator.filter_map.default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8 i ()
+  core.iter.adapters.filter_map.FilterMap.Insts.CoreIterTraitsIteratorIterator.fold
+    (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+    folded.closure.Insts.CoreOpsFunctionFnMutTupleShared1U8OptionU8
+    folded.closure_1.Insts.CoreOpsFunctionFnMutPairOptionU8U8OptionU8
+    { fm with f := () } none ()
 
 /-- [iterator_last::filtered]:
-    Source: 'tests/src/iterator_last.rs', lines 15:0-23:1
+    Source: 'tests/src/iterator_last.rs', lines 25:0-35:1
     Visibility: public -/
 def filtered : Result Unit := do
   let s ←
@@ -136,26 +374,40 @@ def filtered : Result Unit := do
   massert b2
   let s3 ←
     lift (Array.to_slice (Array.make 4#usize [ 2#u8, 7#u8, 3#u8, 6#u8 ]))
-  let it ← core.slice.Slice.iter s3
-  let (o4, it1) ← core.slice.iter.IteratorSliceIter.next it
-  let o5 ← core.option.Option.copied core.marker.CopyU8 o4
-  let b3 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o5 (some 2#u8)
+  let o4 ← folded s3
+  let s4 ←
+    lift (Array.to_slice (Array.make 4#usize [ 2#u8, 7#u8, 3#u8, 6#u8 ]))
+  let o5 ← rightmost s4
+  let o6 ← core.option.Option.copied core.marker.CopyU8 o5
+  let b3 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o4 o6
   massert b3
-  let o6 ← last (core.iter.traits.iterator.IteratorSliceIter Std.U8) it1
-  let o7 ← core.option.Option.copied core.marker.CopyU8 o6
-  let b4 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o7 (some 6#u8)
+  let s5 ← lift (Array.to_slice (Array.make 2#usize [ 9#u8, 5#u8 ]))
+  let o7 ← folded s5
+  let b4 := core.option.Option.is_none o7
   massert b4
+  let s6 ←
+    lift (Array.to_slice (Array.make 4#usize [ 2#u8, 7#u8, 3#u8, 6#u8 ]))
+  let it ← core.slice.Slice.iter s6
+  let (o8, it1) ← core.slice.iter.IteratorSliceIter.next it
+  let o9 ← core.option.Option.copied core.marker.CopyU8 o8
+  let b5 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o9 (some 2#u8)
+  massert b5
+  let o10 ← last (core.iter.traits.iterator.IteratorSliceIter Std.U8) it1
+  let o11 ← core.option.Option.copied core.marker.CopyU8 o10
+  let b6 ←
+    core.option.PartialEqOption.eq core.cmp.PartialEqU8 o11 (some 6#u8)
+  massert b6
 
 /- Unit test for [iterator_last::filtered] -/
 #guard (filtered).reducesTo ()
 
 /-- [iterator_last::remaining_slice::{closure}]
-    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+    Source: 'tests/src/iterator_last.rs', lines 42:25-42:36 -/
 @[reducible]
 def remaining_slice.closure := Unit
 
 /-- [iterator_last::remaining_slice::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}::call_mut]:
-    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+    Source: 'tests/src/iterator_last.rs', lines 42:25-42:36 -/
 def
   remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : remaining_slice.closure) (tupled_args : Std.U8) :
@@ -164,7 +416,7 @@ def
   ok (tupled_args = 3#u8, ())
 
 /-- [iterator_last::remaining_slice::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}::call_once]:
-    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+    Source: 'tests/src/iterator_last.rs', lines 42:25-42:36 -/
 def
   remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : remaining_slice.closure) (i : Std.U8) : Result Bool := do
@@ -174,7 +426,7 @@ def
   ok b
 
 /-- Trait implementation: [iterator_last::remaining_slice::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}]
-    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+    Source: 'tests/src/iterator_last.rs', lines 42:25-42:36 -/
 @[reducible]
 def remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce remaining_slice.closure Std.U8 Bool := {
@@ -183,7 +435,7 @@ def remaining_slice.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [iterator_last::remaining_slice::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for iterator_last::remaining_slice::{closure}<'_0>}]
-    Source: 'tests/src/iterator_last.rs', lines 30:25-30:36 -/
+    Source: 'tests/src/iterator_last.rs', lines 42:25-42:36 -/
 @[reducible]
 def remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut remaining_slice.closure Std.U8 Bool := {
@@ -194,7 +446,7 @@ def remaining_slice.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [iterator_last::remaining_slice]:
-    Source: 'tests/src/iterator_last.rs', lines 26:0-37:1
+    Source: 'tests/src/iterator_last.rs', lines 38:0-49:1
     Visibility: public -/
 def remaining_slice : Result Unit := do
   let s ←
@@ -231,13 +483,13 @@ def remaining_slice : Result Unit := do
 #guard (remaining_slice).reducesTo ()
 
 /-- [iterator_last::Gap]
-    Source: 'tests/src/iterator_last.rs', lines 40:0-40:19
+    Source: 'tests/src/iterator_last.rs', lines 52:0-52:19
     Visibility: public -/
 @[reducible]
 def Gap := Std.U8
 
 /-- [iterator_last::{impl core::iter::traits::iterator::Iterator<u8> for iterator_last::Gap}::next]:
-    Source: 'tests/src/iterator_last.rs', lines 45:4-61:5
+    Source: 'tests/src/iterator_last.rs', lines 57:4-73:5
     Visibility: public -/
 def Gap.Insts.CoreIterTraitsIteratorIteratorU8.next
   (self : Gap) : Result ((Option Std.U8) × Gap) := do
@@ -248,7 +500,7 @@ def Gap.Insts.CoreIterTraitsIteratorIteratorU8.next
   | _ => ok (none, self)
 
 /-- Trait implementation: [iterator_last::{impl core::iter::traits::iterator::Iterator<u8> for iterator_last::Gap}]
-    Source: 'tests/src/iterator_last.rs', lines 42:0-62:1 -/
+    Source: 'tests/src/iterator_last.rs', lines 54:0-74:1 -/
 @[reducible]
 impl_def Gap.Insts.CoreIterTraitsIteratorIteratorU8 :
   core.iter.traits.iterator.Iterator Gap Std.U8 := {
@@ -256,7 +508,7 @@ impl_def Gap.Insts.CoreIterTraitsIteratorIteratorU8 :
 }
 
 /-- [iterator_last::first_none]:
-    Source: 'tests/src/iterator_last.rs', lines 65:0-68:1
+    Source: 'tests/src/iterator_last.rs', lines 77:0-80:1
     Visibility: public -/
 def first_none : Result Unit := do
   let o ← last Gap.Insts.CoreIterTraitsIteratorIteratorU8 0#u8
