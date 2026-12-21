@@ -3540,10 +3540,11 @@ let fix_anon_const_initializers (crate : crate) (f : fun_decl) : fun_decl =
     }
   else f
 
-(** A function item carries no data. Its own late-bound lifetimes can be removed
-    from the item type if none of its other arguments involve regions. Keep type
-    and const arguments (e.g. the element type and length of a chunk), the
-    function signature and actual call arguments. *)
+(** A function item carries no data. Drop its own lifetime arguments from the
+    item type when there are no other regions to track. This includes methods
+    specialized to a particular impl lifetime (e.g. [opt.map(Record::label)])
+    and closed items with only their own late-bound lifetimes. Keep type and
+    const arguments, the function signature and actual call arguments. *)
 let normalize_closed_function_items (crate : crate) =
   let visitor =
     object
@@ -3553,10 +3554,11 @@ let normalize_closed_function_items (crate : crate) =
         match ty with
         | TFnDef
             ({
-               binder_regions = _ :: _ as params;
+               binder_regions = params;
                outlives = [];
                binder_value = { kind = Fun _; generics } as fn;
-             } as b) ->
+             } as b)
+          when generics.regions <> [] ->
             let regions =
               List.map
                 (fun (p : region_param) -> RVar (Bound (0, p.index)))
@@ -3571,8 +3573,10 @@ let normalize_closed_function_items (crate : crate) =
                   binder_value = { fn with generics = args };
                 }
             in
-            if generics.regions = regions && TypesUtils.ty_no_regions item then
-              item
+            if
+              (params = [] || generics.regions = regions)
+              && TypesUtils.ty_no_regions item
+            then item
             else super#visit_ty env ty
         | _ -> super#visit_ty env ty
     end
