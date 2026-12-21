@@ -135,7 +135,8 @@ def sequential
   Result (Bool × (Option Std.U8))
   := do
   let (ok1, it1) ←
-    coreitertraitsiteratorIteratorT0U8Inst.all
+    core.iter.traits.iterator.Iterator.all.default
+      coreitertraitsiteratorIteratorT0U8Inst
       (sequential.closure.Insts.CoreOpsFunctionFnMutTupleU8Bool
       coreitertraitsiteratorIteratorT0U8Inst) it 0#u8
   let (o, _) ← coreitertraitsiteratorIteratorT0U8Inst.next it1

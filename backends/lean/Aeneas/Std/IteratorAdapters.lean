@@ -370,6 +370,26 @@ def core.iter.adapters.chain.Chain.next {A B Item : Type _}
     let (y, b') ← right.next self.second
     ok (y, ⟨none, b'⟩)
 
+/-- Forward iteration only fuses the first iterator. The lower bound
+saturates on overflow, while an overflowing upper bound becomes unknown. -/
+@[expose, rust_fun
+  "core::iter::adapters::chain::{core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, @B>, @Clause0_Item>}::size_hint"]
+def core.iter.adapters.chain.Chain.size_hint {A B Item : Type _}
+    (left : core.iter.traits.iterator.Iterator A Item)
+    (right : core.iter.traits.iterator.Iterator B Item)
+    (self : core.iter.adapters.chain.Chain A B) :
+    Result (Usize × Option Usize) := do
+  match self.first with
+  | none => right.size_hint self.second
+  | some a =>
+    let (lo₁, hi₁) ← left.size_hint a
+    let (lo₂, hi₂) ← right.size_hint self.second
+    let hi := do
+      let x ← hi₁
+      let y ← hi₂
+      core.num.checked_add_UScalar x y
+    ok (UScalar.saturating_add lo₁ lo₂, hi)
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::chain::Chain<@A, @B>, @Clause0_Item>"]
 def core.iter.traits.iterator.IteratorChain {A B Item : Type _}
@@ -377,6 +397,7 @@ def core.iter.traits.iterator.IteratorChain {A B Item : Type _}
     (right : core.iter.traits.iterator.Iterator B Item) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.chain.Chain A B) Item where
   next := core.iter.adapters.chain.Chain.next left right
+  size_hint := core.iter.adapters.chain.Chain.size_hint left right
 
 @[rust_type "core::iter::adapters::filter::Filter"]
 structure core.iter.adapters.filter.Filter (I : Type u) (P : Type v) where

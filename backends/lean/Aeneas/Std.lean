@@ -4,6 +4,8 @@ public import Aeneas.Std.Array
 public import Aeneas.Std.Core
 public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
+public import Aeneas.Std.IteratorClone
+public import Aeneas.Std.IteratorEmpty
 public import Aeneas.Std.IteratorFlattenSpec
 public import Aeneas.Std.IteratorFold
 public import Aeneas.Std.IteratorPartition

@@ -95,6 +95,8 @@ package «tests» {}
 @[default_target] lean_lib IteratorAll
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
+@[default_target] lean_lib IteratorClone
+@[default_target] lean_lib IteratorDefaults
 @[default_target] lean_lib IteratorFold
 @[default_target] lean_lib IteratorHints
 @[default_target] lean_lib Iterators

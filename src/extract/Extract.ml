@@ -11,6 +11,34 @@ open Errors
 open ExtractErrors
 include ExtractTypes
 
+(* A modeled trait can omit a method from its record but supply the
+   default as a standalone function taking the trait instance. *)
+let modeled_default (ctx : extraction_ctx) (meth : trait_method) =
+  Option.bind meth.default.binder_value (fun def ->
+      Option.bind (ctx_lookup_fun_decl_info ctx def.fun_id) (fun decl ->
+          Option.map (fun info -> (def.fun_id, info)) decl.f.builtin_info))
+
+(* A generic projection can select an override in any supplied instance.
+   A builtin instance is part of the model. For extracted instances we
+   must not silently replace a different body by the modeled default. *)
+let check_default_dispatch (ctx : extraction_ctx) (decl : trait_decl)
+    (meth : trait_method) (default : fun_decl_id) =
+  TraitImplId.Map.iter
+    (fun _ (impl : trait_impl) ->
+      if
+        impl.impl_trait.trait_decl_id = decl.def_id
+        && Option.is_none impl.builtin_info
+        && List.exists
+             (fun (id, _, (f : fun_decl_ref binder)) ->
+               id = meth.method_id && f.binder_value.fun_id <> default)
+             impl.methods
+      then
+        [%craise] impl.item_meta.span
+          ("Cannot dispatch a generic call to " ^ decl.name ^ "::"
+         ^ meth.item_name ^ " through its modeled default. This implementation "
+         ^ "overrides the method and the backend record has no field for it."))
+    ctx.trans_trait_impls
+
 let binop_to_string (ctx : extraction_ctx) =
   PrintPure.binop_to_string (extraction_ctx_to_fmt_env ctx)
 
@@ -996,23 +1024,51 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
          ]}
       *)
       (match fun_id with
-      | FromLlbc (TraitMethod (trait_ref, method_name), lp_id) ->
+      | FromLlbc (TraitMethod (trait_ref, method_name), lp_id) -> (
           let trait_decl_id = trait_ref.trait_decl_ref.trait_decl_id in
           let trait_decl =
             TraitDeclId.Map.find trait_decl_id ctx.trans_trait_decls
           in
 
           [%sanity_check] trait_decl.item_meta.span (lp_id = None);
-          extract_trait_ref trait_decl.item_meta.span ctx fmt
-            TypeDeclId.TreeSet.empty ~inside:true trait_ref;
-          let fun_name =
-            ctx_get_trait_method span trait_ref.trait_decl_ref.trait_decl_id
-              method_name ctx
+          let instance () =
+            extract_trait_ref trait_decl.item_meta.span ctx fmt
+              TypeDeclId.TreeSet.empty ~inside:true trait_ref
           in
-          let add_brackets (s : string) =
-            if backend () = Coq then "(" ^ s ^ ")" else s
+          let default =
+            match trait_decl.builtin_info with
+            | Some model when backend () = Lean && !filter_trait_impl_methods ->
+                let meth =
+                  List.find
+                    (fun (m : trait_method) -> m.method_id = method_name)
+                    trait_decl.methods
+                in
+                if List.mem_assoc meth.item_name model.methods then None
+                else
+                  Option.map
+                    (fun (id, info) ->
+                      check_default_dispatch ctx trait_decl meth id;
+                      info)
+                    (modeled_default ctx meth)
+            | _ -> None
           in
-          F.pp_print_string fmt ("." ^ add_brackets fun_name)
+          (* A generic call cannot project a field that was filtered
+             out. Pass the instance to the same default we use for
+             concrete implementations. Keep modeled fields dynamic. *)
+          match default with
+          | Some info ->
+              F.pp_print_string fmt info.extract_name;
+              F.pp_print_space fmt ();
+              instance ()
+          | None ->
+              instance ();
+              let fun_name =
+                ctx_get_trait_method span trait_decl_id method_name ctx
+              in
+              let add_brackets (s : string) =
+                if backend () = Coq then "(" ^ s ^ ")" else s
+              in
+              F.pp_print_string fmt ("." ^ add_brackets fun_name))
       | _ ->
           let fun_name = ctx_get_function span fun_id ctx in
           let is_builtin id =
@@ -2923,15 +2979,11 @@ let extract_trait_decl_method_names (ctx : extraction_ctx)
             | None ->
                 (* Some defaults are modeled by standalone functions, not
                    fields of the backend record. *)
-                let modeled_default =
-                  match meth.default.binder_value with
-                  | None -> false
-                  | Some default -> (
-                      match ctx_lookup_fun_decl_info ctx default.fun_id with
-                      | Some fn -> Option.is_some fn.f.builtin_info
-                      | None -> false)
-                in
-                if not (!filter_trait_impl_methods && modeled_default) then
+                if
+                  not
+                    (!filter_trait_impl_methods
+                    && Option.is_some (modeled_default ctx meth))
+                then
                   [%warn] trait_decl.item_meta.span
                     ("When retrieving the builtin information for trait decl '"
                    ^ trait_decl.name
