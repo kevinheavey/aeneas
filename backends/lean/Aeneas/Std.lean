@@ -16,6 +16,7 @@ public import Aeneas.Std.Core.TupleEq
 public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.ParseInt
+public import Aeneas.Std.CharDigit
 public import Aeneas.Std.DecimalParseSpec
 public import Aeneas.Std.Primitives
 public import Aeneas.Std.PrimitivesLemmas
@@ -31,6 +32,7 @@ public import Aeneas.Std.Slice
 public import Aeneas.Std.FearlessSimd
 public import Aeneas.Std.SliceDef
 public import Aeneas.Std.SliceIter
+public import Aeneas.Std.SliceChunks
 public import Aeneas.Std.SliceAdapters
 public import Aeneas.Std.SlicePattern
 public import Aeneas.Std.SlicePartition
@@ -38,6 +40,7 @@ public import Aeneas.Std.SliceSearch
 public import Aeneas.Std.SliceSort
 public import Aeneas.Std.Std
 public import Aeneas.Std.String
+public import Aeneas.Std.ChoiceAdapters
 public import Aeneas.Std.StringDef
 public import Aeneas.Std.StringIter
 public import Aeneas.Std.StringPattern

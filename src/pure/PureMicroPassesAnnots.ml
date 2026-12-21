@@ -58,6 +58,28 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
     { e = Meta (TypeAnnot, e); ty = e.ty }
   in
 
+  (* A variant can omit some of its enum's parameters. For instance, the
+     payload of [Ok x] supplies T but not E in [Result<T, E>]. At a call
+     like [err (Ok x)] both parameters are implicit and Lean cannot infer E.
+     Only ascribe the constructor if the expected type leaves such a
+     parameter open. Inspect the declared fields before substitution: the
+     actual types of T and E may happen to coincide. *)
+  let needs_variant_annot adt_id variant_id (expected : generic_args) =
+    match (Config.backend (), adt_id, variant_id) with
+    | Lean, TAdtId id, Some _
+      when List.mem hole expected.types
+           || List.mem cg_hole expected.const_generics ->
+        let decl = TypeDeclId.Map.find id type_decls in
+        let fields = type_decl_get_fields decl variant_id in
+        let args = List.map (fun f -> f.field_ty) fields in
+        let info = compute_explicit_info decl.generics args in
+        let missing h t explicit = t = h && explicit = Explicit in
+        List.exists2 (missing hole) expected.types info.explicit_types
+        || List.exists2 (missing cg_hole) expected.const_generics
+             info.explicit_const_generics
+    | _ -> false
+  in
+
   let rec visit (ty : ty) (e : texpr) : texpr =
     [%ldebug "visit:\n- ty: " ^ ty_to_string ty ^ "\n- e: " ^ texpr_to_string e];
     match e.e with
@@ -334,9 +356,10 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
                     PureTypeCheck.get_adt_field_types span type_decls adt_id
                       adt_cons_id.variant_id generics
                   in
-                  (* We shouldn't need to know the type of the constructor - just leaving
-                     a hole for now *)
-                  (hole, field_tys, false)
+                  let annotate =
+                    needs_variant_annot adt_id adt_cons_id.variant_id generics
+                  in
+                  (hole, field_tys, annotate)
               | _ ->
                   (* The type is unknown, but if the constructor is an enumeration
                      constructor, we can retrieve information from it *)

@@ -31,6 +31,8 @@ package «tests» {}
 @[default_target] lean_lib CheckedAddSigned
 @[default_target] lean_lib CheckedNarrowing
 @[default_target] lean_lib CheckedOffsets
+@[default_target] lean_lib ChoiceAdapters
+@[default_target] lean_lib ChunkDigits
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
 @[default_target] lean_lib Closures
@@ -155,6 +157,7 @@ package «tests» {}
 @[default_target] lean_lib SlicePatternTail
 @[default_target] lean_lib Slices
 @[default_target] lean_lib SliceStrip
+@[default_target] lean_lib SortedSearch
 @[default_target] lean_lib SparseIterators
 @[default_target] lean_lib Static
 @[default_target] lean_lib StaticRefArray

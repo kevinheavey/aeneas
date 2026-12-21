@@ -251,6 +251,15 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/Core/Result.lean", line: 7 *)
     mk_type "core::result::Result" "core.result.Result"
       ~kind:(KEnum [ ("Ok", Some "Ok"); ("Err", Some "Err") ]);
+    (* file: "Aeneas/Std/SliceChunks.lean", line: 10 *)
+    mk_type "core::slice::iter::Chunks" "core.slice.iter.Chunks"
+      ~kind:
+        (KStruct
+           [
+             ("rest", Some "rest");
+             ("width", Some "width");
+             ("positive", Some "positive");
+           ]);
     (* file: "Aeneas/Std/SliceIter.lean", line: 194 *)
     mk_type "core::slice::iter::ChunksExact" "core.slice.iter.ChunksExact";
     (* file: "Aeneas/Std/SliceIter.lean", line: 23 *)
@@ -324,6 +333,10 @@ let lean_builtin_funs =
       "alloc.boxed.AsMutBox.as_mut"
       ~keep_params:(Some [ true; false ])
       ~can_fail:false;
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 66 *)
+    mk_fun "alloc::boxed::{core::convert::AsRef<Box<@T>, @T>}::as_ref"
+      "alloc.boxed.AsRefBox.as_ref"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 13 *)
     mk_fun "alloc::boxed::{core::ops::deref::Deref<Box<@T>, @T>}::deref"
       "alloc.boxed.Box.deref"
@@ -669,6 +682,12 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Borrow.lean", line: 17 *)
     mk_fun "core::borrow::{core::borrow::Borrow<@T, @T>}::borrow"
       "core.borrow.Borrow.Blanket.borrow";
+    (* file: "Aeneas/Std/CharDigit.lean", line: 10 *)
+    mk_fun "core::char::convert::{core::convert::From<char, u8>}::from"
+      "core.char.convert.FromCharU8.from";
+    (* file: "Aeneas/Std/CharDigit.lean", line: 28 *)
+    mk_fun "core::char::methods::{char}::to_digit"
+      "core.char.methods.Char.to_digit";
     (* file: "Aeneas/Std/Core/Core.lean", line: 115 *)
     mk_fun "core::clone::impls::{core::clone::Clone<&'0 @T>}::clone"
       "core.clone.impls.CloneShared.clone";
@@ -804,6 +823,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 202 *)
     mk_fun "core::convert::{core::convert::AsRef<[@T], [@T]>}::as_ref"
       "core.convert.AsRefSlice.as_ref";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 60 *)
+    mk_fun "core::convert::{core::convert::AsRef<str, str>}::as_ref"
+      "core.convert.AsRefStr.as_ref";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 31 *)
     mk_fun "core::convert::{core::convert::From<@T, @T>}::from"
       "core.convert.FromSame.from" ~can_fail:false;
@@ -2176,6 +2198,13 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 661 *)
     mk_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::new"
       "core.ops.range.RangeInclusive.new";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 30 *)
+    mk_fun "core::option::{core::clone::Clone<core::option::Option<@T>>}::clone"
+      "core.option.CloneOption.clone";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 39 *)
+    mk_fun
+      "core::option::{core::clone::Clone<core::option::Option<@T>>}::clone_from"
+      "core.option.CloneOption.clone_from";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 38 *)
     mk_fun
       "core::option::{core::cmp::PartialEq<core::option::Option<@T>, \
@@ -2256,6 +2285,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 447 *)
     mk_fun "core::option::{core::option::Option<@T>}::ok_or_else"
       "core.option.Option.ok_or_else";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 10 *)
+    mk_fun "core::option::{core::option::Option<@T>}::or"
+      "core.option.Option.or";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 265 *)
     mk_fun "core::option::{core::option::Option<@T>}::or_else"
       "core.option.Option.or_else";
@@ -2314,6 +2346,9 @@ let lean_builtin_funs =
       "core::result::{core::ops::try_trait::Try<core::result::Result<@T, \
        @E>>}::branch"
       "core.result.Result.Insts.CoreOpsTry.branch";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 19 *)
+    mk_fun "core::result::{core::result::Result<@T, @E>}::err"
+      "core.result.Result.err";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 116 *)
     mk_fun "core::result::{core::result::Result<@T, @E>}::expect"
       "core.result.Result.expect";
@@ -2520,6 +2555,11 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, \
        @T>, &'_ @T>}::next_back"
       "core.slice.iter.IteratorSliceIter.next_back";
+    (* file: "Aeneas/Std/SliceChunks.lean", line: 27 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Chunks<'a, \
+       @T>, &'a [@T]>}::next"
+      "core.slice.iter.IteratorChunks.next";
     (* file: "Aeneas/Std/SliceIter.lean", line: 205 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
@@ -2576,6 +2616,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/SliceSearch.lean", line: 34 *)
     mk_fun "core::slice::{[@T]}::binary_search_by"
       "core.slice.Slice.binary_search_by";
+    (* file: "Aeneas/Std/SliceChunks.lean", line: 16 *)
+    mk_fun "core::slice::{[@T]}::chunks" "core.slice.Slice.chunks";
     (* file: "Aeneas/Std/SliceIter.lean", line: 266 *)
     mk_fun "core::slice::{[@T]}::chunks_exact" "core.slice.Slice.chunks_exact";
     (* file: "Aeneas/Std/SliceIter.lean", line: 41 *)
@@ -3036,6 +3078,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/RangeClone.lean", line: 19 *)
     mk_trait_impl "core::clone::Clone<core::ops::range::Range<@Idx>>"
       "core.clone.CloneRange";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 48 *)
+    mk_trait_impl "core::clone::Clone<core::option::Option<@T>>"
+      "core.clone.CloneOption";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 255 *)
     mk_trait_impl "core::cmp::PartialEq<&'a @A, &'b @B>"
       "core.cmp.PartialEqShared";
@@ -3073,6 +3118,9 @@ let lean_builtin_trait_impls =
       "Array.Insts.CoreConvertAsMutSlice";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 229 *)
     mk_trait_impl "core::convert::AsRef<&'0 @T, @U>" "core.convert.AsRefShared";
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 70 *)
+    mk_trait_impl "core::convert::AsRef<Box<@T>, @T>" "core.convert.AsRefBox"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 480 *)
     mk_trait_impl "core::convert::AsRef<[@T; @N], [@T]>"
       "Array.Insts.CoreConvertAsRefSlice";
@@ -3082,6 +3130,8 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::convert::AsRef<alloc::vec::Vec<@T>, [@T]>"
       "core.convert.AsRefVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 63 *)
+    mk_trait_impl "core::convert::AsRef<str, str>" "core.convert.AsRefStr";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 34 *)
     mk_trait_impl "core::convert::From<@Self, @Self>" "core.convert.FromSame";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 548 *)
@@ -3335,6 +3385,11 @@ let lean_builtin_trait_impls =
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::option::IntoIter<@A>, @A>"
       "core.iter.traits.iterator.IteratorIntoIterOption";
+    (* file: "Aeneas/Std/SliceChunks.lean", line: 40 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::slice::iter::Chunks<'a, \
+       @T>, &'a [@T]>"
+      "core.iter.traits.iterator.IteratorChunks";
     (* file: "Aeneas/Std/SliceIter.lean", line: 214 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
