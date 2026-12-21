@@ -608,7 +608,8 @@ let give_back_value (span : Meta.span) (bid : BorrowId.id) (nv : tvalue)
               (* Register the insertion *)
               set_replaced_evalue ();
               (* Remember the given back value as a meta-value *)
-              let given_back_meta = nv in
+              let env = if concrete_borrows_in_value nv then ctx.env else [] in
+              let given_back_meta = (env, nv) in
               (* Apply the projection *)
               let given_back =
                 apply_eproj_borrows span check_symbolic_no_ended ctx regions nv
@@ -1989,6 +1990,57 @@ let rec promote_reserved_mut_borrow (config : config) (span : Meta.span)
         "Can't activate a reserved mutable borrow referencing a loan inside\n\
         \         a region abstraction"
 
+(** Does a concrete value still name this symbolic value? Projection occurrences
+    are checked separately, with their owned regions. *)
+let concrete_symbolic_in_ctx (ctx : eval_ctx) sv_id =
+  let visitor =
+    object
+      inherit [_] iter_eval_ctx
+      method! visit_VSymbolic _ sv = if sv.sv_id = sv_id then raise Found
+    end
+  in
+  try
+    visitor#visit_eval_ctx () ctx;
+    false
+  with Found -> true
+
+(** After a mutable iterator gives back an element unchanged except for scalar
+    fields, the abstraction for the longer shared lifetime contains both the
+    original loan projection and the corresponding return. Only eliminate a
+    closed pair. In particular, a reborrow, a copied reference or a replaced
+    field must not lose its outstanding loan. *)
+let returned_shared_projections span ctx (abs : abs) =
+  let closed (proj : symbolic_proj) =
+    (not (concrete_symbolic_in_ctx ctx proj.sv_id))
+    &&
+    match
+      lookup_intersecting_aproj_borrows_opt span true abs.regions.owned proj ctx
+    with
+    | Some { shared_projs = []; non_shared_projs = [ (id, _, _) ] } ->
+        id = abs.abs_id
+    | _ -> false
+  in
+  let rec paired (child : tavalue) (returned : tavalue) =
+    match (child.value, returned.value) with
+    | AIgnored _, AIgnored _ -> true
+    | AAdt x, AAdt y ->
+        x.variant_id = y.variant_id
+        && List.length x.fields = List.length y.fields
+        && List.for_all2 paired x.fields y.fields
+    | ( ALoan (ASharedLoan (PNone, loan, value, inner)),
+        ABorrow (ASharedBorrow (PNone, borrow, uid)) ) ->
+        loan = borrow && is_aignored inner.value
+        && (not (tvalue_has_loans_or_borrows (Some span) ctx value))
+        && lookup_shared_reserved_borrows loan ctx = [ uid ]
+    | ( ASymbolic (PNone, AProjLoans { proj; consumed = []; borrows = [] }),
+        ASymbolic (PNone, AProjBorrows { proj = back; loans = [] }) ) ->
+        proj = back
+        && (not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
+        && closed proj
+    | _ -> false
+  in
+  paired
+
 let destructure_abs (span : Meta.span) (abs_kind : abs_kind) ~(can_end : bool)
     ~(destructure_shared_values : bool) (ctx : eval_ctx) (abs0 : abs) : abs =
   [%ltrace "- abs:\n" ^ abs_to_string span ctx abs0];
@@ -2078,17 +2130,24 @@ let destructure_abs (span : Meta.span) (abs_kind : abs_kind) ~(can_end : bool)
               (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
               "Nested mutable borrows are not supported yet";
             list_avalues 0 push_fail child_av
-        | AEndedMutLoan
-            { child = child_av; given_back = _; given_back_meta = _ }
-        | AEndedIgnoredMutLoan
-            { child = child_av; given_back = _; given_back_meta = _ } ->
-            (* We don't support nested borrows for now *)
+        | AEndedMutLoan { child; given_back; given_back_meta = _ } ->
+            (* A shared field can belong entirely to a different region.
+               The owning abstraction then ignores both projections. *)
             [%cassert] span
-              (not
-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
+              ((not
+                  (ty_has_borrows (Some span) ctx.type_ctx.type_infos child.ty))
+              || (not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
+                 && is_aignored child.value
+                 && is_aignored given_back.value)
               "Nested borrows are not supported yet";
-            (* Simply explore the child *)
-            list_avalues 0 push_fail child_av)
+            list_avalues 0 push_fail child
+        | AEndedIgnoredMutLoan { child; given_back; given_back_meta = _ } ->
+            if ty_has_borrows (Some span) ctx.type_ctx.type_infos child.ty then
+              [%cassert] span
+                ((not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
+                && returned_shared_projections span ctx abs0 child given_back)
+                "Cannot discard active projections in an ended mutable loan"
+            else list_avalues 0 push_fail child)
     | ABorrow bc -> (
         (* Sanity check - rem.: may be redundant with [push_fail] *)
         [%sanity_check] span (allow_borrows > 0);
@@ -2292,31 +2351,20 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
                or symbolic values with the same id *)
             let explore_shared = true in
             (* Look for the symbolic values first *)
-            let visitor =
-              object
-                inherit [_] iter_eval_ctx
-
-                method! visit_VSymbolic _ sv' =
-                  if sv'.sv_id = proj.proj.sv_id then raise Found else ()
-              end
-            in
-            begin
-              try
-                visitor#visit_eval_ctx () ctx;
-                (* If we got there it means the symbolic value doesn't appear
+            if not (concrete_symbolic_in_ctx ctx proj.proj.sv_id) then begin
+              (* If we got there it means the symbolic value doesn't appear
                    in a concrete value in the context: check if there are
                    borrow projectors *)
-                match
-                  lookup_intersecting_aproj_borrows_opt span explore_shared
-                    abs.regions.owned proj.proj ctx
-                with
-                | None ->
-                    (* No intersecting projections: we can end this loan projector *)
-                    raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
-                | Some _ ->
-                    (* There are intersecting projections: we can't end this loan projector *)
-                    super#visit_aproj env (AProjLoans proj)
-              with Found -> ()
+              match
+                lookup_intersecting_aproj_borrows_opt span explore_shared
+                  abs.regions.owned proj.proj ctx
+              with
+              | None ->
+                  (* No intersecting projections: we can end this loan projector *)
+                  raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
+              | Some _ ->
+                  (* There are intersecting projections: we can't end this loan projector *)
+                  super#visit_aproj env (AProjLoans proj)
             end
         | AProjBorrows _ | AEndedProjLoans _ | AEndedProjBorrows _ | AEmpty ->
             super#visit_aproj env proj

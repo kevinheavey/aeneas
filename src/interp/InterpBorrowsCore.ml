@@ -311,7 +311,7 @@ class virtual ['self] iter_eval_ctx_with_abs_levels =
     method! visit_eended_mut_loan state { child; given_back; given_back_meta } =
       self#visit_tevalue state child;
       self#visit_tevalue (self#incr_level state) given_back;
-      self#visit_mvalue state given_back_meta
+      self#visit_mvalue state (snd given_back_meta)
 
     method! visit_EIgnoredMutLoan state lid child =
       super#visit_EIgnoredMutLoan state lid child
@@ -899,6 +899,9 @@ let lookup_shared_reserved_borrows (l : loan_id) (ctx : eval_ctx) :
       method! visit_ASharedBorrow _ _ l' uid =
         (* Check the borrow id *)
         if l' = l then borrows := uid :: !borrows else ()
+
+      method! visit_AsbBorrow _ l' uid =
+        if l' = l then borrows := uid :: !borrows
     end
   in
   obj#visit_eval_ctx () ctx;

@@ -1327,7 +1327,9 @@ and eloan_content =
 and eended_mut_loan = {
   child : tevalue;
   given_back : tevalue;
-  given_back_meta : mvalue;
+  given_back_meta : menv * mvalue;
+      (** As for [EValue], a returned shared borrow needs its loan at the time
+          it was given back. The loan may have ended by translation. *)
 }
 
 (** Similar to {!EEndedMutLoan}, for ignored loans. See the comments for

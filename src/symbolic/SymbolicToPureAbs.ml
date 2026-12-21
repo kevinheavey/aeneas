@@ -777,11 +777,11 @@ let einput_to_texpr (ctx : bs_ctx) (ectx : C.eval_ctx) (rids : T.region_set)
                 "Unexpected"
             in
             (ctx, false, Some e)
-        | V.EEndedMutLoan { child; given_back; given_back_meta } ->
+        | V.EEndedMutLoan { child; given_back; given_back_meta = env, mv } ->
             [%sanity_check] ctx.span (ValuesUtils.is_eignored child.value);
             [%sanity_check] ctx.span (ValuesUtils.is_eignored given_back.value);
             (* Return the meta-value *)
-            let out = Some (tvalue_to_texpr ctx ectx given_back_meta) in
+            let out = Some (tvalue_to_texpr ctx { ectx with env } mv) in
             (ctx, false, out)
         | V.EIgnoredMutLoan _ | V.EEndedIgnoredMutLoan _ ->
             [%internal_error] span)

@@ -1465,14 +1465,11 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
           then [ RStatic ]
           else []
         in
-        (* Recreate parent edges between the shared projections of a
-           single symbolic value on either side of the join. The two lifetimes of Iter<'a, &'b T>
-           refer to the same value, yet 'b must outlive 'a. *)
+        (* Recreate the parent edges of a shared projection, including
+           an edge to a mutable parent. In IterMut<'a, &'b T>, the
+           element lifetime 'b must still outlive the iterator's 'a. *)
         let projections ctx id =
-          if
-            List.length regions < 2
-            || ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty
-          then []
+          if List.length regions < 2 then []
           else
             env_filter_map_abs
               (fun a ->
@@ -1505,14 +1502,20 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         in
         List.iter
           (fun (r, abs_id, (l, rgt)) ->
-            let parents =
-              List.fold_left
-                (fun set (_, id, (l', r')) ->
-                  if depends l l' || depends rgt r' then AbsId.Set.add id set
-                  else set)
-                AbsId.Set.empty fresh
-            in
             let owned = RegionSet.singleton r in
+            let mutable_projection =
+              ty_has_mut_borrow_for_region_in_set ctx0.type_ctx.type_infos owned
+                proj_ty
+            in
+            let parents =
+              if mutable_projection then AbsId.Set.empty
+              else
+                List.fold_left
+                  (fun set (_, id, (l', r')) ->
+                    if depends l l' || depends rgt r' then AbsId.Set.add id set
+                    else set)
+                  AbsId.Set.empty fresh
+            in
             (* The abstraction expression continuation *)
             let cont : abs_cont option =
               if S.with_abs_conts then
@@ -1527,10 +1530,7 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
                    contain mutable borrows for the projected regions. Otherwise
                    we ignore them.
                 *)
-                if
-                  ty_has_mut_borrow_for_region_in_set ctx0.type_ctx.type_infos
-                    owned proj_ty
-                then
+                if mutable_projection then
                   let proj_s0 = mk_eproj_borrows PLeft sv0.sv_id proj_ty in
                   let proj_s1 = mk_eproj_borrows PRight sv1.sv_id proj_ty in
                   let proj_svj = mk_eproj_loans PNone svj.sv_id proj_ty in

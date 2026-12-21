@@ -725,7 +725,7 @@ module Values = struct
     | EEndedMutLoan ml ->
         let consumed =
           if with_ended then
-            "consumed = " ^ tvalue_to_string env ml.given_back_meta ^ "; "
+            "consumed = " ^ tvalue_to_string env (snd ml.given_back_meta) ^ "; "
           else ""
         in
         "@ended_mut_loan{ child: " ^ consumed

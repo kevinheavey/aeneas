@@ -86,6 +86,7 @@ package «tests» {}
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
+@[default_target] lean_lib IterMutSharedField
 @[default_target] lean_lib IteratorAll
 @[default_target] lean_lib IteratorBreak
 @[default_target] lean_lib IteratorCallbacks
