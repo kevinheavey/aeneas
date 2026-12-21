@@ -39,6 +39,48 @@ let check_default_dispatch (ctx : extraction_ctx) (decl : trait_decl)
          ^ "overrides the method and the backend record has no field for it."))
     ctx.trans_trait_impls
 
+(* Rust's default [last] calls [fold]. The Lean loop over [next] models
+   the default fold, but a user-defined fold can return a different result.
+   Builtin adapters such as FilterMap may in turn delegate to their input.
+   As for a generic method projection, a clause can be instantiated by
+   any implementation in the translated crate. *)
+let check_last_fold (ctx : extraction_ctx) (receiver : trait_ref) =
+  let iterator = receiver.trait_decl_ref.trait_decl_id in
+  let decl = TraitDeclId.Map.find iterator ctx.trans_trait_decls in
+  let default_fold =
+    List.find_map
+      (fun (m : trait_method) ->
+        if m.item_name = "fold" then
+          Option.map (fun (d : fun_decl_ref) -> d.fun_id) m.default.binder_value
+        else None)
+      decl.methods
+  in
+  let overrides_fold (_, name, (f : fun_decl_ref binder)) =
+    name = "fold" && Some f.binder_value.fun_id <> default_fold
+  in
+  let check (impl : trait_impl) =
+    if
+      impl.impl_trait.trait_decl_id = iterator
+      && Option.is_none impl.builtin_info
+      && List.exists overrides_fold impl.methods
+    then
+      [%craise] impl.item_meta.span
+        "Cannot model Iterator::last using next. This implementation overrides \
+         Iterator::fold."
+  in
+  let rec visit (r : trait_ref) =
+    if r.trait_decl_ref.trait_decl_id = iterator then
+      match r.trait_id with
+      | TraitImpl (id, args) -> (
+          match TraitImplId.Map.find_opt id ctx.trans_trait_impls with
+          | Some impl when Option.is_none impl.builtin_info -> check impl
+          | _ -> List.iter visit args.trait_refs)
+      | _ -> TraitImplId.Map.iter (fun _ -> check) ctx.trans_trait_impls
+  in
+  visit receiver
+
+let iterator_last = "core.iter.traits.iterator.Iterator.last.default"
+
 let binop_to_string (ctx : extraction_ctx) =
   PrintPure.binop_to_string (extraction_ctx_to_fmt_env ctx)
 
@@ -1143,6 +1185,8 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
              concrete implementations. Keep modeled fields dynamic. *)
           match default with
           | Some info ->
+              if info.extract_name = iterator_last then
+                check_last_fold ctx trait_ref;
               F.pp_print_string fmt info.extract_name;
               F.pp_print_space fmt ();
               instance ()
@@ -1166,6 +1210,10 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
              an Ord implementation for a record may ignore some fields. *)
           let fun_name =
             match (backend (), fun_id, generics.types, generics.trait_refs) with
+            | Lean, FromLlbc (FunId id, None), _, [ receiver ]
+              when fun_name = iterator_last && is_builtin id ->
+                check_last_fold ctx receiver;
+                fun_name
             | ( Lean,
                 FromLlbc (FunId id, None),
                 [ TLiteral (TUInt U64) ],

@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/iterator_last_fold_direct.llbc
+[[91mError[39m] Cannot model Iterator::last using next. This implementation overrides Iterator::fold.
+Source: 'tests/src/iterator_last_fold_direct.rs', lines 7:0-17:1
+Compiler source: extract/Extract.ml, line 67
+

@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/iterator_last_override.llbc
+[[91mError[39m] Cannot dispatch a generic call to core::iter::traits::iterator::Iterator::last through its modeled default. This implementation overrides the method and the backend record has no field for it.
+Source: 'tests/src/iterator_last_override.rs', lines 7:0-17:1
+Compiler source: extract/Extract.ml, line 36
+
