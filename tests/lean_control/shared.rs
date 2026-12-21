@@ -38,3 +38,23 @@ pub fn concrete(row: &Row<'_>, x: u64) -> Option<u64> {
 pub fn symbolic(row: &Bucket<'_>, x: u64) -> Option<u64> {
     (!matches!(row.tag, Tag::Absent)).then(|| x)
 }
+
+// The success arm keeps an element borrowed from a row. An attempted
+// join would need to turn the remaining nested borrows into inputs.
+pub struct Columns<'a, 'b> {
+    pub rows: &'a [&'b mut [u8]],
+}
+
+pub fn entry(table: Columns<'_, '_>, file: usize, slot: Option<usize>) -> Option<u8> {
+    let selected = if let Some(index) = slot
+        && let Some(x) = table.rows[file].get(index)
+    {
+        Some((index, x))
+    } else {
+        None
+    };
+    match selected {
+        Some((_, value)) => Some(*value),
+        None => None,
+    }
+}

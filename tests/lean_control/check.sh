@@ -130,11 +130,12 @@ reject_shared_join() {
         echo "Unexpected shared loan join in $1" >&2
         exit 1
     fi
-    grep -Fq "Cannot destructure a $2" "$tmp/shared.log"
+    grep -Fq "$2" "$tmp/shared.log"
 }
-reject_shared_join slot 'projected shared borrow'
-reject_shared_join concrete 'nested concrete borrow'
-reject_shared_join symbolic 'symbolic value containing borrows'
+reject_shared_join slot 'Cannot destructure a projected shared borrow'
+reject_shared_join concrete 'Cannot destructure a nested concrete borrow'
+reject_shared_join symbolic 'Cannot destructure a symbolic value containing borrows'
+reject_shared_join entry 'Cannot join branches with a non-fixed parent abstraction'
 "$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/shared.llbc"
 cp SharedProofs.lean "$tmp/out/"

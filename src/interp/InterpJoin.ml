@@ -905,8 +905,8 @@ let join_ctxs (span : Meta.span) (fresh_abs_kind : abs_kind)
         | EBinding (BDummy _, v) ->
             (* Transform into a region abstraction and project *)
             let absl =
-              convert_value_to_abstractions span fresh_abs_kind ~can_end:true
-                ctx v
+              convert_value_to_abstractions ~recover:recoverable span
+                fresh_abs_kind ~can_end:true ctx v
             in
             let absl = List.map (destructure_abs ctx) absl in
             List.map (fun abs -> EAbs (abs_add_marker span ctx pm abs)) absl

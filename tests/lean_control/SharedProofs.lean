@@ -35,3 +35,17 @@ example (row : Bucket) (x : Std.U64) :
   rcases row with ⟨_, tag⟩
   cases tag <;> simp [symbolic, expected, core.bool.Bool.then,
     symbolic.closure.Insts.CoreOpsFunctionFnOnceTupleU64.call_once]
+
+variable (table : Columns) (file index : Std.Usize)
+
+example : entry table file none = ok none := by
+  simp [entry]
+
+example (h : table.rows.val[file.val]? = none) :
+    entry table file (some index) = fail .arrayOutOfBounds := by
+  simp [entry, Slice.index_usize, h]
+
+example (row : Slice Std.U8) (h : table.rows.val[file.val]? = some row) :
+    entry table file (some index) = ok row.val[index.val]? := by
+  simp [entry, Slice.index_usize, core.slice.Slice.get, h]
+  cases row.val[index.val]? <;> rfl

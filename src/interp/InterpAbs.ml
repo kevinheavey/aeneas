@@ -11,23 +11,24 @@ open InterpBorrows
 let log = Logging.abs_log
 
 (* Decompose all the shared loans inside a value *)
-let rec decompose_shared_value span pm (rid : RegionId.id) (v : tvalue) :
-    tavalue list * tvalue =
+let rec decompose_shared_value ~recover span pm (rid : RegionId.id)
+    (v : tvalue) : tavalue list * tvalue =
   match v.value with
   | VLiteral _ -> ([], v)
   | VAdt { variant_id; fields } ->
       let avll, fields =
-        List.split (List.map (decompose_shared_value span pm rid) fields)
+        List.split (List.map (decompose_shared_value ~recover span pm rid) fields)
       in
       let v = { v with value = VAdt { variant_id; fields } } in
       (List.flatten avll, v)
   | VBottom -> [%internal_error] span
-  | VBorrow _ -> [%craise] span "Nested borrows are not supported yet"
+  | VBorrow _ ->
+      [%craise_recover] recover span "Nested borrows are not supported yet"
   | VLoan lc -> (
       match lc with
       | VSharedLoan (bid, sv) ->
-          let vl, sv = decompose_shared_value span pm rid sv in
-          [%cassert] span (ty_no_regions sv.ty)
+          let vl, sv = decompose_shared_value ~recover span pm rid sv in
+          [%cassert_recover] recover span (ty_no_regions sv.ty)
             "Nested borrows are not supported yet";
 
           (* For avalues, a loan has the type borrow (see the comments in [avalue]) *)
@@ -42,12 +43,13 @@ let rec decompose_shared_value span pm (rid : RegionId.id) (v : tvalue) :
           (vl @ [ av ], sv)
       | VMutLoan _ -> [%internal_error] span)
   | VSymbolic _ ->
-      [%cassert] span (ty_no_regions v.ty)
+      [%cassert_recover] recover span (ty_no_regions v.ty)
         "Nested borrows are not supported yet";
       ([], v)
 
-let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
-    ~(can_end : bool) (ctx : eval_ctx) (v : tvalue) : abs list =
+let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
+    (abs_kind : abs_kind) ~(can_end : bool) (ctx : eval_ctx) (v : tvalue) :
+    abs list =
   [%ltrace tvalue_to_string ctx v];
   (* Convert the value to a list of avalues *)
   let absl = ref [] in
@@ -94,32 +96,33 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
         (* A fieldless constructor is itself the value being written back.
            An EAdt with no children has no loan projection, so the backward
            translation would filter it out and bind the result to unit. *)
-        [%cassert] span (ty_no_regions v.ty)
+        [%cassert_recover] recover span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
         ([], { value = EValue (ctx.env, v); ty = v.ty })
     | VAdt { variant_id; fields } ->
-        [%cassert] span (ty_no_regions v.ty)
+        [%cassert_recover] recover span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
         let avll, fields = List.split (List.map (to_inputs rid) fields) in
         let value = EAdt { borrow_proj = false; variant_id; fields } in
         let value : tevalue = { value; ty = v.ty } in
         (List.flatten avll, value)
     | VBottom ->
-        [%cassert] span (ty_no_regions v.ty)
+        [%cassert_recover] recover span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
         ([], mk_ebottom v.ty)
-    | VBorrow _ -> [%craise] span "Nested borrows are not supported yet"
+    | VBorrow _ ->
+        [%craise_recover] recover span "Nested borrows are not supported yet"
     | VLoan lc -> (
         match lc with
         | VSharedLoan _ ->
-            [%cassert] span (ty_no_regions v.ty)
+            [%cassert_recover] recover span (ty_no_regions v.ty)
               "Nested borrows are not supported yet";
-            let avl, _ = decompose_shared_value span PNone rid v in
+            let avl, _ = decompose_shared_value ~recover span PNone rid v in
             let ev : tevalue = { value = EValue (ctx.env, v); ty = v.ty } in
             (avl, ev)
         | VMutLoan bid ->
             (* Push the avalue *)
-            [%cassert] span (ty_no_regions v.ty)
+            [%cassert_recover] recover span (ty_no_regions v.ty)
               "Nested borrows are not supported yet";
             let inner_ty = v.ty in
             (* We use [AIgnore] for the inner value *)
@@ -142,7 +145,7 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
     | VSymbolic _ ->
         (* Check that there are no borrows in the symbolic value (otherwise it
            can't be an input value and we're in a case of nested borrows) *)
-        [%cassert] span (ty_no_regions v.ty)
+        [%cassert_recover] recover span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
         ([], { value = EValue (ctx.env, v); ty = v.ty })
   in
@@ -154,7 +157,7 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
     | VAdt { variant_id = _; fields } -> List.iter to_abs fields
     | VBorrow bc -> (
         let _, ref_ty, kind = ty_as_ref v.ty in
-        [%cassert] span (ty_no_regions ref_ty)
+        [%cassert_recover] recover span (ty_no_regions ref_ty)
           "Nested borrows are not supported yet";
         match bc with
         | VSharedBorrow (bid, sid) ->
@@ -168,7 +171,7 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
             push_abs (RVar (Free rid)) [ value ] ev_out ev_in
         | VMutBorrow (bid, bv) ->
             (* We don't support nested borrows for now *)
-            [%cassert] span
+            [%cassert_recover] recover span
               (not (value_has_borrows (Some span) ctx bv.value))
               "Nested borrows are not supported yet";
             (* Create an avalue to push - note that we use [AIgnore] for the inner avalue *)
@@ -213,7 +216,7 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
     | VSymbolic sv ->
         (* Check that there are no nested borrows in the symbolic value -
            we don't support this case yet *)
-        [%cassert] span
+        [%cassert_recover] recover span
           (not
              (ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty))
           "Nested borrows are not supported yet";
@@ -397,7 +400,7 @@ let convert_value_to_input_avalues (span : Meta.span) (ctx : eval_ctx)
     | VLoan lc -> (
         match lc with
         | VSharedLoan _ ->
-            let avl, sv = decompose_shared_value span pm rid v in
+            let avl, sv = decompose_shared_value ~recover:false span pm rid v in
             (avl, mk_evalue ctx.env sv.ty sv)
         | VMutLoan bid ->
             [%cassert] span (ty_no_regions v.ty)

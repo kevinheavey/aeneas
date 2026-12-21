@@ -898,7 +898,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       let abs_kind = S.fresh_abs_kind in
       let to_absl pm ctx v =
         let absl =
-          convert_value_to_abstractions span abs_kind ~can_end:true ctx v
+          convert_value_to_abstractions ~recover:S.recover span abs_kind
+            ~can_end:true ctx v
         in
         List.map (abs_add_marker span ctx pm) absl
       in
@@ -1626,8 +1627,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         (* Convert the value to an abstraction *)
         let ctx = if value_is_left then ctx0 else ctx1 in
         let absl =
-          convert_value_to_abstractions span S.fresh_abs_kind ~can_end:true ctx
-            v
+          convert_value_to_abstractions ~recover:S.recover span S.fresh_abs_kind
+            ~can_end:true ctx v
         in
         (* Add a marker to the abstraction indicating the provenance of the value *)
         let pm = if value_is_left then PLeft else PRight in

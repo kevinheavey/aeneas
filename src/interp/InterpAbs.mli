@@ -2,7 +2,7 @@ open Types
 open Values
 open Contexts
 
-(** Turn a value into a abstractions.
+(** Turn a value into region abstractions.
 
     We generally use this to turn anonymous values into region abstractions.
 
@@ -20,12 +20,20 @@ open Contexts
     ]}
 
     Parameters:
+    - [recover]: retry a switch with separate continuations if a nested
+      borrow prevents conversion. The default is a hard error.
     - [abs_kind]
     - [can_end]
     - [ctx]
     - [v] *)
 val convert_value_to_abstractions :
-  Meta.span -> abs_kind -> can_end:bool -> eval_ctx -> tvalue -> abs list
+  ?recover:bool ->
+  Meta.span ->
+  abs_kind ->
+  can_end:bool ->
+  eval_ctx ->
+  tvalue ->
+  abs list
 
 (** Convert a value to a list of *output* avalues (the value should contain
     borrows but no loans), and output and input expressions, so that we can put
