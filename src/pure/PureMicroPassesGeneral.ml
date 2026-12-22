@@ -162,6 +162,123 @@ let intro_massert_visitor (_ctx : ctx) (def : fun_decl) =
 
 let intro_massert = lift_expr_map_visitor intro_massert_visitor
 
+(** Drop the unused backward functions introduced by type instantiation.
+
+    If a closure captures mutable borrows, then calling a generic function like
+    [Iterator::map] with this closure gives a signature with more regions than
+    the declaration has, and we introduce one backward function for each of
+    them:
+    {[
+      let (m, back, back1) <-- Iterator.map.default ... iter closure in
+      ...
+    ]}
+    The translation of the function itself knows nothing about those regions and
+    only returns [m]. If the additional outputs are not used, we can simply bind
+    [m]. If they are used we leave the call as it is: the generated code doesn't
+    type-check, which is better than guessing what the function gives back.
+
+    We only do this for closures. The backends may have models which return the
+    backward functions for other types, such as [Option<&mut T>]. *)
+let drop_unused_inst_backs_visitor (ctx : ctx) (def : fun_decl) =
+  let span = def.item_meta.span in
+  let mentions_closure =
+    let visitor =
+      object
+        inherit [_] iter_expr
+
+        method! visit_type_decl_id _ id =
+          match TypeDeclId.Map.find_opt id ctx.crate.type_decls with
+          | Some (Ok { src = ClosureType _; _ }) -> raise Utils.Found
+          | _ -> ()
+      end
+    in
+    fun (generics : generic_args) ->
+      try
+        List.iter (visitor#visit_ty ()) generics.types;
+        false
+      with Utils.Found -> true
+  in
+  let split_result ty =
+    match opt_dest_result_ty ty with
+    | Some ty -> (true, ty)
+    | None -> (false, ty)
+  in
+  let rec strip_prefix prefix tys =
+    match (prefix, tys) with
+    | [], _ -> Some tys
+    | ty0 :: prefix, ty1 :: tys when ty0 = ty1 -> strip_prefix prefix tys
+    | _ -> None
+  in
+  let try_drop (pat : tpat) (bound : texpr) : (tpat * texpr) option =
+    match
+      (opt_destruct_qualif_apps bound, opt_destruct_tuple_tpat span pat)
+    with
+    | ( Some
+          ( ({ id = FunOrOp (Fun (FromLlbc (FunId fid, None))); generics } as
+             qualif),
+            args ),
+        Some pats )
+      when mentions_closure generics -> (
+        match FunDeclId.Map.find_opt fid ctx.fun_decls with
+        | None -> None
+        | Some callee ->
+            let sg = callee.signature in
+            let subst = make_subst_from_generics sg.generics generics in
+            let fallible, declared =
+              split_result (ty_substitute subst sg.output)
+            in
+            let bound_fallible, actual = split_result bound.ty in
+            let actual_tys = try_destruct_tuple span actual in
+            (* The declared output is the first component of the actual output,
+               or its components are the first ones if the declaration itself
+               has backward functions. We compare the types: we do not want to
+               confuse an output which is a tuple with additional outputs. *)
+            let declared_tys =
+              if fallible <> bound_fallible || declared = actual then None
+              else if Option.is_some (strip_prefix [ declared ] actual_tys) then
+                Some [ declared ]
+              else if ty_is_unit declared then
+                (* The unit output is erased if there are backward functions *)
+                Some []
+              else if RegionGroupId.Map.is_empty sg.back_effect_info then None
+              else
+                let tys = try_destruct_tuple span declared in
+                if Option.is_some (strip_prefix tys actual_tys) then Some tys
+                else None
+            in
+            Option.bind declared_tys (fun tys ->
+                if List.length pats <> List.length actual_tys then None
+                else
+                  let kept, dropped =
+                    Collections.List.split_at pats (List.length tys)
+                  in
+                  if List.for_all is_ignored_pat dropped then
+                    let pat =
+                      if kept = [] then mk_ignored_pat declared
+                      else mk_simpl_tuple_pat kept
+                    in
+                    let ty =
+                      if fallible then mk_result_ty declared else declared
+                    in
+                    Some (pat, [%add_loc] mk_qualif_apps span qualif args ty)
+                  else None))
+    | _ -> None
+  in
+  object
+    inherit [_] map_expr as super
+
+    method! visit_Let env monadic pat bound next =
+      let pat, bound =
+        match try_drop pat bound with
+        | Some call -> call
+        | None -> (pat, bound)
+      in
+      super#visit_Let env monadic pat bound next
+  end
+
+let drop_unused_inst_backs =
+  lift_expr_map_visitor drop_unused_inst_backs_visitor
+
 (** Simplify the let-bindings which bind the fields of structures.
 
     For instance, given the following structure definition:

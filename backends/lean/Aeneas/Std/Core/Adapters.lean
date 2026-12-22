@@ -223,4 +223,17 @@ theorem core.ops.bit.BitAndSharedU8.spec (x y : U8) :
     core.ops.bit.BitAndSharedU8.bitand x y ⦃ z => z.val = x.val &&& y.val ⦄ := by
   simp [core.ops.bit.BitAndSharedU8.bitand]
 
+@[expose, rust_fun "core::ops::bit::{core::ops::bit::BitAnd<&'0 u32, u32, u32>}::bitand"]
+def core.ops.bit.BitAndSharedU32.bitand (x y : U32) : Result U32 :=
+  ok (x &&& y)
+
+@[expose, reducible, rust_trait_impl "core::ops::bit::BitAnd<&'0 u32, u32, u32>"]
+def core.ops.bit.BitAndSharedU32 : core.ops.bit.BitAnd U32 U32 U32 where
+  bitand := core.ops.bit.BitAndSharedU32.bitand
+
+@[step]
+theorem core.ops.bit.BitAndSharedU32.spec (x y : U32) :
+    core.ops.bit.BitAndSharedU32.bitand x y ⦃ z => z.val = x.val &&& y.val ⦄ := by
+  simp [core.ops.bit.BitAndSharedU32.bitand]
+
 end Aeneas.Std

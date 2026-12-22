@@ -762,10 +762,14 @@ let eval_unary_op_concrete (config : config) (span : Meta.span) (unop : unop)
                 (VScalar
                    (Result.get_ok (mk_integer_value min_ptr_size int_ty value)));
           }
-    | Neg OPanic, VLiteral (VScalar sv) -> (
+    | Neg ((OPanic | OWrap) as overflow), VLiteral (VScalar sv) -> (
         let i = Z.neg (get_val sv) in
         let ptr_size = get_target_ptr_size span ctx.crate in
         match mk_integer_value ptr_size (get_ty sv) i with
+        | Error _ when overflow = OWrap && integer_type_is_signed (get_ty sv) ->
+            (* The only value whose opposite is not in the range is the minimum,
+               and its opposite wraps to itself *)
+            Ok v
         | Error _ -> Error EPanic
         | Ok sv -> Ok { v with value = VLiteral (VScalar sv) })
     | Cast (CastScalar tgt), VLiteral (VScalar sv)
@@ -1079,7 +1083,7 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
         | Not, (TScalar TBool as lty) -> lty
         | Not, (TScalar (TInteger (Signed _)) as lty) -> lty
         | Not, (TScalar (TInteger (Unsigned _)) as lty) -> lty
-        | Neg OPanic, (TScalar (TInteger (Signed _)) as lty) -> lty
+        | Neg (OPanic | OWrap), (TScalar (TInteger (Signed _)) as lty) -> lty
         | Neg OPanic, (TScalar (TInteger (Unsigned _)) as lty) -> lty
         | Cast (CastScalar tgt_ty), _ -> TScalar tgt_ty
         | Cast (CastUnsize (ty1, _, _)), ty0 ->

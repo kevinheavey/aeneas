@@ -129,6 +129,7 @@ package «tests» {}
 @[default_target] lean_lib MiniTree
 @[default_target] lean_lib MultiTarget
 @[default_target] lean_lib MutBorrowInSharedBorrow
+@[default_target] lean_lib MutCaptureClosures
 @[default_target] lean_lib MutEnumerate
 @[default_target] lean_lib MutForwarding
 @[default_target] lean_lib Names
@@ -148,6 +149,8 @@ package «tests» {}
 @[default_target] lean_lib Paper
 @[default_target] lean_lib ParseInt
 @[default_target] lean_lib PartitionVec
+@[default_target] lean_lib PathTypes
+@[default_target] lean_lib Peekable
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
 @[default_target] lean_lib Range
@@ -192,10 +195,12 @@ package «tests» {}
 @[default_target] lean_lib TupleTable
 @[default_target] lean_lib Tutorial
 @[default_target] lean_lib UintDivOps
+@[default_target] lean_lib UnsignedAbs
 @[default_target] lean_lib Vec
 @[default_target] lean_lib VecGenerate
 @[default_target] lean_lib VecIter
 @[default_target] lean_lib VecMethods
 @[default_target] lean_lib WideConvert
+@[default_target] lean_lib WrappingNeg
 @[default_target] lean_lib WrappingShifts
 @[default_target] lean_lib WrappingSigned

@@ -906,6 +906,7 @@ let cast_kind_to_string (env : fmt_env) (kind : cast_kind) : string =
 let unop_to_string (env : fmt_env) (unop : unop) : string =
   match unop with
   | Not _ -> "¬"
+  | Neg (OWrap, _) -> "wrapping_neg"
   | Neg _ -> "-"
   | Cast kind -> cast_kind_to_string env kind
   | SliceLen -> "slice_len"

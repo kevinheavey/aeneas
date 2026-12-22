@@ -198,6 +198,9 @@ let passes :
        that Charon introduces when lowering MIR indexing. *)
     (None, "recover_builtin_index_functions", recover_builtin_index_functions);
     (None, "filter_useless (after index recovery)", filter_useless);
+    (* Drop the unused backward functions which come from the instantiation of
+       generic functions with closures which capture mutable borrows. *)
+    (None, "drop_unused_inst_backs", drop_unused_inst_backs);
     (* Index recovery can expose eta-reducible backward functions. *)
     (None, "simplify_lambdas (after index recovery)", simplify_lambdas);
     ( None,

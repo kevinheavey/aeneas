@@ -10,6 +10,7 @@ public import Aeneas.Std.IteratorEmpty
 public import Aeneas.Std.IteratorFlattenSpec
 public import Aeneas.Std.IteratorFold
 public import Aeneas.Std.IteratorPartition
+public import Aeneas.Std.IteratorPeekable
 public import Aeneas.Std.IteratorQuantifiers
 public import Aeneas.Std.IteratorSumSpec
 public import Aeneas.Std.IteratorTrace
@@ -23,6 +24,7 @@ public import Aeneas.Std.Core.TupleEq
 public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.OwnedAdapters
+public import Aeneas.Std.Path
 public import Aeneas.Std.BorrowFilter
 public import Aeneas.Std.ParseInt
 public import Aeneas.Std.CharDigit
