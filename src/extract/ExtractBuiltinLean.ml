@@ -911,15 +911,23 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 10 *)
     mk_fun "core::convert::num::{core::convert::From<i128, u32>}::from"
       "core.convert.num.FromI128U32.from" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 26 *)
+    mk_fun "core::convert::num::{core::convert::From<i128, u64>}::from"
+      "core.convert.num.FromI128U64.from" ~can_fail:false;
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 180 *)
     mk_fun "core::convert::num::{core::convert::From<i64, u32>}::from"
       "core.convert.num.FromI64U32.from" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 71 *)
+    mk_fun
+      "core::convert::num::{core::convert::TryFrom<i32, i128, \
+       core::num::error::TryFromIntError>}::try_from"
+      "core.convert.num.TryFromI32I128.try_from";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 487 *)
     mk_fun
       "core::convert::num::{core::convert::TryFrom<i32, i64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromI32I64.try_from";
-    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 55 *)
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 97 *)
     mk_fun
       "core::convert::num::{core::convert::TryFrom<i64, u64, \
        core::num::error::TryFromIntError>}::try_from"
@@ -939,7 +947,7 @@ let lean_builtin_funs =
       "core::convert::num::{core::convert::TryFrom<u32, u64, \
        core::num::error::TryFromIntError>}::try_from"
       "core.convert.num.TryFromU32U64.try_from";
-    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 27 *)
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 43 *)
     mk_fun
       "core::convert::num::{core::convert::TryFrom<u64, i128, \
        core::num::error::TryFromIntError>}::try_from"
@@ -3644,6 +3652,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 22 *)
     mk_trait_impl "core::convert::From<i128, u32>"
       "core.convert.num.FromI128U32";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 38 *)
+    mk_trait_impl "core::convert::From<i128, u64>"
+      "core.convert.num.FromI128U64";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 193 *)
     mk_trait_impl "core::convert::From<i64, u32>" "core.convert.num.FromI64U32";
     (* file: "Aeneas/Std/Core/Convert.lean", line: 21 *)
@@ -3653,7 +3664,11 @@ let lean_builtin_trait_impls =
       "core::convert::TryFrom<&'a [@T; @N], &'a [@T], \
        core::array::TryFromSliceError>"
       "core.convert.TryFromSharedArraySliceTryFromSliceError";
-    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 63 *)
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 78 *)
+    mk_trait_impl
+      "core::convert::TryFrom<i32, i128, core::num::error::TryFromIntError>"
+      "core.convert.num.TryFromI32I128";
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 105 *)
     mk_trait_impl
       "core::convert::TryFrom<i64, u64, core::num::error::TryFromIntError>"
       "core.convert.num.TryFromI64U64";
@@ -3661,7 +3676,7 @@ let lean_builtin_trait_impls =
     mk_trait_impl
       "core::convert::TryFrom<u16, u32, core::num::error::TryFromIntError>"
       "core.convert.num.TryFromU16U32";
-    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 35 *)
+    (* file: "Aeneas/Std/Scalar/WideConvert.lean", line: 51 *)
     mk_trait_impl
       "core::convert::TryFrom<u64, i128, core::num::error::TryFromIntError>"
       "core.convert.num.TryFromU64I128";

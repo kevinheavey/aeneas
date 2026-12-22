@@ -29,6 +29,10 @@ pub fn positive(x: u64) -> Option<i64> {
     magnitude(x)
 }
 
+pub fn displacement(to: u64, from: u64) -> Option<i32> {
+    i32::try_from(i128::from(to) - i128::from(from)).ok()
+}
+
 #[verify::test]
 pub fn endpoints() {
     assert!(positive(0) == Some(0));
@@ -37,6 +41,11 @@ pub fn endpoints() {
     assert!(positive(u64::MAX).is_none());
     assert!(coordinate(0, -1).is_none());
     assert!(coordinate(u32::MAX, 1) == Some(4_294_967_296));
+    assert!(displacement(0, 2_147_483_648) == Some(i32::MIN));
+    assert!(displacement(0, 2_147_483_649).is_none());
+    assert!(displacement(u64::MAX, 18_446_744_071_562_067_968) == Some(i32::MAX));
+    assert!(displacement(2_147_483_648, 0).is_none());
+    assert!(displacement(0, u64::MAX).is_none());
     assert!(widen::<i128>(u32::MAX) == 4_294_967_295);
     assert!(checked(-1).is_none());
     assert!(checked(0) == Some(0));
