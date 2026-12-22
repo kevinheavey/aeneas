@@ -1481,7 +1481,14 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
               if is_eignored child.value && is_eignored given_back.value then
                 { pat = PIgnored; ty = output.ty }
               else if
-                not (ty_has_mut_borrows ctx.type_ctx.type_infos given_back.ty)
+                (* The value we give back may contain mutable borrows for other
+                   regions: they do not belong to this abstraction. For
+                   instance, this happens when calling a closure which captures
+                   both a mutable borrow and a shared borrow, in the abstraction
+                   for the shared borrow. *)
+                not
+                  (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                     regions given_back.ty)
               then bind_output regions child
               else [%craise] span "Unimplemented"
           | EIgnoredMutBorrow _ -> [%craise] span "Unimplemented"

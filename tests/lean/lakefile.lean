@@ -101,6 +101,7 @@ package «tests» {}
 @[default_target] lean_lib IteratorDefaults
 @[default_target] lean_lib IteratorFold
 @[default_target] lean_lib IteratorHints
+@[default_target] lean_lib IteratorForEach
 @[default_target] lean_lib IteratorLast
 @[default_target] lean_lib Iterators
 @[default_target] lean_lib IteratorsArray

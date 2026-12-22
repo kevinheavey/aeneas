@@ -60,6 +60,12 @@ Iterator adapters preserve callback state across skipped items.
 Collecting into `Option<Vec<T>>` stops at the first `None`.
 Other optional collectors are unsupported and can fail Lean type checking.
 
+Calls to `for_each` with a closure literal become loops, so the closure can
+write through mutable borrows, including those held by another closure it
+calls. Aeneas keeps the call if the iterator, or one it adapts, overrides
+`fold` or `for_each`. The [examples](tests/src/iterator_for_each.rs) cover
+early returns, nested calls and adapters.
+
 Closures returning `Option<&[T]>` can capture a single slice alongside
 scalars. When `Deref` causes a shared wrapper to be captured instead,
 Aeneas follows the unique lifetime-bearing field through nested structs.
