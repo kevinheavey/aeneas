@@ -10,6 +10,7 @@ public import Aeneas.Std.IteratorEmpty
 public import Aeneas.Std.IteratorFlattenSpec
 public import Aeneas.Std.IteratorFold
 public import Aeneas.Std.IteratorPartition
+public import Aeneas.Std.IteratorPeekable
 public import Aeneas.Std.IteratorQuantifiers
 public import Aeneas.Std.IteratorSumSpec
 public import Aeneas.Std.IteratorTrace

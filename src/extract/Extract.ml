@@ -667,6 +667,10 @@ let extract_unop (span : Meta.span)
     (extract_expr : inside:bool -> texpr -> unit) (fmt : F.formatter)
     ~(inside : bool) (unop : unop) (arg : texpr) : unit =
   match unop with
+  | Neg (OWrap, _) when backend () <> Lean ->
+      [%craise] span
+        "Unsupported: negation without overflow checks (only supported by the \
+         Lean backend)"
   | Not _ | Neg _ | ArrayToSlice | SliceLen ->
       let unop = unop_name unop in
       if inside then F.pp_print_string fmt "(";
@@ -3635,6 +3639,63 @@ let extract_trait_decl_extra_info (ctx : extraction_ctx) (fmt : F.formatter)
   | Coq -> extract_trait_decl_coq_arguments ctx fmt trait_decl
   | _ -> ()
 
+(** The [FnOnce] and [FnMut] records know nothing about the regions of the
+    borrows a closure captures. If a closure captures mutable borrows, its
+    translation returns one additional backward function per captured region: we
+    have to drop those when building the record. We also have to restore the
+    unit output if it was erased.
+
+    Dropping the backward functions loses nothing in the function which receives
+    the closure: [FnMut.call_mut] still returns the updated state of the
+    closure, which contains the current values behind the captured borrows. The
+    function which creates the closure needs more than that if it reads the
+    captured variables later: see
+    {!PureMicroPassesGeneral.drop_unused_inst_backs}.
+
+    Return the name of the Lean function to apply to the method, if we need one.
+*)
+let closure_method_adapter (ctx : extraction_ctx) (impl : trait_impl)
+    (f : fun_decl) : string option =
+  let span = impl.item_meta.span in
+  let trait_name = ctx_get_trait_decl span impl.impl_trait.trait_decl_id ctx in
+  (* If the inputs or the output contain mutable borrows, then the backward
+     functions also carry the updates of those: we can't drop them. *)
+  let captures_only =
+    match impl.llbc_impl_trait.generics.types with
+    | [ _; args; output ] ->
+        not
+          (List.exists
+             (TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos)
+             [ args; output ])
+    | _ -> false
+  in
+  let adapter =
+    match
+      ( backend (),
+        opt_dest_result_ty f.signature.output,
+        impl.impl_trait.decl_generics.types )
+    with
+    | Lean, Some actual, [ state; _; output ] when captures_only -> (
+        let actual_tys = try_destruct_tuple span actual in
+        let unit = ty_is_unit output in
+        match trait_name with
+        | "core.ops.function.FnOnce" when actual = output -> None
+        | "core.ops.function.FnOnce" when unit -> Some "dropBackUnit"
+        | "core.ops.function.FnOnce" when List.hd actual_tys = output ->
+            Some "dropBack"
+        | "core.ops.function.FnMut" when unit && actual = state ->
+            Some "restoreUnit"
+        | "core.ops.function.FnMut" -> (
+            match actual_tys with
+            | ty0 :: ty1 :: _ :: _ when ty0 = output && ty1 = state ->
+                Some "dropBack"
+            | ty :: _ :: _ when unit && ty = state -> Some "dropBackUnit"
+            | _ -> None)
+        | _ -> None)
+    | _ -> None
+  in
+  Option.map (fun adapter -> trait_name ^ "." ^ adapter) adapter
+
 (** Small helper.
 
     Extract the items for a method in a trait impl. *)
@@ -3687,15 +3748,21 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
       | [ _; _; out ] -> ty_is_unit out
       | _ -> false
     in
-    if restore_unit then (
-      F.pp_print_string fmt "core.ops.function.FnOnce.restoreUnit";
-      F.pp_print_space fmt ();
-      F.pp_print_string fmt "(");
+    let adapter =
+      if restore_unit then Some "core.ops.function.FnOnce.restoreUnit"
+      else closure_method_adapter ctx impl trans.f
+    in
+    Option.iter
+      (fun adapter ->
+        F.pp_print_string fmt adapter;
+        F.pp_print_space fmt ();
+        F.pp_print_string fmt "(")
+      adapter;
     F.pp_print_string fmt fun_name;
     extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty
       ~explicit:(Some trans.f.signature.explicit_info)
       fn.binder_value.fun_generics;
-    if restore_unit then F.pp_print_string fmt ")"
+    if Option.is_some adapter then F.pp_print_string fmt ")"
   in
 
   extract_trait_impl_item ctx fmt fun_name ty

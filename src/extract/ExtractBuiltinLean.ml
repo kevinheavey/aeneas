@@ -82,6 +82,9 @@ let lean_builtin_types =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 1080 *)
     mk_type "core::iter::adapters::map::Map" "core.iter.adapters.map.Map"
       ~kind:(KStruct [ ("iter", Some "iter"); ("f", Some "f") ]);
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 12 *)
+    mk_type "core::iter::adapters::peekable::Peekable"
+      "core.iter.adapters.peekable.Peekable";
     (* file: "Aeneas/Std/Core/Iter.lean", line: 58 *)
     mk_type "core::iter::adapters::rev::Rev" "core.iter.adapters.rev.Rev"
       ~kind:(KStruct [ ("iter", Some "iter") ]);
@@ -127,7 +130,7 @@ let lean_builtin_types =
     mk_type "core::num::error::TryFromIntError" "core.num.error.TryFromIntError";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 34 *)
     mk_type "core::num::nonzero::NonZero" "core.num.nonzero.NonZero";
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 78 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 117 *)
     mk_type "core::ops::control_flow::ControlFlow"
       "core.ops.control_flow.ControlFlow"
       ~kind:(KEnum [ ("Continue", Some "Continue"); ("Break", Some "Break") ]);
@@ -1447,6 +1450,21 @@ let lean_builtin_funs =
       "core::iter::adapters::map::{core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
        @F>, @B>}::size_hint"
       "core.iter.adapters.map.Map.size_hint";
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 36 *)
+    mk_fun
+      "core::iter::adapters::peekable::{core::iter::adapters::peekable::Peekable<@I, \
+       @Clause0_Item>}::peek"
+      "core.iter.adapters.peekable.Peekable.peek";
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 24 *)
+    mk_fun
+      "core::iter::adapters::peekable::{core::iter::traits::iterator::Iterator<core::iter::adapters::peekable::Peekable<@I, \
+       @Clause0_Item>, @Clause0_Item>}::next"
+      "core.iter.adapters.peekable.Peekable.next";
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 48 *)
+    mk_fun
+      "core::iter::adapters::peekable::{core::iter::traits::iterator::Iterator<core::iter::adapters::peekable::Peekable<@I, \
+       @Clause0_Item>, @Clause0_Item>}::size_hint"
+      "core.iter.adapters.peekable.Peekable.size_hint";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 748 *)
     mk_fun
       "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
@@ -1911,6 +1929,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/IteratorPartition.lean", line: 139 *)
     mk_fun "core::iter::traits::iterator::Iterator::partition"
       "core.iter.traits.iterator.Iterator.partition.default";
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 17 *)
+    mk_fun "core::iter::traits::iterator::Iterator::peekable"
+      "core.iter.traits.iterator.Iterator.peekable.default";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 78 *)
     mk_fun "core::iter::traits::iterator::Iterator::position"
       "core.iter.traits.iterator.Iterator.position.default";
@@ -2033,6 +2054,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 64 *)
     mk_fun "core::num::{i128}::saturating_mul" "I128.saturating_mul"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 71 *)
+    mk_fun "core::num::{i128}::unsigned_abs" "core.num.I128.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 52 *)
     mk_fun "core::num::{i128}::wrapping_div" "core.num.I128.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 89 *)
@@ -2050,6 +2073,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 55 *)
     mk_fun "core::num::{i16}::saturating_mul" "I16.saturating_mul"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 44 *)
+    mk_fun "core::num::{i16}::unsigned_abs" "core.num.I16.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 49 *)
     mk_fun "core::num::{i16}::wrapping_div" "core.num.I16.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 86 *)
@@ -2067,6 +2092,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 58 *)
     mk_fun "core::num::{i32}::saturating_mul" "I32.saturating_mul"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 53 *)
+    mk_fun "core::num::{i32}::unsigned_abs" "core.num.I32.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 50 *)
     mk_fun "core::num::{i32}::wrapping_div" "core.num.I32.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 87 *)
@@ -2084,6 +2111,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 61 *)
     mk_fun "core::num::{i64}::saturating_mul" "I64.saturating_mul"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 62 *)
+    mk_fun "core::num::{i64}::unsigned_abs" "core.num.I64.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 51 *)
     mk_fun "core::num::{i64}::wrapping_div" "core.num.I64.wrapping_div";
     (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 19 *)
@@ -2102,6 +2131,8 @@ let lean_builtin_funs =
     mk_fun "core::num::{i8}::checked_shl" "I8.checked_shl" ~can_fail:false;
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 52 *)
     mk_fun "core::num::{i8}::saturating_mul" "I8.saturating_mul" ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 35 *)
+    mk_fun "core::num::{i8}::unsigned_abs" "core.num.I8.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 48 *)
     mk_fun "core::num::{i8}::wrapping_div" "core.num.I8.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 85 *)
@@ -2119,6 +2150,8 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/SaturatingMul.lean", line: 67 *)
     mk_fun "core::num::{isize}::saturating_mul" "Isize.saturating_mul"
       ~can_fail:false;
+    (* file: "Aeneas/Std/Scalar/UnsignedAbs.lean", line: 80 *)
+    mk_fun "core::num::{isize}::unsigned_abs" "core.num.Isize.unsigned_abs";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 53 *)
     mk_fun "core::num::{isize}::wrapping_div" "core.num.Isize.wrapping_div";
     (* file: "Aeneas/Std/Scalar/WrappingOps/DivRem.lean", line: 90 *)
@@ -2399,6 +2432,9 @@ let lean_builtin_funs =
     mk_fun
       "core::ops::arith::{core::ops::arith::Add<&'0 usize, usize, usize>}::add"
       "SharedUsize.Insts.CoreOpsArithAddUsizeUsize.add";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 253 *)
+    mk_fun "core::ops::bit::{core::ops::bit::BitAnd<&'0 u32, u32, u32>}::bitand"
+      "core.ops.bit.BitAndSharedU32.bitand";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 240 *)
     mk_fun "core::ops::bit::{core::ops::bit::BitAnd<&'0 u8, u8, u8>}::bitand"
       "core.ops.bit.BitAndSharedU8.bitand";
@@ -3415,7 +3451,7 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/Core/Ops.lean", line: 35 *)
     mk_trait_decl "core::ops::drop::Drop" "core.ops.drop.Drop"
       ~methods:[ ("drop", "drop") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 53 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 92 *)
     mk_trait_decl "core::ops::function::Fn" "core.ops.function.Fn"
       ~parent_clauses:[ "FnMutInst" ]
       ~methods:[ ("call", "call") ];
@@ -3436,14 +3472,14 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/RangeBounds.lean", line: 19 *)
     mk_trait_decl "core::ops::range::RangeBounds" "core.ops.range.RangeBounds"
       ~methods:[ ("start_bound", "start_bound"); ("end_bound", "end_bound") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 74 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 113 *)
     mk_trait_decl "core::ops::try_trait::FromResidual"
       "core.ops.try_trait.FromResidual"
       ~methods:[ ("from_residual", "from_residual") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 89 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 128 *)
     mk_trait_decl "core::ops::try_trait::Residual" "core.ops.try_trait.Residual"
       ~parent_clauses:[ "TryInst" ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 83 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 122 *)
     mk_trait_decl "core::ops::try_trait::Try" "core.ops.try_trait.Try"
       ~parent_clauses:[ "FromResidualInst" ]
       ~methods:[ ("from_output", "from_output"); ("branch", "branch") ];
@@ -3911,6 +3947,11 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::iter::adapters::map::Map<@I, \
        @F>, @B>"
       "core.iter.traits.iterator.IteratorMap";
+    (* file: "Aeneas/Std/IteratorPeekable.lean", line: 62 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::iter::adapters::peekable::Peekable<@I, \
+       @Clause0_Item>, @Clause0_Item>"
+      "core.iter.traits.iterator.IteratorPeekable";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 459 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, \
@@ -3986,6 +4027,9 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::marker::Copy<[@T; @N]>" "Array.Insts.CoreMarkerCopy";
     (* file: "Aeneas/Std/Core/Core.lean", line: 46 *)
     mk_trait_impl "core::marker::Copy<bool>" "core.marker.CopyBool";
+    (* file: "Aeneas/Std/Core/Adapters.lean", line: 257 *)
+    mk_trait_impl "core::ops::bit::BitAnd<&'0 u32, u32, u32>"
+      "core.ops.bit.BitAndSharedU32";
     (* file: "Aeneas/Std/Core/Adapters.lean", line: 244 *)
     mk_trait_impl "core::ops::bit::BitAnd<&'0 u8, u8, u8>"
       "core.ops.bit.BitAndSharedU8";

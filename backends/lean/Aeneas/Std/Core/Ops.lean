@@ -50,6 +50,45 @@ structure core.ops.function.FnMut (Self : Type u) (Args : Type v) (Output : Type
   FnOnceInst : core.ops.function.FnOnce Self Args Output
   call_mut : Self → Args → Result (Output × Self)
 
+/-! ## Closures which capture mutable borrows
+
+The translation of such a closure returns one backward function per captured
+region, after the output and the updated state. The records above do not have
+them: the updated state already contains the current values behind the borrows.
+We use the functions below to build the records. Tuples are nested to the right,
+so that `B` stands for all the backward functions at once. The translation erases
+an output of type `Unit`: some of the functions restore it. -/
+
+@[expose]
+def core.ops.function.FnOnce.dropBack {F A O B : Type _}
+    (call : F → A → Result (O × B)) (f : F) (a : A) : Result O := do
+  let (o, _) ← call f a
+  ok o
+
+@[expose]
+def core.ops.function.FnOnce.dropBackUnit {F A B : Type _}
+    (call : F → A → Result B) (f : F) (a : A) : Result Unit := do
+  let _ ← call f a
+  ok ()
+
+@[expose]
+def core.ops.function.FnMut.dropBack {F A O B : Type _}
+    (call : F → A → Result (O × F × B)) (f : F) (a : A) : Result (O × F) := do
+  let (o, f, _) ← call f a
+  ok (o, f)
+
+@[expose]
+def core.ops.function.FnMut.dropBackUnit {F A B : Type _}
+    (call : F → A → Result (F × B)) (f : F) (a : A) : Result (Unit × F) := do
+  let (f, _) ← call f a
+  ok ((), f)
+
+@[expose]
+def core.ops.function.FnMut.restoreUnit {F A : Type _}
+    (call : F → A → Result F) (f : F) (a : A) : Result (Unit × F) := do
+  let f ← call f a
+  ok ((), f)
+
 @[rust_trait "core::ops::function::Fn" (parentClauses := ["FnMutInst"])]
 structure core.ops.function.Fn (Self : Type u) (Args : Type v) (Output : Type w) where
   FnMutInst : core.ops.function.FnMut Self Args Output

@@ -567,7 +567,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
         | [ arg ] ->
             let int_ty = ty_as_integer ctx.span arg.ty in
             (* Note that negation can lead to an overflow and thus fail (it
-             * is thus monadic) *)
+             * is thus monadic), unless the overflow checks are disabled *)
             let effect_info =
               {
                 can_fail = overflow <> OWrap;
@@ -577,7 +577,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
             in
             let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
             let dest = mk_tpat_from_fvar dest_mplace dest in
-            (ctx, Unop (Neg int_ty), effect_info, args, [], dest)
+            (ctx, Unop (Neg (overflow, int_ty)), effect_info, args, [], dest)
         | _ -> [%craise] ctx.span "Unreachable")
     | S.Unop (E.Cast kind) -> begin
         let arg_ty =
