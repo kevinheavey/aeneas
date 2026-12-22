@@ -718,6 +718,671 @@ let normalize_tail_breaks (outer : block) (after : statement list) =
       in
       visitor#visit_block () outer
 
+(** Lower the jumps which leave several loops at once.
+
+    The interpreter only supports loops with a single exit: a loop can only
+    [break] out of itself and [continue] itself. We rewrite the other jumps,
+    that is [break] and [continue] to an enclosing loop and [return], by leaving
+    the inner loop then branching on the reason why we left it:
+    {[
+      loop {                       loop {
+        loop {                       loop {
+          if a {                       if a {
+            break;                       exit = 0; break;
+          } else if b {                } else if b {
+            i = 0;               ~~>
+            continue 1;                  exit = 1; break;
+          } else if c {                } else if c {
+            _0 = f(j);                   _0 = f(j);
+            return;                      payload = Some(move _0); break;
+          }                            }
+        }                            }
+        ...                          match payload {
+      }                                Some(v) => { _0 = v; return }
+                                       None => switch exit {
+                                         1 => { i = 0; continue 0 }
+                                         _ => { }
+                                       }
+                                     }
+                                     ...
+                                   }
+    ]}
+    ([exit] is a boolean if it can only take two values, and we omit [payload]
+    and [exit] if they are not needed.)
+
+    The interpreter has to join the environments at the exit of the inner loop.
+    This is why:
+    - if a path initializes the return value while others don't, we store it in
+      an option
+    - we move the end of the path after the loop if it consumes values which are
+      still live in the other paths (e.g., it returns a vector which we
+      otherwise keep updating), whenever this is possible. We also do so to
+      avoid introducing the option above (e.g., if we return a constant).
+
+    We work from the inside out. We only transform the outermost loops if
+    [outermost] is true. *)
+let lower_outer_jumps ~(outermost : bool) (crate : crate) (f : fun_decl) :
+    fun_decl =
+  let lower_body (body : expr_body) : expr_body =
+    let extra = ref [] in
+    let _, fresh_id =
+      LocalId.mk_stateful_generator_starting_at_id
+        (LocalId.of_int (List.length body.locals.locals))
+    in
+    let fresh (local_ty : ty) : place =
+      let index = fresh_id () in
+      extra :=
+        {
+          index;
+          local_ty;
+          name = None;
+          span = f.item_meta.span;
+          is_mutable = true;
+          borrowck_constraints = [];
+          drop_flag_for = None;
+        }
+        :: !extra;
+      { kind = PlaceLocal index; ty = local_ty }
+    in
+    let ret_place : place =
+      let ret = List.hd body.locals.locals in
+      { kind = PlaceLocal ret.index; ty = ret.local_ty }
+    in
+
+    (* The interpreter propagates failure directly and ignores the unwind
+       bodies: simplify them, so that we do not have to take into account the
+       locals they mention *)
+    let strip_unwind (st : statement) : statement =
+      let strip (b : block) =
+        { b with statements = [ { st with kind = UnwindResume } ] }
+      in
+      let kind =
+        match st.kind with
+        | Call (c, p, u) -> Call (c, p, strip u)
+        | Assert (a, e, u) -> Assert (a, e, strip u)
+        | Drop (p, g, k, u) -> Drop (p, g, k, strip u)
+        | DropEmptyBox (p, u) -> DropEmptyBox (p, strip u)
+        | Panic (c, u) -> Panic (c, strip u)
+        | k -> k
+      in
+      { st with kind }
+    in
+    let body_block = map_statement (fun st -> [ strip_unwind st ]) body.body in
+
+    (* The number of times locals are mentioned, ignoring the storage
+       statements *)
+    let mentions (ss : statement list) : int LocalId.Map.t =
+      let m = ref LocalId.Map.empty in
+      let visitor =
+        object
+          inherit [_] iter_statement
+          method! visit_StorageLive _ _ = ()
+          method! visit_StorageDead _ _ = ()
+
+          method! visit_local_id _ id =
+            m :=
+              LocalId.Map.update id
+                (fun n -> Some (Option.value n ~default:0 + 1))
+                !m
+        end
+      in
+      List.iter (visitor#visit_statement ()) ss;
+      !m
+    in
+    let place_locals (p : place) : LocalId.Set.t =
+      let s = ref LocalId.Set.empty in
+      let visitor =
+        object
+          inherit [_] iter_statement
+          method! visit_local_id _ id = s := LocalId.Set.add id !s
+        end
+      in
+      visitor#visit_place () p;
+      !s
+    in
+    let mentioned (ss : statement list) : LocalId.Set.t =
+      LocalId.Set.of_list (List.map fst (LocalId.Map.bindings (mentions ss)))
+    in
+    let total = mentions body_block.statements in
+    let is_input (id : local_id) = LocalId.to_int id <= body.locals.arg_count in
+    (* The local which is (completely) initialized by a statement, if any *)
+    let initializes (st : statement) : local_id option =
+      match st.kind with
+      | Assign ({ kind = PlaceLocal id; _ }, _)
+      | Call (_, { kind = PlaceLocal id; _ }, _) -> Some id
+      | _ -> None
+    in
+    let initializes_ret st = initializes st = Some LocalId.zero in
+    (* Mentioned by a statement, not counting the initialized local *)
+    let reads (st : statement) : LocalId.Set.t =
+      let m = mentions [ st ] in
+      let m =
+        match initializes st with
+        | None -> m
+        | Some id ->
+            LocalId.Map.update id
+              (function
+                | Some n when n > 1 -> Some (n - 1)
+                | _ -> None)
+              m
+      in
+      LocalId.Set.of_list (List.map fst (LocalId.Map.bindings m))
+    in
+
+    let mk (span : Meta.span) kind : statement =
+      {
+        span;
+        statement_id = StatementId.zero (* we'll refresh this later *);
+        kind;
+        comments_before = [];
+      }
+    in
+    let mk_block (span : Meta.span) statements : block =
+      { span; block_id = BlockId.zero; statements }
+    in
+
+    (* Split the statements before a jump.
+
+       - [move_ret]: should we attempt to initialize the return value after the
+         loop?
+       - [outside]: the locals mentioned outside of the loop we exit
+       - [dead]: the locals which are deallocated on all the exits
+
+       Return the statements which stay in the loop, and those which we move
+       after the loop. *)
+    let split_exit ~(move_ret : bool) (outside : LocalId.Set.t)
+        (dead : LocalId.Set.t) (path : statement list) :
+        statement list * statement list =
+      let is_outer id = LocalId.Set.mem id outside in
+      let consumes (st : statement) =
+        let exception Consumes in
+        let visitor =
+          object
+            inherit [_] iter_statement
+            method! visit_Drop _ _ _ _ _ = raise Consumes
+            method! visit_DropEmptyBox _ _ _ = raise Consumes
+
+            method! visit_Move _ p =
+              if not (LocalId.Set.disjoint (place_locals p) outside) then
+                raise Consumes
+
+            method! visit_StorageDead _ id =
+              if is_outer id && not (LocalId.Set.mem id dead) then
+                raise Consumes
+          end
+        in
+        try
+          visitor#visit_statement () st;
+          false
+        with Consumes -> true
+      in
+      (* Can we move those statements after the loop? *)
+      let rec closed init (ss : statement list) =
+        match ss with
+        | [] -> true
+        | st :: ss ->
+            LocalId.Set.for_all
+              (fun id -> is_outer id || LocalId.Set.mem id init)
+              (reads st)
+            &&
+            let init =
+              match initializes st with
+              | None -> init
+              | Some id -> LocalId.Set.add id init
+            in
+            closed init ss
+      in
+      let needed st = consumes st || (move_ret && initializes_ret st) in
+      let rec suffixes before (ss : statement list) =
+        (before, ss)
+        ::
+        (match ss with
+        | [] -> []
+        | st :: ss -> suffixes (st :: before) ss)
+      in
+      let candidates =
+        List.filter
+          (fun (_, after) -> closed LocalId.Set.empty after)
+          (suffixes [] path)
+      in
+      (* Move as few statements as possible: take the last candidate which does
+         not leave a statement to move in the loop. If there are none, take the
+         first candidate. The last candidate (we move nothing) is always valid. *)
+      let good =
+        List.filter
+          (fun (before, _) -> not (List.exists needed before))
+          candidates
+      in
+      let before, after =
+        match List.rev good with
+        | x :: _ -> x
+        | [] -> List.hd candidates
+      in
+      (* Do not move the storage statements for the locals which only make
+         sense inside the loop *)
+      let init = LocalId.Set.of_list (List.filter_map initializes after) in
+      let used = mentioned after in
+      let stays (st : statement) =
+        match st.kind with
+        | StorageLive id | StorageDead id ->
+            (not (LocalId.Set.mem id used))
+            && ((not (is_outer id)) || LocalId.Set.mem id dead)
+            && not (LocalId.Set.mem id init)
+        | _ -> false
+      in
+      let stay, after = List.partition stays after in
+      (List.rev_append before stay, after)
+    in
+
+    (* We use the exits as keys: ignore the meta information *)
+    let same_exit (path0, jump0) (path1, jump1) =
+      let normalize (st : statement) =
+        let visitor =
+          object
+            inherit [_] map_statement
+            method! visit_span _ _ = f.item_meta.span
+            method! visit_statement_id _ _ = StatementId.zero
+          end
+        in
+        { (visitor#visit_statement () st) with comments_before = [] }
+      in
+      jump0 = jump1
+      && List.length path0 = List.length path1
+      && List.for_all2 (fun s0 s1 -> normalize s0 = normalize s1) path0 path1
+    in
+
+    (* Lower a loop.
+
+       - [original]: the body of the loop, before lowering the inner loops
+       - [loop]: the current body of the loop
+       - [after]: the statements after the loop, in the same block *)
+    let lower_loop ~(original : block) (st : statement) (loop : block)
+        (after : statement list) : statement list =
+      let span = st.span in
+      (* Apply a function to the jumps which exit the loop. We also give it
+         the statements before the jump, in the same block (we stop at the first
+         branching or inner loop), and a boolean indicating whether the return
+         value was initialized inside the loop, before those statements. *)
+      let map_exits
+          (f : ret_set:bool -> statement list -> statement -> statement list)
+          (b : block) : block =
+        (* We also return a boolean indicating whether the return value may be
+           initialized if we reach the end of the block *)
+        let rec map_block ret_set (b : block) : bool * block =
+          let set_by ret_set before =
+            ret_set || List.exists initializes_ret before
+          in
+          let rec go ret_set before (ss : statement list) =
+            match ss with
+            | [] -> (set_by ret_set before, List.rev before)
+            | ({ kind = Break _ | Return; _ } as jump) :: _ ->
+                (false, f ~ret_set (List.rev before) jump)
+            | ({ kind = Continue i; _ } as jump) :: _ when i > 0 ->
+                (false, f ~ret_set (List.rev before) jump)
+            | ({ kind = Continue _; _ } as st) :: _ ->
+                (false, List.rev (st :: before))
+            | ({ kind = Switch (data, bs); _ } as st) :: ss ->
+                let ret_set = set_by ret_set before in
+                let sets, bs = List.split (List.map (map_block ret_set) bs) in
+                let ret_set = List.exists (fun b -> b) sets in
+                let st = { st with kind = Switch (data, bs) } in
+                let ret_set, ss = go ret_set [] ss in
+                (ret_set, List.rev_append before (st :: ss))
+            | ({ kind = Loop _; _ } as st) :: ss ->
+                let ret_set, ss = go (set_by ret_set before) [] ss in
+                (ret_set, List.rev_append before (st :: ss))
+            | st :: ss -> go ret_set (st :: before) ss
+          in
+          let ret_set, statements = go ret_set [] b.statements in
+          (ret_set, { b with statements })
+        in
+        snd (map_block false b)
+      in
+      let is_regular_jump (st : statement) = st.kind = Break 0 in
+      let has_other_exits =
+        let found = ref false in
+        let _ =
+          map_exits
+            (fun ~ret_set:_ _ jump ->
+              if not (is_regular_jump jump) then found := true;
+              [])
+            loop
+        in
+        !found
+      in
+      if not has_other_exits then { st with kind = Loop loop } :: after
+      else
+        let rec leading_dead acc (ss : statement list) =
+          match ss with
+          | ({ kind = StorageDead id; _ } as st) :: ss ->
+              leading_dead ((id, st) :: acc) ss
+          | _ -> (List.rev acc, ss)
+        in
+        let dead, after_dead = leading_dead [] after in
+        (* Deallocate those locals before leaving the loop if all the exits do so.
+         In particular, an iterator can still carry a mutable reborrow (see
+         [distribute_loop_cleanup]). *)
+        let dead, still_live =
+          let common = ref (LocalId.Set.of_list (List.map fst dead)) in
+          let _ =
+            map_exits
+              (fun ~ret_set:_ path jump ->
+                if not (is_regular_jump jump) then
+                  common :=
+                    LocalId.Set.filter
+                      (fun id ->
+                        List.exists
+                          (fun (st : statement) -> st.kind = StorageDead id)
+                          path)
+                      !common;
+                [])
+              loop
+          in
+          List.partition (fun (id, _) -> LocalId.Set.mem id !common) dead
+        in
+        let after_dead = List.map snd still_live @ after_dead in
+        let dead_ids = LocalId.Set.of_list (List.map fst dead) in
+        let outside =
+          let inner = mentions original.statements in
+          LocalId.Map.fold
+            (fun id n s ->
+              let n' =
+                Option.value (LocalId.Map.find_opt id inner) ~default:0
+              in
+              if n > n' || is_input id then LocalId.Set.add id s else s)
+            total
+            (LocalId.Set.singleton LocalId.zero)
+        in
+
+        (* Analyze the exits *)
+        let split ~move_ret ~ret_set path (jump : statement) =
+          let move_ret = move_ret && jump.kind = Return in
+          let before, moved = split_exit ~move_ret outside dead_ids path in
+          (before, moved, ret_set || List.exists initializes_ret before)
+        in
+        let find exits (moved, (jump : statement), has_ret) =
+          List.find_index
+            (fun (moved', (jump' : statement), has_ret') ->
+              has_ret = has_ret'
+              && same_exit (moved, jump.kind) (moved', jump'.kind))
+            exits
+        in
+        let compute_exits ~move_ret =
+          let exits = ref [] in
+          let _ =
+            map_exits
+              (fun ~ret_set path jump ->
+                let _, moved, has_ret = split ~move_ret ~ret_set path jump in
+                let exit = (moved, jump, has_ret) in
+                if find !exits exit = None then exits := !exits @ [ exit ];
+                [])
+              loop
+          in
+          !exits
+        in
+        (* If we need to save the return value on one of the paths, we might as
+         well do it on all of them *)
+        let move_ret, exits =
+          let exits = compute_exits ~move_ret:true in
+          if List.exists (fun (_, _, has_ret) -> has_ret) exits then
+            (false, compute_exits ~move_ret:false)
+          else (true, exits)
+        in
+        let is_regular ((_, jump, _) : _ * statement * _) =
+          is_regular_jump jump
+        in
+        (* Do we need to save the return value? *)
+        let ret_is_unit = ret_place.ty = mk_unit_ty in
+        let with_payload =
+          (not ret_is_unit)
+          && List.exists (fun (_, _, has_ret) -> has_ret) exits
+          && List.exists (fun (_, _, has_ret) -> not has_ret) exits
+        in
+        let payload =
+          if not with_payload then None
+          else
+            let option_decl =
+              List.find_opt
+                (fun (d : type_decl) ->
+                  ExtractName.match_name crate
+                    (NameMatcher.parse_pattern "core::option::Option")
+                    d.item_meta.name)
+                (TypeDecls.values crate.type_decls)
+            in
+            match option_decl with
+            | Some ({ kind = Enum variants; _ } as d)
+              when d.generics.trait_clauses = [] ->
+                let variant name =
+                  VariantId.of_int
+                    (Option.get
+                       (List.find_index
+                          (fun (v : variant) -> v.variant_name = name)
+                          variants))
+                in
+                let tref =
+                  {
+                    id = d.def_id;
+                    generics =
+                      { empty_generic_args with types = [ ret_place.ty ] };
+                    builtin = None;
+                  }
+                in
+                Some (fresh (TAdt tref), tref, variant "None", variant "Some")
+            | _ ->
+                [%craise] span
+                  "Returns inside of nested loops are not supported yet if the \
+                   crate does not use core::option::Option"
+        in
+        (* The exits are split in two classes, depending on whether they use
+           the payload. We number the exits of each class. *)
+        let in_payload (_, _, has_ret) = payload <> None && has_ret in
+        let with_ret, without_ret = List.partition in_payload exits in
+        (* The regular exits come last: the last exit is the default case *)
+        let regular_last exits =
+          let regular, others = List.partition is_regular exits in
+          others @ regular
+        in
+        let with_ret = regular_last with_ret in
+        let without_ret = regular_last without_ret in
+        let num = max (List.length with_ret) (List.length without_ret) in
+        let flag =
+          if num <= 1 then None
+          else if num = 2 then Some (fresh (TScalar TBool))
+          else Some (fresh (TScalar (TInteger (Unsigned U32))))
+        in
+        let flag_value (flag : place) (i : int) : constant_expr =
+          let kind =
+            match flag.ty with
+            | TScalar TBool -> CBool (i = 0)
+            | _ -> CInteger (UnsignedInteger (U32, Z.of_int i))
+          in
+          { kind; ty = flag.ty }
+        in
+        let index_of exits exit =
+          Option.get (List.find_index (fun e -> e == exit) exits)
+        in
+
+        (* Update the exits *)
+        let loop =
+          map_exits
+            (fun ~ret_set path jump ->
+              let before, moved, has_ret = split ~move_ret ~ret_set path jump in
+              let exit =
+                List.nth exits (Option.get (find exits (moved, jump, has_ret)))
+              in
+              let mk = mk jump.span in
+              let save_payload =
+                match payload with
+                | None -> []
+                | Some (p, tref, none, some) ->
+                    let variant, args =
+                      if in_payload exit then (some, [ Move ret_place ])
+                      else (none, [])
+                    in
+                    [
+                      mk
+                        (Assign
+                           ( p,
+                             Aggregate
+                               (AggregatedAdt (tref, Some variant, None), args)
+                           ));
+                    ]
+              in
+              let save_flag =
+                match flag with
+                | None -> []
+                | Some flag ->
+                    let i =
+                      index_of
+                        (if in_payload exit then with_ret else without_ret)
+                        exit
+                    in
+                    [
+                      mk
+                        (Assign
+                           (flag, Use (Constant (flag_value flag i), NoRetag)));
+                    ]
+              in
+              (* All the paths need to deallocate the same locals *)
+              let kill =
+                List.filter_map
+                  (fun (id, (st : statement)) ->
+                    if LocalId.Set.mem id (mentioned moved) then None
+                    else Some st)
+                  dead
+              in
+              before @ kill @ save_payload @ save_flag
+              @ [ { jump with kind = Break 0 } ])
+            loop
+        in
+
+        (* Introduce the branchings after the loop *)
+        let place_id (p : place) =
+          match p.kind with
+          | PlaceLocal id -> id
+          | _ -> [%internal_error] span
+        in
+        let kill_flag =
+          match flag with
+          | None -> []
+          | Some flag -> [ mk span (StorageDead (place_id flag)) ]
+        in
+        let continuation ((moved, jump, has_ret) : _ * statement * bool) =
+          let kind =
+            match jump.kind with
+            | Break i when i > 0 -> Some (Break (i - 1))
+            | Continue i -> Some (Continue (i - 1))
+            | Return -> Some Return
+            | _ -> None
+          in
+          let set_unit =
+            if has_ret && ret_is_unit then
+              [
+                mk span
+                  (Assign (ret_place, Use (Constant mk_unit_const, NoRetag)));
+              ]
+            else []
+          in
+          let jump =
+            match kind with
+            | None -> []
+            | Some kind -> [ { jump with kind } ]
+          in
+          set_unit @ moved @ jump
+        in
+        let dispatch exits : statement list =
+          match exits with
+          | [] -> []
+          | [ exit ] -> kill_flag @ continuation exit
+          | _ ->
+              let flag = Option.get flag in
+              let bs =
+                List.map
+                  (fun e -> mk_block span (kill_flag @ continuation e))
+                  exits
+              in
+              let n = List.length exits in
+              let is_bool = flag.ty = TScalar TBool in
+              let branches =
+                List.init
+                  (if is_bool then n else n - 1)
+                  (fun i -> (flag_value flag i, BranchId.of_int i))
+              in
+              let fallback =
+                if is_bool then None else Some (BranchId.of_int (n - 1))
+              in
+              let scrutinee = SwitchValue (Move flag) in
+              [ mk span (Switch ({ scrutinee; branches; fallback }, bs)) ]
+        in
+        let dispatched =
+          match payload with
+          | None -> dispatch without_ret
+          | Some (p, tref, none, some) ->
+              let kill = mk span (StorageDead (place_id p)) in
+              let value =
+                {
+                  kind = PlaceProjection (p, Field (Some some, FieldId.zero));
+                  ty = ret_place.ty;
+                }
+              in
+              let restore =
+                mk span (Assign (ret_place, Use (Move value, NoRetag)))
+              in
+              let case v =
+                ({ kind = CDiscriminant (tref, v); ty = p.ty } : constant_expr)
+              in
+              [
+                mk span
+                  (Switch
+                     ( {
+                         scrutinee = SwitchDiscriminant p;
+                         branches =
+                           [
+                             (case none, BranchId.of_int 0);
+                             (case some, BranchId.of_int 1);
+                           ];
+                         fallback = None;
+                       },
+                       [
+                         mk_block span (kill :: dispatch without_ret);
+                         mk_block span (restore :: kill :: dispatch with_ret);
+                       ] ));
+              ]
+        in
+        let after = if List.exists is_regular exits then after_dead else [] in
+        ({ st with kind = Loop loop } :: dispatched) @ after
+    in
+
+    let rec lower_block ~(inside : bool) (b : block) : block =
+      let rec go (ss : statement list) =
+        match ss with
+        | [] -> []
+        | ({ kind = Loop loop; _ } as st) :: ss ->
+            let original = loop in
+            let loop = lower_block ~inside:true loop in
+            let ss = go ss in
+            if inside || outermost then lower_loop ~original st loop ss
+            else { st with kind = Loop loop } :: ss
+        | ({ kind = Switch (data, bs); _ } as st) :: ss ->
+            let bs = List.map (lower_block ~inside) bs in
+            { st with kind = Switch (data, bs) } :: go ss
+        | st :: ss -> st :: go ss
+      in
+      { b with statements = go b.statements }
+    in
+    let body_block = lower_block ~inside:false body_block in
+    let locals =
+      { body.locals with locals = body.locals.locals @ List.rev !extra }
+    in
+    { body with body = body_block; locals }
+  in
+  match f.body with
+  | StructuredBody body -> { f with body = StructuredBody (lower_body body) }
+  | _ -> f
+
+(** Raised by {!update_loops} if a loop has an unsupported shape *)
+exception Unsupported_loop of Meta.span * string
+
 (** Check that loops:
     - do not contain early returns
     - do not continue/break to outer loops
@@ -815,9 +1480,10 @@ let normalize_tail_breaks (outer : block) (after : statement list) =
       }
       return;
     ]} *)
-let update_loops (crate : crate) (f : fun_decl) : fun_decl =
+let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
   let f0 = f in
   let span = f.item_meta.span in
+  let unsupported msg = raise (Unsupported_loop (span, msg)) in
 
   let visitor =
     object (self)
@@ -903,7 +1569,7 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
                     statement list =
                   match after with
                   | [] ->
-                      [%craise] span
+                      unsupported
                         "Early returns inside of loops are not supported yet"
                   | st :: after -> (
                       match st.kind with
@@ -920,8 +1586,9 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
                       [ { st with kind = Break 0 } ]
                   | Break i ->
                       (* Move the statements [after] before the break *)
-                      [%cassert] span (i = 0)
-                        "Breaks to outer loops are not supported yet";
+                      if not (i = 0) then
+                        unsupported
+                          "Breaks to outer loops are not supported yet";
                       after
                   | _ -> [ st ]
                 in
@@ -966,18 +1633,20 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
         { block with statements = update block.statements }
 
       method! visit_Break depth i =
-        [%cassert] span (i = 0) "Breaks to outer loops are not supported yet";
+        if not (i = 0) then
+          unsupported "Breaks to outer loops are not supported yet";
         super#visit_Break depth i
 
       method! visit_Continue depth i =
-        [%cassert] span (i = 0) "Continue to outer loops are not supported yet";
+        if not (i = 0) then
+          unsupported "Continue to outer loops are not supported yet";
         super#visit_Continue depth i
 
       method! visit_statement depth st =
         match st.kind with
         | Return ->
-            [%cassert] span (depth <= 1)
-              "Returns inside of nested loops are not supported yet";
+            if not (depth <= 1) then
+              unsupported "Returns inside of nested loops are not supported yet";
             (* If we are inside a loop we need to get rid of the return.
 
                Note that raising an exception containing the full return
@@ -1093,6 +1762,20 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
     ^ "\n\n"
     ^ Print.fun_decl_to_string env "" " " f];
   f
+
+(** Update the loops so that they have the shape expected by the interpreter.
+
+    We first attempt to only use the transformations of {!update_loops_shapes},
+    which do not introduce additional branchings. If it is not enough, we use
+    {!lower_outer_jumps} on the nested loops, and in last resort on all the
+    loops. *)
+let update_loops (crate : crate) (f : fun_decl) : fun_decl =
+  try update_loops_shapes crate f
+  with Unsupported_loop _ -> (
+    try update_loops_shapes crate (lower_outer_jumps ~outermost:false crate f)
+    with Unsupported_loop _ -> (
+      try update_loops_shapes crate (lower_outer_jumps ~outermost:true crate f)
+      with Unsupported_loop (span, msg) -> [%craise] span msg))
 
 (** Charon can put the end of a temporary's lifetime immediately after a loop
     with several break edges. In particular, an iterator can still carry a

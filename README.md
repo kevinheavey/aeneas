@@ -345,9 +345,10 @@ support unsafe code and concurrent code.
 
 We currently have the following limitations on the *safe* subset, that we plan to address
 one by one:
-- **loops**: `return` inside *nested* loops, or `break`/`continue` to *outer* loops
-  are generally unsupported. One supported case is a tail loop where breaking
-  from either loop leads directly to straight-line code ending in a return.
+- **loops**: we translate jumps which leave several loops at once (`return` inside
+  *nested* loops, `break`/`continue` to *outer* loops) by leaving the inner loop with
+  a value describing the jump. This can fail if the jump consumes a value which is
+  still used by the other paths and which depends on the state of the inner loop.
 - **mutable references and generic types**: Instantiating a generic type (including `Self` through a
   trait implementation) with a mutable reference is not supported yet (e.g., calling `id(&mut x)`
   where `fn id<T>(x: T) -> T { x }`). We're working on addressing it and can prioritize it depending

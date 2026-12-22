@@ -14,6 +14,17 @@ type fun_and_loops = {
   bodies : Pure.fun_decl list;
 }
 
+(** Lookup the function generated for a loop, or for the body of a loop.
+
+    We have to look at the loop ids, because the identifiers of the loops of a
+    function are not necessarily contiguous: the micro-passes can eliminate a
+    loop. *)
+let find_loop_fun (f : fun_and_loops) (loop_id : Pure.LoopId.id * bool) :
+    Pure.fun_decl option =
+  List.find_opt
+    (fun (d : Pure.fun_decl) -> d.loop_id = Some loop_id)
+    (if snd loop_id then f.bodies else f.loops)
+
 type pure_fun_translation_no_loops = Pure.fun_decl
 type pure_fun_translation = fun_and_loops
 
