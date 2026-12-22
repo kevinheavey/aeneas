@@ -66,6 +66,15 @@ calls. Aeneas keeps the call if the iterator, or one it adapts, overrides
 `fold` or `for_each`. The [examples](tests/src/iterator_for_each.rs) cover
 early returns, nested calls and adapters.
 
+The models of [maps](backends/lean/Aeneas/Std/HashMap.lean) and
+[sets](backends/lean/Aeneas/Std/HashSet.lean) cover `len`, `is_empty` and
+`get` for `HashMap`, and `len` and `contains` for `HashSet`. They ignore the
+hasher and expose the contents as a list in an unspecified order. The text
+returned by `format!` is unspecified. As the values to format are not
+recorded, all messages are equal in the model: do not rely on this.
+See the [examples](tests/src/hash_map_read.rs) and their
+[proofs](tests/lean/HashMapRead/Properties.lean).
+
 Closures returning `Option<&[T]>` can capture a single slice alongside
 scalars. When `Deref` causes a shared wrapper to be captured instead,
 Aeneas follows the unique lifetime-bearing field through nested structs.

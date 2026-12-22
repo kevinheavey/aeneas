@@ -1,4 +1,5 @@
 module
+public import Aeneas.Std.Slice
 public import Aeneas.Std.Core.Borrow
 public import Aeneas.Std.Core.Cmp
 public section
@@ -32,6 +33,21 @@ variable {T Q : Type _}
 def HashSet.contains (borrow : core.borrow.Borrow T Q) (eq : core.cmp.Eq Q)
     (s : HashSet T) (q : Q) : Result Bool :=
   search borrow eq q s.keys
+
+/-- A Rust set can't hold more than Usize.max keys. Abstract states with
+more keys fail. The keys of a set are pairwise distinct. -/
+@[expose, rust_fun
+  "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, @S, @A>}::len"
+  (keepParams := [true,false,false])]
+def HashSet.len (s : HashSet T) : Result Usize :=
+  if h : s.keys.length ≤ Usize.max then
+    ok (Usize.ofNatCore s.keys.length (by scalar_tac))
+  else fail .maximumSizeExceeded
+
+@[step]
+theorem HashSet.len.step_spec (s : HashSet T) (h : s.keys.length ≤ Usize.max) :
+    s.len ⦃ n => n.val = s.keys.length ⦄ := by
+  simp [len, h]
 
 theorem HashSet.contains.spec [DecidableEq Q] (borrow : core.borrow.Borrow T Q)
     (eq : core.cmp.Eq Q) (s : HashSet T) (q : Q) (key : T → Q)

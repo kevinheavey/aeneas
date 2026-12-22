@@ -1,5 +1,6 @@
 module
 public import Aeneas.Std.Core.Cmp
+public import Aeneas.Std.Core.Convert
 public import Aeneas.Std.Core.Ops
 public import Aeneas.Std.Core.Result
 public import Aeneas.Std.Scalar.CoreConvertNum
@@ -135,6 +136,32 @@ def core.ops.function.FnShared {A F O : Type _} (inst : core.ops.function.Fn F A
 def core.convert.num.TryFromU32U64.try_from (i : U64) :
     Result (core.result.Result U32 core.num.error.TryFromIntError) :=
   core.num.tryFromUScalar .U32 i
+
+@[expose, rust_fun
+  "core::convert::num::{core::convert::TryFrom<u16, u32, core::num::error::TryFromIntError>}::try_from"]
+def core.convert.num.TryFromU16U32.try_from (i : U32) :
+    Result (core.result.Result U16 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U16 i
+
+@[expose, reducible, rust_trait_impl
+  "core::convert::TryFrom<u16, u32, core::num::error::TryFromIntError>"]
+def core.convert.num.TryFromU16U32 :
+    core.convert.TryFrom U16 U32 core.num.error.TryFromIntError where
+  try_from := core.convert.num.TryFromU16U32.try_from
+
+@[step]
+theorem core.convert.num.TryFromU16U32.try_from.step_spec (i : U32) :
+    core.convert.num.TryFromU16U32.try_from i
+    ⦃ (r : core.result.Result U16 core.num.error.TryFromIntError) =>
+      (i.val ≤ U16.max → ∃ x : U16, r = .Ok x ∧ x.val = i.val) ∧
+      (U16.max < i.val → r = .Err ()) ⦄ := by
+  unfold core.convert.num.TryFromU16U32.try_from core.num.tryFromUScalar
+  split <;> rename_i hb <;> simp only [WP.spec_ok]
+  · refine ⟨fun _ => ⟨_, rfl, ?_⟩, fun _ => by scalar_tac⟩
+    have h := UScalar.cast_inBounds_spec (src_ty := .U32) (tgt_ty := .U16) i (by scalar_tac)
+    simp only [lift, WP.spec_ok] at h
+    exact h
+  · exact ⟨fun _ => by scalar_tac, fun _ => trivial⟩
 
 @[step]
 theorem core.convert.num.TryFromU32U64.try_from.step_spec (i : U64) :

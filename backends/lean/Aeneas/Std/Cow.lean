@@ -107,4 +107,84 @@ theorem alloc.borrow.Cow.same (s : Str) (valid : s.utf8.IsValidUTF8) :
     alloc.string.String.Insts.CoreCmpPartialEqStr.eq,
     alloc.string.String.Insts.CoreCmpPartialEqStr.ne,alloc.string.String.bytes_of_borrow borrow]
 
+@[expose, rust_fun
+  "alloc::string::{core::convert::From<alloc::borrow::Cow<'a, str, alloc::string::String>, &'a str>}::from"]
+def alloc.borrow.CowStr.from (s : Str) : Result (alloc.borrow.Cow Str String) :=
+  ok (.Borrowed s)
+
+@[expose, reducible, rust_trait_impl
+  "core::convert::From<alloc::borrow::Cow<'a, str, alloc::string::String>, &'a str>"]
+def alloc.borrow.CowStr.FromStr : core.convert.From (alloc.borrow.Cow Str String) Str where
+  «from» := alloc.borrow.CowStr.from
+
+@[expose, rust_fun "alloc::borrow::{alloc::borrow::Cow<'0, @B, @O>}::into_owned"]
+def alloc.borrow.Cow.into_owned {B O : Type _} (inst : alloc.borrow.ToOwned B O) :
+    alloc.borrow.Cow B O → Result O
+  | .Borrowed b => inst.to_owned b
+  | .Owned o => ok o
+
+/-- The length in bytes. As for Borrow<str>, reject the strings which
+do not fit in memory. -/
+@[expose, rust_fun "alloc::string::{alloc::string::String}::len"]
+def alloc.string.String.len (s : String) : Result Usize := do
+  let bytes ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s
+  ok bytes.len
+
+/-- The replacement of the ill-formed sequences is unspecified. -/
+opaque alloc.string.String.replace_ill_formed : Slice U8 → String
+
+/-- Well-formed bytes are borrowed. Otherwise Rust allocates a string where
+U+FFFD replaces the ill-formed sequences. -/
+@[expose, rust_fun "alloc::string::{alloc::string::String}::from_utf8_lossy"]
+def alloc.string.String.from_utf8_lossy (s : Slice U8) :
+    Result (alloc.borrow.Cow Str String) :=
+  if (Str.utf8 s).IsValidUTF8 then ok (.Borrowed s)
+  else ok (.Owned (alloc.string.String.replace_ill_formed s))
+
+/-! As for the other implementations of the formatting traits, we do not
+model what they write to the formatter. -/
+
+@[expose, rust_fun "core::fmt::{core::fmt::Display<str>}::fmt"]
+def Str.Insts.CoreFmtDisplay.fmt (_ : Str) (f : core.fmt.Formatter) :
+    Result (core.result.Result Unit core.fmt.Error × core.fmt.Formatter) :=
+  ok (.Ok (), f)
+
+@[expose, reducible, rust_trait_impl "core::fmt::Display<str>"]
+def Str.Insts.CoreFmtDisplay : core.fmt.Display Str := ⟨CoreFmtDisplay.fmt⟩
+
+@[expose, rust_fun "alloc::string::{core::fmt::Display<alloc::string::String>}::fmt"]
+def alloc.string.String.Insts.CoreFmtDisplay.fmt (_ : String) (f : core.fmt.Formatter) :
+    Result (core.result.Result Unit core.fmt.Error × core.fmt.Formatter) :=
+  ok (.Ok (), f)
+
+@[expose, reducible, rust_trait_impl "core::fmt::Display<alloc::string::String>"]
+def alloc.string.String.Insts.CoreFmtDisplay : core.fmt.Display String :=
+  ⟨CoreFmtDisplay.fmt⟩
+
+@[expose, rust_fun "core::fmt::{core::fmt::Display<&'0 @T>}::fmt"]
+def core.fmt.DisplayShared.fmt {T : Type _} (inst : core.fmt.Display T) (x : T)
+    (f : core.fmt.Formatter) :
+    Result (core.result.Result Unit core.fmt.Error × core.fmt.Formatter) :=
+  inst.fmt x f
+
+@[expose, reducible, rust_trait_impl "core::fmt::Display<&'0 @T>"]
+def core.fmt.DisplayShared {T : Type _} (inst : core.fmt.Display T) : core.fmt.Display T :=
+  ⟨core.fmt.DisplayShared.fmt inst⟩
+
+@[expose, rust_fun
+  "alloc::borrow::{core::fmt::Display<alloc::borrow::Cow<'0, @B, @O>>}::fmt"]
+def alloc.borrow.Cow.Insts.CoreFmtDisplay.fmt {B O : Type _} (borrowed : core.fmt.Display B)
+    (_ : alloc.borrow.ToOwned B O) (owned : core.fmt.Display O)
+    (x : alloc.borrow.Cow B O) (f : core.fmt.Formatter) :
+    Result (core.result.Result Unit core.fmt.Error × core.fmt.Formatter) :=
+  match x with
+  | .Borrowed b => borrowed.fmt b f
+  | .Owned o => owned.fmt o f
+
+@[expose, reducible, rust_trait_impl "core::fmt::Display<alloc::borrow::Cow<'0, @B, @O>>"]
+def alloc.borrow.Cow.Insts.CoreFmtDisplay {B O : Type _} (borrowed : core.fmt.Display B)
+    (inst : alloc.borrow.ToOwned B O) (owned : core.fmt.Display O) :
+    core.fmt.Display (alloc.borrow.Cow B O) :=
+  ⟨CoreFmtDisplay.fmt borrowed inst owned⟩
+
 end Aeneas.Std

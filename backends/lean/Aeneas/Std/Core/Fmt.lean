@@ -192,4 +192,14 @@ def core.fmt.rt.Argument.new_display
   -- TODO: we should at least call the `fmt` method somewhere
   fun _ => Result.ok ()
 
+/-- The text of a formatted message. We leave it unspecified: [Arguments]
+does not record the values to format. -/
+opaque core.fmt.Arguments.text : core.fmt.Arguments → String
+
+/-- Rust panics if one of the formatting traits returns an error. As for
+the other formatting functions, this is outside of the model. -/
+@[expose, rust_fun "alloc::fmt::format"]
+def alloc.fmt.format (args : core.fmt.Arguments) : Result String :=
+  Result.ok (core.fmt.Arguments.text args)
+
 end Aeneas.Std

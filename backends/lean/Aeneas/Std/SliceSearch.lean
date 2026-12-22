@@ -1,6 +1,7 @@
 module
 public import Aeneas.Std.Slice
 public import Aeneas.Std.Core.Result
+public import Aeneas.Std.Core.Cmp
 public section
 
 namespace Aeneas.Std.core.slice.Slice
@@ -35,6 +36,19 @@ using the pivot and duplicate policy of the pinned Rust core. -/
 def binary_search_by (cmp : core.ops.function.FnMut F T Ordering) (s : Slice T) (f : F) :
     Result (core.result.Result Usize Usize) :=
   binary_search_by.search cmp s f 0 s.val.length (by simp)
+
+/-- Rust searches with the comparator [fun p => p.cmp x]. -/
+@[expose, reducible] def binary_search.compare (ord : core.cmp.Ord T) :
+    core.ops.function.FnMut T T Ordering where
+  FnOnceInst := ⟨fun x p => ord.cmp p x⟩
+  call_mut x p := do
+    let c ← ord.cmp p x
+    ok (c, x)
+
+@[expose, rust_fun "core::slice::{[@T]}::binary_search"]
+def binary_search (ord : core.cmp.Ord T) (s : Slice T) (x : T) :
+    Result (core.result.Result Usize Usize) :=
+  binary_search_by (binary_search.compare ord) s x
 
 namespace binary_search_by
 

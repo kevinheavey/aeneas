@@ -569,6 +569,15 @@ def core.convert.num.TryFromU32I64.try_from (i : I64) :
     ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^32; omega)))
   else ok (.Err ())
 
+/-- Follow RangeBounds::contains, including comparison order. -/
+@[expose, rust_fun "core::ops::range::{core::ops::range::Range<@Idx>}::contains"]
+def core.ops.range.Range.contains {Idx U : Type _}
+    (_ord : core.cmp.PartialOrd Idx Idx) (lower : core.cmp.PartialOrd Idx U)
+    (upper : core.cmp.PartialOrd U Idx) (r : core.ops.range.Range Idx)
+    (x : U) : Result Bool := do
+  let fromStart ← lower.le r.start x
+  if !fromStart then ok false else upper.lt x r.«end»
+
 /-- Follow RangeBounds::contains, including comparison order. An
 exhausted RangeInclusive has Excluded(start) as its upper bound. -/
 @[expose, rust_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"]
