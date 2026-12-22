@@ -411,6 +411,55 @@ let ty_has_mut_borrow_for_region_in_set (infos : TypesAnalysis.type_infos)
 let ty_has_mut_borrows (infos : TypesAnalysis.type_infos) (ty : ty) : bool =
   ty_has_mut_borrow_for_region_in_pred infos (fun _ -> true) ty
 
+(** Check whether ending the borrows of [ty1] whose regions are in [regions1]
+    may replace borrows of [ty2] whose regions are in [regions2], because the
+    latter occur below the former and the former are mutable.
+
+    [ty1] and [ty2] are two views of the type of one value: they only differ by
+    their regions. *)
+let mut_borrows_contain_regions (infos : TypesAnalysis.type_infos)
+    (regions1 : region_set) (ty1 : rty) (regions2 : region_set) (ty2 : rty) :
+    bool =
+  (* Name the regions after their positions, so that we can relate the views *)
+  let number ty =
+    let regions = ref [] in
+    let count = ref 0 in
+    let visitor =
+      object
+        inherit [_] map_ty
+
+        method! visit_region _ r =
+          match r with
+          | RVar (Free _) | RStatic ->
+              let id = RegionId.of_int !count in
+              incr count;
+              regions := (id, r) :: !regions;
+              RVar (Free id)
+          | _ -> r
+
+        (* We only look at the types, and the trait references of the two views
+           may differ *)
+        method! visit_trait_ref _ r = r
+      end
+    in
+    let ty = visitor#visit_ty () ty in
+    (ty, RegionId.Map.of_list !regions)
+  in
+  let ty, view1 = number ty1 in
+  let _, view2 = number ty2 in
+  let mem view regions = function
+    | RVar (Free id) -> RegionSet.mem (RegionId.Map.find id view) regions
+    | RStatic -> RegionSet.mem RStatic regions
+    | _ -> false
+  in
+  let region r1 r2 =
+    if mem view1 regions1 r1 && mem view2 regions2 r2 then raise Found
+  in
+  try
+    TypesAnalysis.iter_mut_nesting infos ~region ~param:(fun _ _ -> ()) ty;
+    false
+  with Found -> true
+
 (** Small helper *)
 let raise_if_not_rty_visitor =
   object (self)
