@@ -1290,8 +1290,18 @@ let update_intersecting_aproj_borrows (span : Meta.span)
             abs0 {'a} { AProjLoans (s0 : Pair<'a, 'b>) [] }
             abs1 {'b} { AProjLoans (s0 : Pair<'a, 'b>) [] }
           ]}
+
+         In this last case, ending 'a cannot replace the borrows of 'b, and we
+         must leave the projector over 'b as it is. If we introduced a pair of
+         projectors over the given back value, then upon ending 'b we would have
+         to do the same for 'a, and so on: we would re-open sub-abstractions
+         which have already ended.
       *)
-      let intersects_outlive = include_outlive && not intersects_owned in
+      let intersects_outlive =
+        include_outlive && (not intersects_owned)
+        && mut_borrows_contain_regions ctx.type_ctx.type_infos proj_regions
+             proj.proj_ty abs.regions.owned proj'_ty
+      in
       let intersects_owned = include_owned && intersects_owned in
       let intersects = intersects_owned || intersects_outlive in
       if intersects then if is_shared then add_shared () else set_non_shared ();
@@ -1466,7 +1476,12 @@ let update_intersecting_aproj_loans (span : Meta.span)
                   abs.regions.owned aproj_loans.proj.proj_ty
               in
 
-              let outlive = include_outlive && not owned in
+              let outlive =
+                include_outlive && (not owned)
+                && mut_borrows_contain_regions ctx.type_ctx.type_infos
+                     proj_regions proj.proj_ty abs.regions.owned
+                     aproj_loans.proj.proj_ty
+              in
               let owned = include_owned && owned in
               if owned || outlive then update ~owned ~outlive abs aproj_loans
               else super#visit_aproj (Some abs) sproj
@@ -1484,7 +1499,12 @@ let update_intersecting_aproj_loans (span : Meta.span)
                   abs.regions.owned aproj_loans.proj.proj_ty
               in
 
-              let outlive = include_outlive && not owned in
+              let outlive =
+                include_outlive && (not owned)
+                && mut_borrows_contain_regions ctx.type_ctx.type_infos
+                     proj_regions proj.proj_ty abs.regions.owned
+                     aproj_loans.proj.proj_ty
+              in
               let owned = include_owned && owned in
               if owned || outlive then
                 update_evalue ~owned ~outlive abs aproj_loans

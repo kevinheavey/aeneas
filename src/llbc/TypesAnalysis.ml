@@ -47,6 +47,19 @@ type write_paths = {
 }
 [@@deriving show]
 
+(** Something which may occur below a mutable borrow. *)
+type nested_target =
+  | NestedRegion of RegionId.id
+  | NestedStatic
+  | NestedParam of TypeVarId.id
+[@@deriving show]
+
+(** [(r, x)] means that [x] occurs below a mutable borrow of region [r] ([None]
+    is the static region), without a shared reference around that borrow: when
+    the borrow ends, the value it gives back may contain other borrows at the
+    position of [x]. *)
+type mut_nesting = (RegionId.id option * nested_target) list [@@deriving show]
+
 (** Generic definition *)
 type 'p g_type_info = {
   borrows_info : type_borrows_info;
@@ -57,6 +70,9 @@ type 'p g_type_info = {
           tuple. This field is only valid for type declarations. *)
   has_regions : bool;
   paths : write_paths;
+  nesting : mut_nesting;
+      (** What the mutable borrows of this type contain. This field is only
+          meaningful for type definitions. *)
   mut_regions : RegionId.Set.t;
       (** The set of regions used in mutable borrows *)
   is_rec : bool;  (** This field is only meaningful for type definitions *)
@@ -110,6 +126,7 @@ let initialize_g_type_info (is_tuple_struct : bool) ~(is_rec : bool)
     param_infos;
     paths =
       { regions = mut_regions; static = false; params = TypeVarId.Set.empty };
+    nesting = [];
     mut_regions;
     is_rec;
     has_regions;
@@ -200,7 +217,22 @@ let initialize_type_decl_info (span : Meta.span option) (crate : crate)
         TypeVarId.Set.of_list
           (List.map (fun (p : type_param) -> p.index) def.generics.types)
       in
-      { info with paths = { info.paths with params } }
+      (* We do not know what the mutable borrows contain: they may contain
+         anything but themselves. *)
+      let nesting =
+        List.concat_map
+          (fun r ->
+            List.filter_map
+              (fun (r' : region_param) ->
+                if r'.index = r then None
+                else Some (Some r, NestedRegion r'.index))
+              def.generics.regions
+            @ List.map
+                (fun (p : type_param) -> (Some r, NestedParam p.index))
+                def.generics.types)
+          (RegionId.Set.elements mut_regions)
+      in
+      { info with paths = { info.paths with params }; nesting }
   | _ -> info
 
 let type_decl_info_to_partial_type_info (info : type_decl_info) :
@@ -210,6 +242,7 @@ let type_decl_info_to_partial_type_info (info : type_decl_info) :
     is_tuple_struct = info.is_tuple_struct;
     param_infos = Some info.param_infos;
     paths = info.paths;
+    nesting = info.nesting;
     mut_regions = info.mut_regions;
     is_rec = info.is_rec;
     has_regions = info.has_regions;
@@ -222,6 +255,7 @@ let partial_type_info_to_type_decl_info (info : partial_type_info) :
     is_tuple_struct = info.is_tuple_struct;
     param_infos = Option.get info.param_infos;
     paths = info.paths;
+    nesting = info.nesting;
     mut_regions = info.mut_regions;
     is_rec = info.is_rec;
     has_regions = info.has_regions;
@@ -628,6 +662,83 @@ let collect_write_paths updated infos paths fields =
   then updated := true;
   { regions = !regions; params = !params; static = !static }
 
+(** Call [nested r x] whenever region or type variable [x] occurs below a
+    mutable borrow of region [r]. As in {!iter_write_paths}, a mutable borrow
+    below a shared reference doesn't count: nothing can be written through it.
+*)
+let iter_mut_nesting (infos : type_infos) ~(region : region -> region -> unit)
+    ~(param : region -> TypeVarId.id -> unit) (ty : ty) : unit =
+  let visitor =
+    object (self)
+      inherit [_] iter_ty as super
+
+      (* The environment contains the regions of the surrounding mutable
+         borrows, and whether we are below a shared reference. *)
+      method! visit_region (outer, _) r = List.iter (fun o -> region o r) outer
+
+      method! visit_TRef (outer, frozen) r ty kind =
+        self#visit_region (outer, frozen) r;
+        match kind with
+        | RShared -> self#visit_ty (outer, true) ty
+        | RMut ->
+            let outer = if frozen then outer else r :: outer in
+            self#visit_ty (outer, frozen) ty
+
+      method! visit_TVar (outer, _) v =
+        match v with
+        | Free i -> List.iter (fun o -> param o i) outer
+        | Bound _ -> ()
+
+      method! visit_TAdt ((_, frozen) as env) tref =
+        match tref.builtin with
+        | Some (TTuple | TBox | TStr) -> super#visit_TAdt env tref
+        | None ->
+            let info = TypeDeclId.TreeMap.find tref.id infos in
+            let { regions; types; _ } : generic_args = tref.generics in
+            if info.borrows_info.contains_static then
+              self#visit_region env RStatic;
+            List.iter (self#visit_region env) regions;
+            List.iter (self#visit_ty env) types;
+            if not frozen then
+              List.iter
+                (fun (o, x) ->
+                  let o =
+                    match o with
+                    | None -> RStatic
+                    | Some o -> RegionId.nth regions o
+                  in
+                  match x with
+                  | NestedRegion r -> region o (RegionId.nth regions r)
+                  | NestedStatic -> region o RStatic
+                  | NestedParam i ->
+                      self#visit_ty ([ o ], false) (TypeVarId.nth types i))
+                info.nesting
+    end
+  in
+  visitor#visit_ty ([], false) ty
+
+let collect_mut_nesting updated infos nesting fields =
+  let nesting = ref nesting in
+  let add o x =
+    let add o =
+      if not (List.mem (o, x) !nesting) then (
+        updated := true;
+        nesting := (o, x) :: !nesting)
+    in
+    match o with
+    | RVar (Free o) -> add (Some o)
+    | RStatic -> add None
+    | _ -> ()
+  in
+  let region o = function
+    | RVar (Free r) -> add o (NestedRegion r)
+    | RStatic -> add o NestedStatic
+    | _ -> ()
+  in
+  let param o i = add o (NestedParam i) in
+  List.iter (iter_mut_nesting infos ~region ~param) fields;
+  !nesting
+
 let analyze_type_decl (updated : bool ref) (infos : type_infos)
     (def : type_decl) : type_infos =
   (* We analyze the type declaration only if it is not opaque (we need to explore
@@ -664,7 +775,10 @@ let analyze_type_decl (updated : bool ref) (infos : type_infos)
     let paths =
       collect_write_paths updated infos type_decl_info.paths fields_tys
     in
-    let type_decl_info = { type_decl_info with paths } in
+    let nesting =
+      collect_mut_nesting updated infos type_decl_info.nesting fields_tys
+    in
+    let type_decl_info = { type_decl_info with paths; nesting } in
     (* Update the information for the type definition we explored *)
     let infos = TypeDeclId.TreeMap.add def.def_id type_decl_info infos in
     (* Return *)
