@@ -51,6 +51,15 @@ public import Aeneas.Std.SlicePattern
 public import Aeneas.Std.SlicePartition
 public import Aeneas.Std.SliceSearch
 public import Aeneas.Std.SliceSort
+public import Aeneas.Std.SliceSortByKey
+public import Aeneas.Std.SliceWindows
+public import Aeneas.Std.SliceEnds
+public import Aeneas.Std.IteratorMinByKey
+public import Aeneas.Std.Core.TupleOrd
+public import Aeneas.Std.Core.Try
+public import Aeneas.Std.IteratorCopied
+public import Aeneas.Std.IteratorTryFold
+public import Aeneas.Std.SliceSearchByKey
 public import Aeneas.Std.SliceSorted
 public import Aeneas.Std.Std
 public import Aeneas.Std.String

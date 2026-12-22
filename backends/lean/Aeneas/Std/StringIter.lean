@@ -60,6 +60,19 @@ theorem core.str.Str.split_at.spec (s : Str) (i : Usize) (h : Str.boundary s i.v
       Slice.val out.2 = (Slice.val s).drop i.val ⦄ := by
   simp [core.str.Str.split_at, h, Slice.drop]
 
+/-- As `split_at`, but with `None` instead of a panic. -/
+@[expose, rust_fun "core::str::{str}::split_at_checked"]
+def core.str.Str.split_at_checked (s : Str) (i : Usize) : Result (Option (Str × Str)) :=
+  if Str.boundary s i.val then
+    .ok (some (Slice.from ((Slice.val s).take i.val)
+      (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans (Slice.length_ineq s)),
+      Slice.drop s i))
+  else .ok none
+
+@[expose, rust_fun "core::num::{u8}::is_ascii"]
+def core.num.U8.is_ascii (b : U8) : Result Bool :=
+  .ok (decide (b.val < 128))
+
 @[expose, rust_fun "core::num::{u8}::is_ascii_digit"]
 def core.num.U8.is_ascii_digit (b : U8) : Result Bool :=
   .ok (decide (48 ≤ b.val ∧ b.val ≤ 57))

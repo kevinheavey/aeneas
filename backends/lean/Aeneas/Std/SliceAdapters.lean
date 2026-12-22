@@ -44,6 +44,12 @@ def core.option.Option.as_mut {T : Type _} (x : Option T) :
     | some _, some v => some v
     | _, _ => x)
 
+/-- Store the value only in an empty option, then borrow the payload. -/
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::get_or_insert"]
+def core.option.Option.get_or_insert {T : Type _} (x : Option T) (v : T) :
+    Result (T × (T → Option T)) :=
+  ok (x.getD v, some)
+
 -- The translated signature of Try::branch includes a backward function
 -- when its output carries a mutable borrow.
 @[expose, simp]

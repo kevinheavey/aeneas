@@ -194,6 +194,12 @@ theorem core.convert.num.FromI64U32.from_val_eq (n : U32) :
 def core.convert.num.FromI64U32 : core.convert.From I64 U32 where
   «from» n := ok (core.convert.num.FromI64U32.from n)
 
+@[expose, rust_fun "core::convert::num::{core::convert::From<i64, u16>}::from"]
+def core.convert.num.FromI64U16.from (n : U16) : Result I64 := ok (UScalar.hcast .I64 n)
+
+@[expose, rust_fun "core::convert::num::{core::convert::From<i128, u16>}::from"]
+def core.convert.num.FromI128U16.from (n : U16) : Result I128 := ok (UScalar.hcast .I128 n)
+
 /-- `None` precedes every `Some`. Two payloads use their own comparison,
 which may fail or return an incomparable pair. -/
 @[expose, rust_fun

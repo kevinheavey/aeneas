@@ -189,6 +189,15 @@ theorem Vec.truncate_spec {α : Type u} (v : Vec α) (len : Usize) :
     v.truncate len ⦃ w => w.val = v.val.take len.val ⦄ := by
   simp [truncate]
 
+/-- Clearing keeps no elements. Capacity and destructors are ignored. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::clear" (keepParams := [true, false])]
+def Vec.clear {α : Type u} (_ : Vec α) : Result (Vec α) :=
+  ok (.from [] (Nat.zero_le _))
+
+@[step]
+theorem Vec.clear_spec {α : Type u} (v : Vec α) : v.clear ⦃ w => w.val = [] ⦄ := by
+  simp [clear]
+
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::insert" (keepParams := [true, false])]
 def Vec.insert {α : Type u} (v: Vec α) (i: Usize) (x: α) : Result (Vec α) :=
   if i.val < v.length then

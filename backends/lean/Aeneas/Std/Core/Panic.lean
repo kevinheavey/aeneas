@@ -43,4 +43,37 @@ def core.panicking.unimplemented_default_msg : Result Never := .fail .panic
 @[expose, rust_fun "core::panicking::todo_default_msg"]
 def core.panicking.todo_default_msg : Result Never := .fail .panic
 
+/-! What rustc calls when a checked arithmetic operation fails. The checks
+themselves are translated as assertions, so these are only declared. -/
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_add_overflow"]
+def core.panicking.panic_const.panic_const_add_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_sub_overflow"]
+def core.panicking.panic_const.panic_const_sub_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_mul_overflow"]
+def core.panicking.panic_const.panic_const_mul_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_div_overflow"]
+def core.panicking.panic_const.panic_const_div_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_rem_overflow"]
+def core.panicking.panic_const.panic_const_rem_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_neg_overflow"]
+def core.panicking.panic_const.panic_const_neg_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_shl_overflow"]
+def core.panicking.panic_const.panic_const_shl_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_shr_overflow"]
+def core.panicking.panic_const.panic_const_shr_overflow : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_div_by_zero"]
+def core.panicking.panic_const.panic_const_div_by_zero : Result Never := .fail .panic
+
+@[expose, rust_fun "core::panicking::panic_const::panic_const_rem_by_zero"]
+def core.panicking.panic_const.panic_const_rem_by_zero : Result Never := .fail .panic
+
 end Aeneas.Std

@@ -73,4 +73,32 @@ def U128.checked_next_multiple_of (x : U128) (d : U128) : Option U128 :=
 def Usize.checked_next_multiple_of (x : Usize) (d : Usize) : Option Usize :=
   UScalar.checked_next_multiple_of x d
 
+/-! Unlike the checked form, a zero divisor and an overflow panic. rustc
+wraps the overflow instead where overflow checks are off, so the model fails
+where the two builds of Rust differ. -/
+
+@[expose]
+def UScalar.next_multiple_of {ty : UScalarTy} (x d : UScalar ty) : Result (UScalar ty) :=
+  match x.checked_next_multiple_of d with
+  | some n => .ok n
+  | none => .fail .panic
+
+@[expose, rust_fun "core::num::{u8}::next_multiple_of"]
+def core.num.U8.next_multiple_of (x d : U8) : Result U8 := UScalar.next_multiple_of x d
+
+@[expose, rust_fun "core::num::{u16}::next_multiple_of"]
+def core.num.U16.next_multiple_of (x d : U16) : Result U16 := UScalar.next_multiple_of x d
+
+@[expose, rust_fun "core::num::{u32}::next_multiple_of"]
+def core.num.U32.next_multiple_of (x d : U32) : Result U32 := UScalar.next_multiple_of x d
+
+@[expose, rust_fun "core::num::{u64}::next_multiple_of"]
+def core.num.U64.next_multiple_of (x d : U64) : Result U64 := UScalar.next_multiple_of x d
+
+@[expose, rust_fun "core::num::{u128}::next_multiple_of"]
+def core.num.U128.next_multiple_of (x d : U128) : Result U128 := UScalar.next_multiple_of x d
+
+@[expose, rust_fun "core::num::{usize}::next_multiple_of"]
+def core.num.Usize.next_multiple_of (x d : Usize) : Result Usize := UScalar.next_multiple_of x d
+
 end Aeneas.Std

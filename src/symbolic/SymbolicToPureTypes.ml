@@ -1076,7 +1076,24 @@ and translate_flat_trait_method_sigs (decls_ctx : C.decls_ctx)
          method_id)
   in
   let input_names = List.map (fun _ -> None) sg.item_binder_value.inputs in
-  translate_fun_sigs (Some span) decls_ctx fun_id sg input_names
+  translate_fun_sigs (Some span) decls_ctx fun_id
+    (forget_type_constraints sg)
+    input_names
+
+(** Forget equalities such as [Self::Item = &'a T] or [R::Output = B] that
+    Charon could not solve by substitution.
+
+    Only do this for signatures without a body (opaque functions and method
+    declarations). Without the equality the signature is more general than in
+    Rust. This is harmless for a model, which is a definition, and an axiom can
+    only be applied where rustc has checked the equality. A body on the other
+    hand may only be well-typed because of the equality. *)
+and forget_type_constraints (sg : A.bound_fun_sig) : A.bound_fun_sig =
+  {
+    sg with
+    item_binder_params =
+      { sg.item_binder_params with trait_type_constraints = [] };
+  }
 
 and translate_trait_method_sig (decls_ctx : C.decls_ctx)
     (trait_decl : A.trait_decl) (method_id : TraitMethodId.id)
@@ -1136,9 +1153,13 @@ and translate_fun_sigs_from_decl (decls_ctx : C.decls_ctx)
           (LlbcAstUtils.fun_body_get_input_vars body)
     | _ -> List.map (fun _ -> None) fdef.signature.inputs
   in
-  translate_fun_sigs (Some span) decls_ctx (FunId fdef.def_id)
-    (bound_fun_sig_of_decl fdef)
-    input_names
+  let sg = bound_fun_sig_of_decl fdef in
+  let sg =
+    match fdef.body with
+    | StructuredBody _ -> sg
+    | _ -> forget_type_constraints sg
+  in
+  translate_fun_sigs (Some span) decls_ctx (FunId fdef.def_id) sg input_names
 
 and mk_output_ty_from_effect_info (effect_info : fun_effect_info) (ty : ty) : ty
     =

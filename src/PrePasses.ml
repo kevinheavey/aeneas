@@ -162,11 +162,13 @@ let update_array_default (crate : crate) : crate =
      doesn't require that the type of the elements also has a default
      implementation. *)
   let matches_default_array (impl : trait_impl) : constant_expr option =
-    let trait_decl =
-      [%silent_unwrap_opt_span] (Some impl.item_meta.span)
-        (TraitDecls.find_opt impl.impl_trait.id crate.trait_decls)
+    let is_default =
+      (* The trait may have been excluded *)
+      match TraitDecls.find_opt impl.impl_trait.id crate.trait_decls with
+      | None -> false
+      | Some decl -> match_name impl_pat decl.item_meta.name
     in
-    if not (match_name impl_pat trait_decl.item_meta.name) then None
+    if not is_default then None
     else
       match impl.impl_trait.generics with
       | {
@@ -2114,7 +2116,11 @@ let strip_unnecessary_target_suffixes (crate : crate) : crate =
 
     We filter out the trait declarations, their impls, their associated items,
     and all references (trait refs, clauses, type constraints, parent clauses).
-*)
+
+    We also filter out the references to traits without a declaration, that is
+    the traits given to Charon's [--exclude] option. In particular, excluding
+    [core::ops::try_trait::Residual] breaks its mutual recursion with [Try], so
+    that Charon turns the associated types of [Try] into parameters. *)
 let filter_marker_traits (crate : crate) : crate =
   let pats =
     List.map NameMatcher.parse_pattern
@@ -2145,6 +2151,22 @@ let filter_marker_traits (crate : crate) : crate =
         else acc)
       crate.trait_decls TraitDeclId.TreeSet.empty
   in
+  let declared = crate.trait_decls in
+  let is_excluded id = TraitDecls.find_opt id declared = None in
+  let excluded_ids =
+    let ids = ref TraitDeclId.TreeSet.empty in
+    let visitor =
+      object
+        inherit [_] iter_crate
+
+        method! visit_trait_decl_id _ id =
+          if is_excluded id then ids := TraitDeclId.TreeSet.add id !ids
+      end
+    in
+    visitor#visit_crate () crate;
+    !ids
+  in
+  let filtered_ids = TraitDeclId.TreeSet.union filtered_ids excluded_ids in
   if TraitDeclId.TreeSet.is_empty filtered_ids then crate
   else
     let is_filtered_id id = TraitDeclId.TreeSet.mem id filtered_ids in
