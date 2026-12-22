@@ -2006,17 +2006,288 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 38 *)
     mk_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @I>}::new"
       "core.num.nonzero.NonZero.new";
-    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 28 *)
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 76 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<u128, \
+       core::num::niche_types::NonZeroU128Inner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroU128.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 40 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<u16, \
+       core::num::niche_types::NonZeroU16Inner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroU16.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 52 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<u32, \
+       core::num::niche_types::NonZeroU32Inner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroU32.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 64 *)
     mk_fun
       "core::num::nonzero::{core::num::nonzero::NonZero<u64, \
        core::num::niche_types::NonZeroU64Inner>}::is_power_of_two"
       "core.num.nonzero.NonZeroU64.is_power_of_two";
-    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 34 *)
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 28 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<u8, \
+       core::num::niche_types::NonZeroU8Inner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroU8.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 88 *)
+    mk_fun
+      "core::num::nonzero::{core::num::nonzero::NonZero<usize, \
+       core::num::niche_types::NonZeroUsizeInner>}::is_power_of_two"
+      "core.num.nonzero.NonZeroUsize.is_power_of_two";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 82 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<u128, \
+       core::num::nonzero::NonZero<u128, \
+       core::num::niche_types::NonZeroU128Inner>, u128>}::rem"
+      "core.num.nonzero.RemU128NonZeroU128.rem";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 46 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<u16, \
+       core::num::nonzero::NonZero<u16, \
+       core::num::niche_types::NonZeroU16Inner>, u16>}::rem"
+      "core.num.nonzero.RemU16NonZeroU16.rem";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 58 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<u32, \
+       core::num::nonzero::NonZero<u32, \
+       core::num::niche_types::NonZeroU32Inner>, u32>}::rem"
+      "core.num.nonzero.RemU32NonZeroU32.rem";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 70 *)
     mk_fun
       "core::num::nonzero::{core::ops::arith::Rem<u64, \
        core::num::nonzero::NonZero<u64, \
        core::num::niche_types::NonZeroU64Inner>, u64>}::rem"
       "core.num.nonzero.RemU64NonZeroU64.rem";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 34 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<u8, \
+       core::num::nonzero::NonZero<u8, \
+       core::num::niche_types::NonZeroU8Inner>, u8>}::rem"
+      "core.num.nonzero.RemU8NonZeroU8.rem";
+    (* file: "Aeneas/Std/Scalar/NonZeroOps.lean", line: 94 *)
+    mk_fun
+      "core::num::nonzero::{core::ops::arith::Rem<usize, \
+       core::num::nonzero::NonZero<usize, \
+       core::num::niche_types::NonZeroUsizeInner>, usize>}::rem"
+      "core.num.nonzero.RemUsizeNonZeroUsize.rem";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 43 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::add"
+      "core.num.wrapping.WrappingU128.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 31 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::add"
+      "core.num.wrapping.WrappingU16.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 35 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::add"
+      "core.num.wrapping.WrappingU32.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 39 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::add"
+      "core.num.wrapping.WrappingU64.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 27 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::add"
+      "core.num.wrapping.WrappingU8.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 47 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Add<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::add"
+      "core.num.wrapping.WrappingUsize.add";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 109 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::mul"
+      "core.num.wrapping.WrappingU128.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 97 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::mul"
+      "core.num.wrapping.WrappingU16.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 101 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::mul"
+      "core.num.wrapping.WrappingU32.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 105 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::mul"
+      "core.num.wrapping.WrappingU64.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 93 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::mul"
+      "core.num.wrapping.WrappingU8.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 113 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Mul<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::mul"
+      "core.num.wrapping.WrappingUsize.mul";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 76 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::sub"
+      "core.num.wrapping.WrappingU128.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 64 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::sub"
+      "core.num.wrapping.WrappingU16.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 68 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::sub"
+      "core.num.wrapping.WrappingU32.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 72 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::sub"
+      "core.num.wrapping.WrappingU64.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 60 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::sub"
+      "core.num.wrapping.WrappingU8.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 80 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::arith::Sub<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::sub"
+      "core.num.wrapping.WrappingUsize.sub";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 142 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::bitand"
+      "core.num.wrapping.WrappingU128.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 130 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::bitand"
+      "core.num.wrapping.WrappingU16.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 134 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::bitand"
+      "core.num.wrapping.WrappingU32.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 138 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::bitand"
+      "core.num.wrapping.WrappingU64.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 126 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::bitand"
+      "core.num.wrapping.WrappingU8.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 146 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitAnd<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::bitand"
+      "core.num.wrapping.WrappingUsize.bitand";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 175 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::bitor"
+      "core.num.wrapping.WrappingU128.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 163 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::bitor"
+      "core.num.wrapping.WrappingU16.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 167 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::bitor"
+      "core.num.wrapping.WrappingU32.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 171 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::bitor"
+      "core.num.wrapping.WrappingU64.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 159 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::bitor"
+      "core.num.wrapping.WrappingU8.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 179 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitOr<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::bitor"
+      "core.num.wrapping.WrappingUsize.bitor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 208 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>, \
+       core::num::wrapping::Wrapping<u128>>}::bitxor"
+      "core.num.wrapping.WrappingU128.bitxor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 196 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>, \
+       core::num::wrapping::Wrapping<u16>>}::bitxor"
+      "core.num.wrapping.WrappingU16.bitxor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 200 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>, \
+       core::num::wrapping::Wrapping<u32>>}::bitxor"
+      "core.num.wrapping.WrappingU32.bitxor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 204 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>, \
+       core::num::wrapping::Wrapping<u64>>}::bitxor"
+      "core.num.wrapping.WrappingU64.bitxor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 192 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>, \
+       core::num::wrapping::Wrapping<u8>>}::bitxor"
+      "core.num.wrapping.WrappingU8.bitxor";
+    (* file: "Aeneas/Std/Scalar/WrappingOps/Wrapping.lean", line: 212 *)
+    mk_fun
+      "core::num::wrapping::{core::ops::bit::BitXor<core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>, \
+       core::num::wrapping::Wrapping<usize>>}::bitxor"
+      "core.num.wrapping.WrappingUsize.bitxor";
     (* file: "Aeneas/Std/DecimalParse.lean", line: 103 *)
     mk_fun
       "core::num::{core::str::traits::FromStr<i128, \

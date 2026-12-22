@@ -111,6 +111,7 @@ package «tests» {}
 @[default_target] lean_lib IteratorSum
 @[default_target] lean_lib IterMutSharedField
 @[default_target] lean_lib JoinDuplicate
+@[default_target] lean_lib JoinSharedMut
 @[default_target] lean_lib JoinedSliceErrors
 @[default_target] lean_lib Joins
 @[default_target] lean_lib JoinView
@@ -144,6 +145,7 @@ package «tests» {}
 @[default_target] lean_lib NestedSharedBorrows
 @[default_target] lean_lib NextPower
 @[default_target] lean_lib NoNestedBorrows
+@[default_target] lean_lib NonzeroOps
 @[default_target] lean_lib NullaryArg
 @[default_target] lean_lib OpaqueMutRegion
 @[default_target] lean_lib OptionReplace
@@ -166,6 +168,7 @@ package «tests» {}
 @[default_target] lean_lib ReversePosition
 @[default_target] lean_lib RustBorrowCheckIssues
 @[default_target] lean_lib SaturatingMul
+@[default_target] lean_lib ScalarSize
 @[default_target] lean_lib Scalars
 @[default_target] lean_lib ScanLiterals
 @[default_target] lean_lib SharedResult
@@ -206,5 +209,6 @@ package «tests» {}
 @[default_target] lean_lib VecMethods
 @[default_target] lean_lib WideConvert
 @[default_target] lean_lib WrappingNeg
+@[default_target] lean_lib WrappingNewtype
 @[default_target] lean_lib WrappingShifts
 @[default_target] lean_lib WrappingSigned

@@ -225,6 +225,7 @@ module type PrimMatcher = sig
       - [ctx0]
       - [ctx1]
       - [loan_is_left]
+      - [shared_loan]: if the other value is behind a shared loan, its id
       - [loan_id]
       - [other_value] *)
   val match_mut_loan_with_other :
@@ -232,6 +233,7 @@ module type PrimMatcher = sig
     eval_ctx ->
     eval_ctx ->
     loan_is_left:bool ->
+    shared_loan:loan_id option ->
     ty ->
     loan_id ->
     tvalue ->

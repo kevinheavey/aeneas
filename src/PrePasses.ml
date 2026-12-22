@@ -6097,6 +6097,103 @@ let fold_promoted_rows (crate : crate) (f : fun_decl) : fun_decl =
     | _ -> f
   with Skip -> f
 
+(** Replace [size_of::<T>()] by its value when [T] is an integer of a fixed
+    width, whose size doesn't depend on the target. Libraries which are generic
+    over the width of a field read it from such calls. Remove the declaration of
+    [size_of] once nothing refers to it: any other use keeps its declaration. *)
+let resolve_scalar_sizes (crate : crate) : crate =
+  let pat = NameMatcher.parse_pattern "core::mem::size_of" in
+  let size_ofs =
+    FunDecls.filter
+      (fun _ (f : fun_decl) ->
+        (not f.item_meta.is_local)
+        && ExtractName.match_name crate pat f.item_meta.name)
+      crate.fun_decls
+  in
+  let is_size_of id = Option.is_some (FunDecls.find_opt id size_ofs) in
+  if FunDecls.cardinal size_ofs = 0 then crate
+  else
+    let bytes : integer_type -> int option = function
+      | Signed I8 | Unsigned U8 -> Some 1
+      | Signed I16 | Unsigned U16 -> Some 2
+      | Signed I32 | Unsigned U32 -> Some 4
+      | Signed I64 | Unsigned U64 -> Some 8
+      | Signed I128 | Unsigned U128 -> Some 16
+      | Signed Isize | Unsigned Usize -> None
+    in
+    let resolve =
+      object
+        inherit [_] map_statement as super
+
+        method! visit_statement env st =
+          match st.kind with
+          | Call
+              ( {
+                  func =
+                    FnOpRegular
+                      {
+                        kind = Fun id;
+                        generics = { types = [ TScalar (TInteger ty) ]; _ };
+                      };
+                  args = [];
+                  _;
+                },
+                dest,
+                _ )
+            when is_size_of id -> (
+              match bytes ty with
+              | None -> super#visit_statement env st
+              | Some n ->
+                  let kind = CInteger (UnsignedInteger (Usize, Z.of_int n)) in
+                  let size : constant_expr = { kind; ty = mk_usize_ty } in
+                  { st with kind = Assign (dest, Use (Constant size, NoRetag)) }
+              )
+          | _ -> super#visit_statement env st
+      end
+    in
+    let fun_decls =
+      FunDecls.map
+        (fun (f : fun_decl) ->
+          match f.body with
+          | StructuredBody body ->
+              let body =
+                { body with body = resolve#visit_block () body.body }
+              in
+              { f with body = StructuredBody body }
+          | _ -> f)
+        crate.fun_decls
+    in
+    let crate = { crate with fun_decls } in
+    let used = ref FunDeclId.TreeSet.empty in
+    let uses =
+      object
+        inherit [_] iter_crate
+
+        method! visit_fun_decl_id _ id =
+          if is_size_of id then used := FunDeclId.TreeSet.add id !used
+      end
+    in
+    (* The identifier of a declaration isn't a use of it *)
+    FunDecls.iter
+      (fun id d -> if not (is_size_of id) then uses#visit_fun_decl () d)
+      crate.fun_decls;
+    TraitImpls.iter (fun _ d -> uses#visit_trait_impl () d) crate.trait_impls;
+    TraitDecls.iter (fun _ d -> uses#visit_trait_decl () d) crate.trait_decls;
+    GlobalDecls.iter (fun _ d -> uses#visit_global_decl () d) crate.global_decls;
+    let unused id = is_size_of id && not (FunDeclId.TreeSet.mem id !used) in
+    let filter =
+      object
+        inherit [_] filter_decl_id
+        method! visit_fun_decl_id _ id = if unused id then None else Some id
+      end
+    in
+    {
+      crate with
+      fun_decls = FunDecls.filter (fun id _ -> not (unused id)) crate.fun_decls;
+      declarations =
+        Option.map (filter#visit_declaration_groups ()) crate.declarations;
+    }
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = normalize_closed_function_items crate in
@@ -6107,6 +6204,7 @@ let apply_passes (crate : crate) : crate =
     if !Config.opt_backend = Some Lean then recover_slice_patterns crate
     else crate
   in
+  let crate = resolve_scalar_sizes crate in
   let crate = update_array_default crate in
   let crate = anon_consts_to_calls crate in
   (* Passes that apply to individual function bodies *)

@@ -463,9 +463,12 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             M.match_shared_loans match_rec ctx0 ctx1 ty id0 id1 sv
         | VMutLoan id0, VMutLoan id1 ->
             M.match_mut_loans match_rec ctx0 ctx1 ty id0 id1
-        | VSharedLoan _, VMutLoan _ | VMutLoan _, VSharedLoan _ ->
-            (* TODO: *)
-            [%craise_recover] M.recover M.span "Unimplemented"
+        | VMutLoan id, VSharedLoan (sid, sv) ->
+            M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true
+              ~shared_loan:(Some sid) ty id sv
+        | VSharedLoan (sid, sv), VMutLoan id ->
+            M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:false
+              ~shared_loan:(Some sid) ty id sv
       end
     | VSymbolic sv0, VSymbolic sv1 ->
         (* A symbol carried unchanged through both arms needs no new
@@ -486,11 +489,11 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
         let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
         { v1 with value = VSymbolic sv }
     | VLoan (VMutLoan id), _ ->
-        M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true ty id
-          v1
+        M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true
+          ~shared_loan:None ty id v1
     | _, VLoan (VMutLoan id) ->
-        M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:false ty
-          id v0
+        M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:false
+          ~shared_loan:None ty id v0
     | VLoan (VSharedLoan (id, sv)), _ ->
         M.match_shared_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true ty
           id sv v1
@@ -1725,12 +1728,19 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
     { value = VLoan (VSharedLoan (nbid, joined_value)); ty }
 
   let match_mut_loan_with_other (_match_rec : tvalue_matcher) (ctx0 : eval_ctx)
-      (ctx1 : eval_ctx) ~(loan_is_left : bool) (ty : ety) (lid : loan_id)
-      (other : tvalue) : tvalue =
+      (ctx1 : eval_ctx) ~(loan_is_left : bool) ~(shared_loan : loan_id option)
+      (ty : ety) (lid : loan_id) (other : tvalue) : tvalue =
     (* Sanity checks *)
     [%cassert_recover] S.recover span
       (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
       "Nested borrows are not supported yet.";
+    (* We duplicate the value if it is shared *)
+    [%cassert_recover] S.recover span
+      (Option.is_none shared_loan
+      || not
+           (ValuesUtils.value_has_loans_or_borrows (Some span)
+              ctx0.type_ctx.type_infos other.value))
+      "Unimplemented";
     [%cassert_recover] S.recover span
       (not (tvalue_has_borrows (Some span) ctx0 other))
       "Not implemented";
@@ -1775,7 +1785,22 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       convert_value_to_input_avalues span other_ctx other_pm other rid
     in
 
-    let avalues = [ borrow_av; loan_av ] @ other_avl in
+    (* The other value may be behind a shared loan, for instance after reading
+       [x] in both branches and writing to it in only one of them. The fresh
+       abstraction then has to end this loan too, so that one can't use the
+       value again before all its borrows have ended. *)
+    let shared_loan_avl : tavalue list =
+      match shared_loan with
+      | None -> []
+      | Some sid ->
+          let value =
+            ALoan
+              (ASharedLoan (other_pm, sid, other, mk_aignored span bv_ty None))
+          in
+          [ mk_tavalue span borrow_ty value ]
+    in
+
+    let avalues = [ borrow_av; loan_av ] @ shared_loan_avl @ other_avl in
 
     let owned = RegionSet.singleton (RVar (Free rid)) in
     let cont : abs_cont option =
@@ -2159,9 +2184,9 @@ struct
     raise (Distinct "match_mut_loan_with_other")
 
   let match_mut_loan_with_other (_ : tvalue_matcher) (_ : eval_ctx)
-      (_ : eval_ctx) ~(loan_is_left : bool) (_ : ety) (_ : loan_id) (_ : tvalue)
-      : tvalue =
-    let _ = loan_is_left in
+      (_ : eval_ctx) ~(loan_is_left : bool) ~(shared_loan : loan_id option)
+      (_ : ety) (_ : loan_id) (_ : tvalue) : tvalue =
+    let _ = (loan_is_left, shared_loan) in
     raise (Distinct "match_mut_loan_with_other")
 
   let match_distinct_aadts _ _ _ _ _ _ _ =

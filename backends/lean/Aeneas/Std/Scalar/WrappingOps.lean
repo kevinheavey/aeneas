@@ -6,3 +6,4 @@ public import Aeneas.Std.Scalar.WrappingOps.Neg
 public import Aeneas.Std.Scalar.WrappingOps.Shl
 public import Aeneas.Std.Scalar.WrappingOps.Shr
 public import Aeneas.Std.Scalar.WrappingOps.Sub
+public import Aeneas.Std.Scalar.WrappingOps.Wrapping
