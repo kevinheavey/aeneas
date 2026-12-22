@@ -5,6 +5,7 @@ public import Aeneas.Std.Core
 public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
 public import Aeneas.Std.VecGenerate
+public import Aeneas.Std.VecDedup
 public import Aeneas.Std.IteratorClone
 public import Aeneas.Std.IteratorEmpty
 public import Aeneas.Std.IteratorFlattenSpec

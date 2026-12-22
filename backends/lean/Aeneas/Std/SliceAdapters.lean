@@ -261,6 +261,29 @@ def core.array.equality.SliceArray.ne {T U : Type _} {N : Usize} (cmp : core.cmp
   let same ← core.array.equality.SliceArray.eq cmp s a
   ok (!same)
 
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T; @N], [@U]>}::eq"]
+def core.array.equality.ArraySlice.eq {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (a : Array T N) (s : Slice U) : Result Bool :=
+  if a.val.length = s.val.length then
+    List.allM (fun (x, y) => cmp.eq x y) (a.val.zip s.val)
+  else ok false
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T; @N], [@U]>}::ne"]
+def core.array.equality.ArraySlice.ne {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (a : Array T N) (s : Slice U) : Result Bool := do
+  let same ← core.array.equality.ArraySlice.eq cmp a s
+  ok (!same)
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T; @N], &'0 [@U]>}::eq"]
+def core.array.equality.ArraySharedSlice.eq {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (a : Array T N) (s : Slice U) : Result Bool :=
+  core.array.equality.ArraySlice.eq cmp a s
+
+@[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<[@T; @N], &'0 [@U]>}::ne"]
+def core.array.equality.ArraySharedSlice.ne {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
+    (a : Array T N) (s : Slice U) : Result Bool :=
+  core.array.equality.ArraySlice.ne cmp a s
+
 @[expose, rust_fun "core::array::equality::{core::cmp::PartialEq<&'0 [@T], [@U; @N]>}::ne"]
 def core.array.equality.SharedSliceArray.ne {T U : Type _} {N : Usize} (cmp : core.cmp.PartialEq T U)
     (s : Slice T) (a : Array U N) : Result Bool :=

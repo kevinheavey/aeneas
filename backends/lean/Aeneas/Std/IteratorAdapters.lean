@@ -569,6 +569,13 @@ def core.convert.num.TryFromU32I64.try_from (i : I64) :
     ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^32; omega)))
   else ok (.Err ())
 
+/-- `!(self.start < self.end)`, so incomparable bounds are empty. -/
+@[expose, rust_fun "core::ops::range::{core::ops::range::Range<@Idx>}::is_empty"]
+def core.ops.range.Range.is_empty {Idx : Type _} (_ord inst : core.cmp.PartialOrd Idx Idx)
+    (r : core.ops.range.Range Idx) : Result Bool := do
+  let less ← inst.lt r.start r.«end»
+  ok (!less)
+
 /-- Follow RangeBounds::contains, including comparison order. -/
 @[expose, rust_fun "core::ops::range::{core::ops::range::Range<@Idx>}::contains"]
 def core.ops.range.Range.contains {Idx U : Type _}

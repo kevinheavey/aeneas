@@ -1225,6 +1225,21 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
               when fun_name = "core.slice.Slice.sort_unstable"
                    && ctx_get_trait_impl span ord ctx = "core.cmp.OrdU64"
                    && is_builtin id -> "core.slice.Slice.sort_unstable_u64"
+            | ( Lean,
+                FromLlbc (FunId id, None),
+                [ TLiteral (TUInt _) ],
+                [ { trait_id = TraitImpl (ord, _); _ } ] )
+              when fun_name = "core.slice.Slice.sort_unstable"
+                   && List.mem
+                        (ctx_get_trait_impl span ord ctx)
+                        [
+                          "core.cmp.OrdU8";
+                          "core.cmp.OrdU16";
+                          "core.cmp.OrdU32";
+                          "core.cmp.OrdU128";
+                          "core.cmp.OrdUsize";
+                        ]
+                   && is_builtin id -> "core.slice.Slice.sort_unstable_unsigned"
             (* The pure type retains the backward function even though
                reference types have already been erased. *)
             | Lean, FromLlbc (FunId id, None), _, _

@@ -745,6 +745,14 @@ def core.slice.Slice.split_at {T : Type _} (s : Slice T) (n : Usize) :
     ok (s0, s1)
   else fail .panic
 
+@[expose, rust_fun "core::slice::{[@T]}::split_at_checked"]
+def core.slice.Slice.split_at_checked {T : Type _} (s : Slice T) (n : Usize) :
+  Result (Option ((Slice T) × (Slice T))) :=
+  if n ≤ s.length then do
+    let parts ← core.slice.Slice.split_at s n
+    ok (some parts)
+  else ok none
+
 @[expose, rust_fun "core::slice::{[@T]}::split_at_mut"]
 def core.slice.Slice.split_at_mut {T : Type _} (s : Slice T) (n : Usize) :
   Result (((Slice T) × (Slice T)) × (((Slice T) × (Slice T)) → Slice T)) :=

@@ -50,4 +50,31 @@ theorem sort_unstable_u64.unique (s t : Slice U64) (perm : t.val.Perm s.val)
     (fun _ _ _ _ ab ba => UScalar.eq_of_val_eq (Nat.le_antisymm ab ba))
     h.2 sorted (h.1.trans perm.symm)
 
+/-- As for u64, the model for the built-in order of every other unsigned type. -/
+@[expose] def sort_unstable_unsigned {ty : UScalarTy} (_ : core.cmp.Ord (UScalar ty))
+    (s : Slice (UScalar ty)) : Result (Slice (UScalar ty)) :=
+  .ok (Slice.from (s.val.mergeSort fun a b => decide (a.val ≤ b.val)) (by simp))
+
+@[step]
+theorem sort_unstable_unsigned.spec {ty : UScalarTy} (ord : core.cmp.Ord (UScalar ty))
+    (s : Slice (UScalar ty)) :
+    sort_unstable_unsigned ord s ⦃ out =>
+      out.val.Perm s.val ∧ out.val.Pairwise (fun a b => a.val ≤ b.val) ⦄ := by
+  simp only [sort_unstable_unsigned, WP.spec_ok, Slice.from_val]
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  simpa using List.pairwise_mergeSort (le := fun a b : UScalar ty => decide (a.val ≤ b.val))
+    (by simp; exact fun _ _ _ => Nat.le_trans) (by simp; exact fun _ _ => Nat.le_total _ _) s.val
+
+theorem sort_unstable_unsigned.unique {ty : UScalarTy} (ord : core.cmp.Ord (UScalar ty))
+    (s t : Slice (UScalar ty)) (perm : t.val.Perm s.val)
+    (sorted : t.val.Pairwise (fun a b => a.val ≤ b.val)) :
+    sort_unstable_unsigned ord s = .ok t := by
+  have h := sort_unstable_unsigned.spec ord s
+  simp only [sort_unstable_unsigned, WP.spec_ok] at h ⊢
+  congr 1
+  apply (Slice.eq_iff _ _).mpr
+  exact List.Perm.eq_of_pairwise
+    (fun _ _ _ _ ab ba => UScalar.eq_of_val_eq (Nat.le_antisymm ab ba))
+    h.2 sorted (h.1.trans perm.symm)
+
 end Aeneas.Std.core.slice.Slice

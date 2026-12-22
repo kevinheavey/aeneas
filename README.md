@@ -88,8 +88,8 @@ The Lean model of `Vec::truncate` keeps the requested prefix, including
 the whole vector when the requested length exceeds its current length.
 It ignores allocation capacity and destructor effects.
 
-For `[u64]::sort_unstable` with Rust's built-in order, the Lean backend
-uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
+For `sort_unstable` on slices of unsigned integers with Rust's built-in
+order, the Lean backend uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
 Lean proves that its result is a sorted permutation and that every sorted
 permutation gives the same values, including duplicates. We trust Rust's
 standard library to meet that contract. Generic calls remain opaque because

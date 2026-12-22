@@ -122,8 +122,81 @@ def twice
 def sort (xs : Slice Std.U64) : Result (Slice Std.U64) := do
   core.slice.Slice.sort_unstable_u64 core.cmp.OrdU64 xs
 
+/-- [std_adapters::sort_unique]:
+    Source: 'tests/src/std_adapters.rs', lines 28:0-31:1
+    Visibility: public -/
+def sort_unique
+  (xs : alloc.vec.Vec Std.Usize) : Result (alloc.vec.Vec Std.Usize) := do
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut xs)
+  let s1 ← core.slice.Slice.sort_unstable_unsigned core.cmp.OrdUsize s
+  let xs1 := deref_mut_back s1
+  alloc.vec.Vec.dedup core.cmp.PartialEqUsize xs1
+
+/-- [std_adapters::no_values]:
+    Source: 'tests/src/std_adapters.rs', lines 33:0-35:1
+    Visibility: public -/
+def no_values (range : core.ops.range.Range Std.Usize) : Result Bool := do
+  core.ops.range.Range.is_empty core.cmp.PartialOrdUsize
+    core.cmp.PartialOrdUsize range
+
+/-- [std_adapters::split]:
+    Source: 'tests/src/std_adapters.rs', lines 37:0-39:1
+    Visibility: public -/
+def split
+  (xs : Slice Std.U8) («at» : Std.Usize) :
+  Result (Option ((Slice Std.U8) × (Slice Std.U8)))
+  := do
+  core.slice.Slice.split_at_checked xs «at»
+
+/-- [std_adapters::array_is]:
+    Source: 'tests/src/std_adapters.rs', lines 41:0-43:1
+    Visibility: public -/
+def array_is
+  (xs : Array Std.U8 2#usize) (ys : Slice Std.U8) : Result Bool := do
+  core.array.equality.ArraySlice.eq core.cmp.PartialEqU8 xs ys
+
+/-- [std_adapters::array_ref_is]:
+    Source: 'tests/src/std_adapters.rs', lines 45:0-47:1
+    Visibility: public -/
+def array_ref_is
+  (xs : Array Std.U8 2#usize) (ys : Slice Std.U8) : Result Bool := do
+  core.array.equality.ArraySharedSlice.eq core.cmp.PartialEqU8 xs ys
+
+/-- [std_adapters::next_below::{closure}]
+    Source: 'tests/src/std_adapters.rs', lines 50:15-50:27 -/
+@[reducible]
+def next_below.closure := Std.U8
+
+/-- [std_adapters::next_below::{impl core::ops::function::FnOnce<(&'_2 u8,), bool> for std_adapters::next_below::{closure}<'_0, '_1>}::call_once]:
+    Source: 'tests/src/std_adapters.rs', lines 50:15-50:27 -/
+def next_below.closure.Insts.CoreOpsFunctionFnOnceTupleShared2U8Bool.call_once
+  (c : next_below.closure) (tupled_args : Std.U8) : Result Bool := do
+  ok (tupled_args < c)
+
+/-- Trait implementation: [std_adapters::next_below::{impl core::ops::function::FnOnce<(&'_2 u8,), bool> for std_adapters::next_below::{closure}<'_0, '_1>}]
+    Source: 'tests/src/std_adapters.rs', lines 50:15-50:27 -/
+@[reducible]
+def next_below.closure.Insts.CoreOpsFunctionFnOnceTupleShared2U8Bool :
+  core.ops.function.FnOnce next_below.closure Std.U8 Bool := {
+  call_once :=
+    next_below.closure.Insts.CoreOpsFunctionFnOnceTupleShared2U8Bool.call_once
+}
+
+/-- [std_adapters::next_below]:
+    Source: 'tests/src/std_adapters.rs', lines 49:0-51:1
+    Visibility: public -/
+def next_below
+  (xs : core.iter.adapters.peekable.Peekable (core.array.iter.IntoIter Std.U8
+  3#usize) Std.U8) («end» : Std.U8) :
+  Result ((Option Std.U8) × (core.iter.adapters.peekable.Peekable
+    (core.array.iter.IntoIter Std.U8 3#usize) Std.U8))
+  := do
+  core.iter.adapters.peekable.Peekable.next_if
+    (core.iter.traits.iterator.IteratorIntoIterArray Std.U8 3#usize)
+    next_below.closure.Insts.CoreOpsFunctionFnOnceTupleShared2U8Bool xs «end»
+
 /-- [std_adapters::sort_generic]:
-    Source: 'tests/src/std_adapters.rs', lines 29:0-31:1
+    Source: 'tests/src/std_adapters.rs', lines 54:0-56:1
     Visibility: public -/
 def sort_generic
   {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (xs : Slice T) :
@@ -132,7 +205,7 @@ def sort_generic
   core.slice.Slice.sort_unstable corecmpOrdInst xs
 
 /-- [std_adapters::sort_numbers]:
-    Source: 'tests/src/std_adapters.rs', lines 34:0-38:1
+    Source: 'tests/src/std_adapters.rs', lines 59:0-63:1
     Visibility: public -/
 def sort_numbers : Result Unit := do
   let (s, to_slice_mut_back) ←
@@ -153,19 +226,144 @@ def sort_numbers : Result Unit := do
 /- Unit test for [std_adapters::sort_numbers] -/
 #guard (sort_numbers).reducesTo ()
 
+/-- [std_adapters::sort_and_dedup]:
+    Source: 'tests/src/std_adapters.rs', lines 66:0-74:1
+    Visibility: public -/
+def sort_and_dedup : Result Unit := do
+  let xs ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) 7#usize
+  let xs1 ← alloc.vec.Vec.push xs 1#usize
+  let xs2 ← alloc.vec.Vec.push xs1 7#usize
+  let xs3 ← alloc.vec.Vec.push xs2 1#usize
+  let xs4 ← sort_unique xs3
+  let i := alloc.vec.Vec.len xs4
+  massert (i = 2#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs4
+      0#usize
+  massert (i1 = 1#usize)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs4
+      1#usize
+  massert (i2 = 7#usize)
+  ok ()
+
+/- Unit test for [std_adapters::sort_and_dedup] -/
+#guard (sort_and_dedup).reducesTo ()
+
+/-- [std_adapters::empty_ranges]:
+    Source: 'tests/src/std_adapters.rs', lines 77:0-79:1
+    Visibility: public -/
+def empty_ranges : Result Unit := do
+  let b ← no_values { start := 3#usize, «end» := 3#usize }
+  massert b
+  let b1 ← no_values { start := 4#usize, «end» := 3#usize }
+  massert b1
+  let b2 ← no_values { start := 3#usize, «end» := 4#usize }
+  massert (¬ b2)
+  ok ()
+
+/- Unit test for [std_adapters::empty_ranges] -/
+#guard (empty_ranges).reducesTo ()
+
+/-- [std_adapters::checked_splits]:
+    Source: 'tests/src/std_adapters.rs', lines 82:0-87:1
+    Visibility: public -/
+def checked_splits : Result Unit := do
+  let s ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]))
+  let o ← split s 4#usize
+  let b := core.option.Option.is_none o
+  massert b
+  let s1 ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]))
+  let o1 ← split s1 1#usize
+  match o1 with
+  | none => fail panic
+  | some p =>
+    let (left, right) := p
+    let i := Slice.len left
+    massert (i = 1#usize)
+    let i1 := Slice.len right
+    massert (i1 = 2#usize)
+    let i2 ← Slice.index_usize left 0#usize
+    massert (i2 = 1#u8)
+    let i3 ← Slice.index_usize right 0#usize
+    massert (i3 = 2#u8)
+    ok ()
+
+/- Unit test for [std_adapters::checked_splits] -/
+#guard (checked_splits).reducesTo ()
+
+/-- [std_adapters::array_and_slice]:
+    Source: 'tests/src/std_adapters.rs', lines 90:0-95:1
+    Visibility: public -/
+def array_and_slice : Result Unit := do
+  let s ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8))
+      (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]) { «end» := 2#usize }
+  let b ← array_is (Array.make 2#usize [ 1#u8, 2#u8 ]) s
+  massert b
+  let b1 ← array_ref_is (Array.make 2#usize [ 1#u8, 2#u8 ]) s
+  massert b1
+  let s1 ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]))
+  let b2 ← array_is (Array.make 2#usize [ 1#u8, 2#u8 ]) s1
+  massert (¬ b2)
+  let b3 ← array_is (Array.make 2#usize [ 1#u8, 3#u8 ]) s
+  massert (¬ b3)
+  let b4 ←
+    core.array.equality.ArraySlice.ne core.cmp.PartialEqU8
+      (Array.make 2#usize [ 1#u8, 3#u8 ]) s
+  massert b4
+  let b5 ←
+    core.array.equality.ArraySharedSlice.ne core.cmp.PartialEqU8
+      (Array.make 2#usize [ 1#u8, 3#u8 ]) s
+  massert b5
+  ok ()
+
+/- Unit test for [std_adapters::array_and_slice] -/
+#guard (array_and_slice).reducesTo ()
+
+/-- [std_adapters::conditional_next]:
+    Source: 'tests/src/std_adapters.rs', lines 98:0-105:1
+    Visibility: public -/
+def conditional_next : Result Unit := do
+  let ii ←
+    core.array.iter.IntoIter.into_iter
+      (Array.make 3#usize [ 1#u8, 5#u8, 2#u8 ])
+  let xs ←
+    core.iter.traits.iterator.Iterator.peekable.default
+      (core.iter.traits.iterator.IteratorIntoIterArray Std.U8 3#usize) ii
+  let (o, xs1) ← next_below xs 3#u8
+  let b ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o (some 1#u8)
+  massert b
+  let (o1, xs2) ← next_below xs1 3#u8
+  let b1 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o1 none
+  massert b1
+  let (o2, xs3) ← next_below xs2 6#u8
+  let b2 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o2 (some 5#u8)
+  massert b2
+  let (o3, xs4) ← next_below xs3 6#u8
+  let b3 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o3 (some 2#u8)
+  massert b3
+  let (o4, _) ← next_below xs4 6#u8
+  let b4 ← core.option.PartialEqOption.eq core.cmp.PartialEqU8 o4 none
+  massert b4
+
+/- Unit test for [std_adapters::conditional_next] -/
+#guard (conditional_next).reducesTo ()
+
 /-- [std_adapters::adapters::{closure}]
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 @[reducible]
 def adapters.closure := Std.U64
 
 /-- [std_adapters::adapters::{impl core::ops::function::Fn<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call]:
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
   (c : adapters.closure) (tupled_args : Std.U64) : Result Std.U64 := do
   tupled_args + c
 
 /-- [std_adapters::adapters::{impl core::ops::function::FnMut<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call_mut]:
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
   (state : adapters.closure) (args : Std.U64) :
   Result (Std.U64 × adapters.closure)
@@ -174,7 +372,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64.call_mut
   ok (i, state)
 
 /-- [std_adapters::adapters::{impl core::ops::function::FnOnce<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
   (c : adapters.closure) (i : Std.U64) : Result Std.U64 := do
   let (i1, _) ←
@@ -182,7 +380,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once
   ok i1
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::FnOnce<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64 :
   core.ops.function.FnOnce adapters.closure Std.U64 Std.U64 := {
@@ -191,7 +389,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleU64U64 :
 }
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::FnMut<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64 :
   core.ops.function.FnMut adapters.closure Std.U64 Std.U64 := {
@@ -200,7 +398,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnMutTupleU64U64 :
 }
 
 /-- Trait implementation: [std_adapters::adapters::{impl core::ops::function::Fn<(u64,), u64> for std_adapters::adapters::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 54:18-54:32 -/
+    Source: 'tests/src/std_adapters.rs', lines 121:18-121:32 -/
 @[reducible]
 def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64 : core.ops.function.Fn
   adapters.closure Std.U64 Std.U64 := {
@@ -209,7 +407,7 @@ def adapters.closure.Insts.CoreOpsFunctionFnTupleU64U64 : core.ops.function.Fn
 }
 
 /-- [std_adapters::adapters]:
-    Source: 'tests/src/std_adapters.rs', lines 41:0-55:1
+    Source: 'tests/src/std_adapters.rs', lines 108:0-122:1
     Visibility: public -/
 def adapters : Result Unit := do
   let o ← read none
@@ -255,7 +453,7 @@ def adapters : Result Unit := do
 #guard (adapters).reducesTo ()
 
 /-- [std_adapters::chunk_sum]: loop body 1:
-    Source: 'tests/src/std_adapters.rs', lines 68:8-71:9
+    Source: 'tests/src/std_adapters.rs', lines 135:8-138:9
     Visibility: public -/
 @[rust_loop_body]
 def chunk_sum_loop0_loop0.body
@@ -272,7 +470,7 @@ def chunk_sum_loop0_loop0.body
   else ok (done total)
 
 /-- [std_adapters::chunk_sum]: loop 1:
-    Source: 'tests/src/std_adapters.rs', lines 68:8-71:9
+    Source: 'tests/src/std_adapters.rs', lines 135:8-138:9
     Visibility: public -/
 @[rust_loop]
 def chunk_sum_loop0_loop0
@@ -284,7 +482,7 @@ def chunk_sum_loop0_loop0
     (total, i)
 
 /-- [std_adapters::chunk_sum]: loop body 0:
-    Source: 'tests/src/std_adapters.rs', lines 66:4-72:5
+    Source: 'tests/src/std_adapters.rs', lines 133:4-139:5
     Visibility: public -/
 @[rust_loop_body]
 def chunk_sum_loop0.body
@@ -300,7 +498,7 @@ def chunk_sum_loop0.body
     ok (cont (iter1, total1))
 
 /-- [std_adapters::chunk_sum]: loop 0:
-    Source: 'tests/src/std_adapters.rs', lines 66:4-72:5
+    Source: 'tests/src/std_adapters.rs', lines 133:4-139:5
     Visibility: public -/
 @[rust_loop]
 def chunk_sum_loop0
@@ -312,7 +510,7 @@ def chunk_sum_loop0
     (iter, total)
 
 /-- [std_adapters::chunk_sum]:
-    Source: 'tests/src/std_adapters.rs', lines 59:0-74:1
+    Source: 'tests/src/std_adapters.rs', lines 126:0-141:1
     Visibility: public -/
 def chunk_sum (bytes : Slice Std.U8) : Result (Option Std.U64) := do
   let (pairs, rest) ← core.slice.Slice.as_chunks 2#usize bytes
@@ -337,7 +535,7 @@ def chunk_sum (bytes : Slice Std.U8) : Result (Option Std.U64) := do
     core.option.FromResidual.from_residual Std.U64 residual
 
 /-- [std_adapters::increment]:
-    Source: 'tests/src/std_adapters.rs', lines 76:0-80:1
+    Source: 'tests/src/std_adapters.rs', lines 143:0-147:1
     Visibility: public -/
 def increment
   (value : Option Std.U64) : Result ((Option Unit) × (Option Std.U64)) := do
@@ -356,7 +554,7 @@ def increment
     ok (o1, value1)
 
 /-- [std_adapters::view]:
-    Source: 'tests/src/std_adapters.rs', lines 82:0-84:1 -/
+    Source: 'tests/src/std_adapters.rs', lines 149:0-151:1 -/
 def view
   {T : Type _} (coreconvertAsRefTSliceU64Inst : core.convert.AsRef T (Slice
   Std.U64)) (v : T) :
@@ -366,7 +564,7 @@ def view
   ok (Slice.len s)
 
 /-- [std_adapters::slices]:
-    Source: 'tests/src/std_adapters.rs', lines 87:0-99:1
+    Source: 'tests/src/std_adapters.rs', lines 154:0-166:1
     Visibility: public -/
 def slices : Result Unit := do
   let (o, x) ← increment (some 3#u64)
@@ -401,7 +599,7 @@ def slices : Result Unit := do
 #guard (slices).reducesTo ()
 
 /-- [std_adapters::minimum]:
-    Source: 'tests/src/std_adapters.rs', lines 111:0-113:1
+    Source: 'tests/src/std_adapters.rs', lines 178:0-180:1
     Visibility: public -/
 def minimum
   (value : Std.U64) :
@@ -413,7 +611,7 @@ def minimum
   ok (core.option.Option.unwrap_or o core.num.nonzero.NonZeroU64.MIN)
 
 /-- [std_adapters::padding]:
-    Source: 'tests/src/std_adapters.rs', lines 115:0-127:1
+    Source: 'tests/src/std_adapters.rs', lines 182:0-194:1
     Visibility: public -/
 def padding (x : Std.U64) (a : Std.U64) : Result Std.U64 := do
   let a1 ← minimum a
@@ -435,7 +633,7 @@ def padding (x : Std.U64) (a : Std.U64) : Result Std.U64 := do
       i - r
 
 /-- [std_adapters::sum]: loop body 0:
-    Source: 'tests/src/std_adapters.rs', lines 131:4-133:5
+    Source: 'tests/src/std_adapters.rs', lines 198:4-200:5
     Visibility: public -/
 @[rust_loop_body]
 def sum_loop.body
@@ -452,7 +650,7 @@ def sum_loop.body
     ok (cont (iter1, result1))
 
 /-- [std_adapters::sum]: loop 0:
-    Source: 'tests/src/std_adapters.rs', lines 131:4-133:5
+    Source: 'tests/src/std_adapters.rs', lines 198:4-200:5
     Visibility: public -/
 @[rust_loop]
 def sum_loop
@@ -464,30 +662,30 @@ def sum_loop
     (iter, result)
 
 /-- [std_adapters::sum]:
-    Source: 'tests/src/std_adapters.rs', lines 129:0-135:1
+    Source: 'tests/src/std_adapters.rs', lines 196:0-202:1
     Visibility: public -/
 def sum (xs : Array Std.U32 4#usize) : Result Std.U64 := do
   let iter ← core.array.iter.IntoIter.into_iter xs
   sum_loop iter 0#u64
 
 /-- [std_adapters::fits::{closure}]
-    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:31-205:62 -/
 @[reducible]
 def fits.closure := Option Std.U32
 
 /-- [std_adapters::fits::{closure}::{closure}]
-    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:51-205:61 -/
 @[reducible]
 def fits.closure.closure := Std.U32
 
 /-- [std_adapters::fits::{closure}::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}::{closure}<'_0, '_1>}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:51-205:61 -/
 def fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
   (c : fits.closure.closure) (tupled_args : Std.U32) : Result Bool := do
   ok (c = tupled_args)
 
 /-- Trait implementation: [std_adapters::fits::{closure}::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}::{closure}<'_0, '_1>}]
-    Source: 'tests/src/std_adapters.rs', lines 138:51-138:61 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:51-205:61 -/
 @[reducible]
 def fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
   core.ops.function.FnOnce fits.closure.closure Std.U32 Bool := {
@@ -496,7 +694,7 @@ def fits.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
 }
 
 /-- [std_adapters::fits::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}<'_0>}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:31-205:62 -/
 def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
   (c : fits.closure) (tupled_args : Std.U32) : Result Bool := do
   core.option.Option.map_or
@@ -504,7 +702,7 @@ def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
     tupled_args
 
 /-- Trait implementation: [std_adapters::fits::{impl core::ops::function::FnOnce<(u32,), bool> for std_adapters::fits::{closure}<'_0>}]
-    Source: 'tests/src/std_adapters.rs', lines 138:31-138:62 -/
+    Source: 'tests/src/std_adapters.rs', lines 205:31-205:62 -/
 @[reducible]
 def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
   core.ops.function.FnOnce fits.closure Std.U32 Bool := {
@@ -512,7 +710,7 @@ def fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
 }
 
 /-- [std_adapters::fits]:
-    Source: 'tests/src/std_adapters.rs', lines 137:0-139:1
+    Source: 'tests/src/std_adapters.rs', lines 204:0-206:1
     Visibility: public -/
 def fits (x : Std.I64) (y : Option Std.U32) : Result Bool := do
   let r ← core.convert.num.TryFromU32I64.try_from x
@@ -520,7 +718,7 @@ def fits (x : Std.I64) (y : Option Std.U32) : Result Bool := do
     fits.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool r y
 
 /-- [std_adapters::test_examples]:
-    Source: 'tests/src/std_adapters.rs', lines 142:0-154:1
+    Source: 'tests/src/std_adapters.rs', lines 209:0-221:1
     Visibility: public -/
 def test_examples : Result Unit := do
   let nz ← minimum 0#u64
@@ -554,7 +752,7 @@ def test_examples : Result Unit := do
 #guard (test_examples).reducesTo ()
 
 /-- [std_adapters::reverse_chunks]: loop body 0:
-    Source: 'tests/src/std_adapters.rs', lines 164:4-166:5
+    Source: 'tests/src/std_adapters.rs', lines 231:4-233:5
     Visibility: public -/
 @[rust_loop_body]
 def reverse_chunks_loop.body
@@ -577,7 +775,7 @@ def reverse_chunks_loop.body
                                back im1))
 
 /-- [std_adapters::reverse_chunks]: loop 0:
-    Source: 'tests/src/std_adapters.rs', lines 164:4-166:5
+    Source: 'tests/src/std_adapters.rs', lines 231:4-233:5
     Visibility: public -/
 @[rust_loop]
 def reverse_chunks_loop
@@ -591,7 +789,7 @@ def reverse_chunks_loop
     (iter, back)
 
 /-- [std_adapters::reverse_chunks]:
-    Source: 'tests/src/std_adapters.rs', lines 162:0-168:1
+    Source: 'tests/src/std_adapters.rs', lines 229:0-235:1
     Visibility: public -/
 def reverse_chunks
   (N : Std.Usize) (bytes : Slice Std.U8) : Result (Slice Std.U8) := do
@@ -606,7 +804,7 @@ def reverse_chunks
   ok (as_chunks_mut_back (chunks1, tail1))
 
 /-- [std_adapters::mutable_chunks]:
-    Source: 'tests/src/std_adapters.rs', lines 171:0-183:1
+    Source: 'tests/src/std_adapters.rs', lines 238:0-250:1
     Visibility: public -/
 def mutable_chunks : Result Unit := do
   let (s, _) ← lift (Array.to_slice_mut (Std.Array.empty Std.U8))
@@ -652,12 +850,12 @@ def mutable_chunks : Result Unit := do
 #guard (mutable_chunks).reducesTo ()
 
 /-- [std_adapters::stack_and_queue::{closure#2}]
-    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+    Source: 'tests/src/std_adapters.rs', lines 288:19-291:5 -/
 @[reducible]
 def stack_and_queue.closure_2 := Bool
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}::call_mut]:
-    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+    Source: 'tests/src/std_adapters.rs', lines 288:19-291:5 -/
 def
   stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
   (c : stack_and_queue.closure_2) (tupled_args : Std.U32) :
@@ -666,7 +864,7 @@ def
   ok (¬ (¬ c), ¬ c)
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+    Source: 'tests/src/std_adapters.rs', lines 288:19-291:5 -/
 def
   stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
   (c : stack_and_queue.closure_2) (i : Std.U32) : Result Bool := do
@@ -676,7 +874,7 @@ def
   ok b
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}]
-    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+    Source: 'tests/src/std_adapters.rs', lines 288:19-291:5 -/
 @[reducible]
 def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
   core.ops.function.FnOnce stack_and_queue.closure_2 Std.U32 Bool := {
@@ -685,7 +883,7 @@ def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
 }
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure#2}}]
-    Source: 'tests/src/std_adapters.rs', lines 221:19-224:5 -/
+    Source: 'tests/src/std_adapters.rs', lines 288:19-291:5 -/
 @[reducible]
 def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
   core.ops.function.FnMut stack_and_queue.closure_2 Std.U32 Bool := {
@@ -696,12 +894,12 @@ def stack_and_queue.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
 }
 
 /-- [std_adapters::stack_and_queue::{closure#1}]
-    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+    Source: 'tests/src/std_adapters.rs', lines 280:17-280:40 -/
 @[reducible]
 def stack_and_queue.closure_1 := Str
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+    Source: 'tests/src/std_adapters.rs', lines 280:17-280:40 -/
 def
   stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool.call_mut
   (c : stack_and_queue.closure_1) (tupled_args : Str) :
@@ -712,7 +910,7 @@ def
   ok (b, c)
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+    Source: 'tests/src/std_adapters.rs', lines 280:17-280:40 -/
 def
   stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool.call_once
   (c : stack_and_queue.closure_1) (s : Str) : Result Bool := do
@@ -722,7 +920,7 @@ def
   ok b
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}]
-    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+    Source: 'tests/src/std_adapters.rs', lines 280:17-280:40 -/
 @[reducible]
 def
   stack_and_queue.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3Shared0StrBool
@@ -732,7 +930,7 @@ def
 }
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_3 &'_0 str,), bool> for std_adapters::stack_and_queue::{closure#1}<'_0, '_1, '_2>}]
-    Source: 'tests/src/std_adapters.rs', lines 213:17-213:40 -/
+    Source: 'tests/src/std_adapters.rs', lines 280:17-280:40 -/
 @[reducible]
 def
   stack_and_queue.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3Shared0StrBool
@@ -744,12 +942,12 @@ def
 }
 
 /-- [std_adapters::stack_and_queue::{closure}]
-    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+    Source: 'tests/src/std_adapters.rs', lines 268:19-268:30 -/
 @[reducible]
 def stack_and_queue.closure := Unit
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}::call_mut]:
-    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+    Source: 'tests/src/std_adapters.rs', lines 268:19-268:30 -/
 def
   stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool.call_mut
   (c : stack_and_queue.closure) (tupled_args : Std.U32) :
@@ -758,7 +956,7 @@ def
   ok (tupled_args != 2#u32, c)
 
 /-- [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}::call_once]:
-    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+    Source: 'tests/src/std_adapters.rs', lines 268:19-268:30 -/
 def
   stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool.call_once
   (c : stack_and_queue.closure) (i : Std.U32) : Result Bool := do
@@ -768,7 +966,7 @@ def
   ok b
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnOnce<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}]
-    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+    Source: 'tests/src/std_adapters.rs', lines 268:19-268:30 -/
 @[reducible]
 def stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
   core.ops.function.FnOnce stack_and_queue.closure Std.U32 Bool := {
@@ -777,7 +975,7 @@ def stack_and_queue.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U32Bool :
 }
 
 /-- Trait implementation: [std_adapters::stack_and_queue::{impl core::ops::function::FnMut<(&'_0 u32,), bool> for std_adapters::stack_and_queue::{closure}}]
-    Source: 'tests/src/std_adapters.rs', lines 201:19-201:30 -/
+    Source: 'tests/src/std_adapters.rs', lines 268:19-268:30 -/
 @[reducible]
 def stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
   core.ops.function.FnMut stack_and_queue.closure Std.U32 Bool := {
@@ -788,7 +986,7 @@ def stack_and_queue.closure.Insts.CoreOpsFunctionFnMutTupleShared0U32Bool :
 }
 
 /-- [std_adapters::stack_and_queue]:
-    Source: 'tests/src/std_adapters.rs', lines 193:0-227:1
+    Source: 'tests/src/std_adapters.rs', lines 260:0-294:1
     Visibility: public -/
 def stack_and_queue : Result Unit := do
   let (o, entries) ← alloc.vec.Vec.pop (alloc.vec.Vec.new Std.U32)

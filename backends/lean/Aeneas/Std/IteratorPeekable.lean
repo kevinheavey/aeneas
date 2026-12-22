@@ -45,6 +45,22 @@ def core.iter.adapters.peekable.Peekable.peek {I Item : Type _}
     let (x, i) ← it.next s.iter
     ok (x, ⟨i, some x⟩)
 
+/-- An item which fails the test is peeked, and so is the end. -/
+@[expose, rust_fun
+  "core::iter::adapters::peekable::{core::iter::adapters::peekable::Peekable<@I, @Clause0_Item>}::next_if"]
+def core.iter.adapters.peekable.Peekable.next_if {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (pred : core.ops.function.FnOnce P Item Bool)
+    (s : core.iter.adapters.peekable.Peekable I Item) (p : P) :
+    Result (Option Item × core.iter.adapters.peekable.Peekable I Item) := do
+  let (x, t) ← core.iter.adapters.peekable.Peekable.next it s
+  match x with
+  | none => ok (none, { t with peeked := some none })
+  | some item =>
+    let take ← pred.call_once p item
+    if take then ok (some item, t)
+    else ok (none, { t with peeked := some (some item) })
+
 @[expose, rust_fun
   "core::iter::adapters::peekable::{core::iter::traits::iterator::Iterator<core::iter::adapters::peekable::Peekable<@I, @Clause0_Item>, @Clause0_Item>}::size_hint"]
 def core.iter.adapters.peekable.Peekable.size_hint {I Item : Type _}

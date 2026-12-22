@@ -25,6 +25,31 @@ pub fn sort(xs: &mut [u64]) {
     xs.sort_unstable();
 }
 
+pub fn sort_unique(xs: &mut Vec<usize>) {
+    xs.sort_unstable();
+    xs.dedup();
+}
+
+pub fn no_values(range: core::ops::Range<usize>) -> bool {
+    range.is_empty()
+}
+
+pub fn split(xs: &[u8], at: usize) -> Option<(&[u8], &[u8])> {
+    xs.split_at_checked(at)
+}
+
+pub fn array_is(xs: [u8; 2], ys: &[u8]) -> bool {
+    xs == *ys
+}
+
+pub fn array_ref_is(xs: [u8; 2], ys: &[u8]) -> bool {
+    xs == ys
+}
+
+pub fn next_below(xs: &mut core::iter::Peekable<core::array::IntoIter<u8, 3>>, end: u8) -> Option<u8> {
+    xs.next_if(|x| *x < end)
+}
+
 // Keep the generic call opaque, since distinct records can compare equal.
 pub fn sort_generic<T: Ord>(xs: &mut [T]) {
     xs.sort_unstable();
@@ -35,6 +60,48 @@ pub fn sort_numbers() {
     let mut xs = [7_u64, 1, 7, 0];
     sort(&mut xs);
     assert!(xs[0] == 0 && xs[1] == 1 && xs[2] == 7 && xs[3] == 7);
+}
+
+#[verify::test]
+pub fn sort_and_dedup() {
+    let mut xs = Vec::new();
+    xs.push(7_usize);
+    xs.push(1);
+    xs.push(7);
+    xs.push(1);
+    sort_unique(&mut xs);
+    assert!(xs.len() == 2 && xs[0] == 1 && xs[1] == 7);
+}
+
+#[verify::test]
+pub fn empty_ranges() {
+    assert!(no_values(3..3) && no_values(4..3) && !no_values(3..4));
+}
+
+#[verify::test]
+pub fn checked_splits() {
+    let xs = [1_u8, 2, 3];
+    assert!(split(&xs, 4).is_none());
+    let Some((left, right)) = split(&xs, 1) else { panic!() };
+    assert!(left.len() == 1 && right.len() == 2 && left[0] == 1 && right[0] == 2);
+}
+
+#[verify::test]
+pub fn array_and_slice() {
+    let long = [1_u8, 2, 3];
+    assert!(array_is([1, 2], &long[..2]) && array_ref_is([1, 2], &long[..2]));
+    assert!(!array_is([1, 2], &long) && !array_is([1, 3], &long[..2]));
+    assert!([1_u8, 3] != long[..2] && [1_u8, 3] != &long[..2]);
+}
+
+#[verify::test]
+pub fn conditional_next() {
+    let mut xs = [1_u8, 5, 2].into_iter().peekable();
+    assert!(next_below(&mut xs, 3) == Some(1));
+    assert!(next_below(&mut xs, 3) == None);
+    assert!(next_below(&mut xs, 6) == Some(5));
+    assert!(next_below(&mut xs, 6) == Some(2));
+    assert!(next_below(&mut xs, 6) == None);
 }
 
 #[verify::test]
