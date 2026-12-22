@@ -24,7 +24,6 @@ public import Aeneas.Std.Core.TupleEq
 public import Aeneas.Std.Scalar.WrappingOps.SignedAdd
 public import Aeneas.Std.MutAdapters
 public import Aeneas.Std.OwnedAdapters
-public import Aeneas.Std.Path
 public import Aeneas.Std.BorrowFilter
 public import Aeneas.Std.ParseInt
 public import Aeneas.Std.CharDigit

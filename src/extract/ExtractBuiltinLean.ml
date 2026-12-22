@@ -312,8 +312,6 @@ let lean_builtin_types =
       "std.collections.hash.set.HashSet"
       ~keep_params:(Some [ true; false; false ])
       ~kind:(KStruct [ ("keys", Some "keys") ]);
-    (* file: "Aeneas/Std/Path.lean", line: 10 *)
-    mk_type "std::path::PathBuf" "std.path.PathBuf";
   ]
 
 let lean_builtin_consts =

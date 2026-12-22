@@ -149,7 +149,6 @@ package «tests» {}
 @[default_target] lean_lib Paper
 @[default_target] lean_lib ParseInt
 @[default_target] lean_lib PartitionVec
-@[default_target] lean_lib PathTypes
 @[default_target] lean_lib Peekable
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
