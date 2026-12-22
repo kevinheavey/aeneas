@@ -204,8 +204,8 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
       let fixed_aids = InterpJoinCore.compute_fixed_abs_ids ctx0 ctx1 in
       let fixed_dids = ctx_get_dummy_var_ids ctx0 in
       let ctx1 =
-        InterpReduceCollapse.reduce_ctx config span ~with_abs_conts:false
-          (Loop loop_id) fixed_aids fixed_dids ctx1
+        InterpReduceCollapse.reduce_ctx config span ~merge_split:true
+          ~with_abs_conts:false (Loop loop_id) fixed_aids fixed_dids ctx1
       in
       (* Debug *)
       [%ltrace
@@ -326,8 +326,8 @@ let compute_loop_break_context (config : config) (span : Meta.span)
 
       (* Reduce the context - TODO: generalize so that we don't have to do this *)
       let break_ctx =
-        InterpReduceCollapse.reduce_ctx config span ~with_abs_conts:true
-          (Loop loop_id) fixed_aids fixed_dids break_ctx
+        InterpReduceCollapse.reduce_ctx config span ~merge_split:true
+          ~with_abs_conts:true (Loop loop_id) fixed_aids fixed_dids break_ctx
       in
       [%ltrace
         "break_ctx after reduce:\n"

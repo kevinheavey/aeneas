@@ -316,6 +316,7 @@ val loop_join_origin_with_continue_ctxs :
     - input abstractions
     - the continuation function which generates the symbolic AST *)
 val match_ctx_with_target :
+  ?in_loop:bool ->
   config ->
   Meta.span ->
   abs_kind ->

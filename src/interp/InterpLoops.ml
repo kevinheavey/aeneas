@@ -210,8 +210,8 @@ let eval_loop_symbolic_synthesize_loop_body (config : config) (span : span)
 
             (* Reduce the context - TODO: generalize the join so that we don't need to do this *)
             let ctx =
-              InterpReduceCollapse.reduce_ctx config span ~with_abs_conts:true
-                WithCont fixed_aids fixed_dids ctx
+              InterpReduceCollapse.reduce_ctx config span ~merge_split:true
+                ~with_abs_conts:true WithCont fixed_aids fixed_dids ctx
             in
             [%ltrace "- ctx after reduce_ctx:\n" ^ eval_ctx_to_string ctx];
 

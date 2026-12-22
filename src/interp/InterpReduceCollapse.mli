@@ -51,6 +51,7 @@ val reduce_ctx :
   config ->
   Meta.span ->
   ?sequence:(abs_id * abs_id * abs_id) list ref option ->
+  merge_split:bool ->
   with_abs_conts:bool ->
   abs_kind ->
   AbsId.Set.t ->

@@ -2486,3 +2486,23 @@ let normalize_symbolic_proj (regions : region_set) (proj : symbolic_proj) :
   let { sv_id; proj_ty } : symbolic_proj = proj in
   let norm_proj_ty = normalize_proj_ty regions proj_ty in
   { sv_id; norm_proj_ty }
+
+(** Check whether the regions projected by some normalized projection types
+    cover the regions projected by [ty]. The types must be equal up to their
+    regions. *)
+let norm_proj_tys_cover (tys : norm_proj_ty list) (ty : norm_proj_ty) : bool =
+  let projected (ty : norm_proj_ty) : bool list =
+    List.map (fun r -> r <> RErased) (ty_list_regions ty)
+  in
+  let target = projected ty in
+  let covered =
+    List.fold_left
+      (fun covered ty ->
+        let regions = projected ty in
+        if List.length regions = List.length covered then
+          List.map2 ( || ) covered regions
+        else covered)
+      (List.map (fun _ -> false) target)
+      tys
+  in
+  List.for_all2 (fun target covered -> covered || not target) target covered

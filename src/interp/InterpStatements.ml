@@ -1203,8 +1203,8 @@ and eval_switch_with_join (config : config) (span : Meta.span)
     let match_ctx (ctx : eval_ctx) : SA.expr =
       (* Match the contexts with the joined context to determine the output of the branch *)
       let (_, ctx, output_values, output_abs), cf =
-        InterpJoin.match_ctx_with_target config span WithCont fixed_aids
-          fixed_dids output_abs_ids output_svalue_ids
+        InterpJoin.match_ctx_with_target ~in_loop:false config span WithCont
+          fixed_aids fixed_dids output_abs_ids output_svalue_ids
           ~recoverable:!Config.recover_joins joined_ctx ctx
       in
 

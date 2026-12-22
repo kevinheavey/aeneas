@@ -2034,6 +2034,43 @@ let merge_abs_conts (span : Meta.span) (ctx : eval_ctx) ~(with_abs_conts : bool)
         Some (merge_abs_conts_aux span ctx abs0 abs1 cont0 cont1)
       else None
 
+(** Simplify the duplicated shared projectors in the avalues of a region
+    abstraction owning the regions [owned].
+
+    When merging two abstractions, projections of the same symbolic value which
+    used to be disjoint may become the same:
+    {[
+      abs@0 { proj_loans (s : S<'a, 'b>) } // projects 'a
+      abs@1 { proj_loans (s : S<'a, 'b>) } // projects 'b
+        ~~>
+      abs@2 { proj_loans (s : S<'a, 'b>) } // projects 'a and 'b
+    ]}
+
+    We only do so if the projections don't contain mutable borrows. *)
+let simplify_duplicated_shared_projs (ctx : eval_ctx) (owned : region_set)
+    (avalues : tavalue list) : tavalue list =
+  let seen = ref [] in
+  let check is_loan pm (proj : symbolic_proj) =
+    if
+      ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos owned
+        proj.proj_ty
+    then true
+    else
+      let key = (is_loan, pm, normalize_symbolic_proj owned proj) in
+      if List.mem key !seen then false
+      else (
+        seen := key :: !seen;
+        true)
+  in
+  let keep_avalue (av : tavalue) : bool =
+    match av.value with
+    | ASymbolic (pm, AProjLoans { proj; consumed = []; borrows = [] }) ->
+        check true pm proj
+    | ASymbolic (pm, AProjBorrows { proj; loans = [] }) -> check false pm proj
+    | _ -> true
+  in
+  List.filter keep_avalue avalues
+
 (** Auxiliary function.
 
     Merge two abstractions into one, without updating the context. *)
@@ -2120,6 +2157,10 @@ let merge_abstractions (span : Meta.span) (abs_kind : abs_kind)
     "avalues after merging the loans from the left with the borrows from the \
      right:\n"
     ^ String.concat "\n" (List.map (tavalue_to_string ctx) avalues)];
+
+  (* The regions of the two abstractions get merged: some projections which
+     were disjoint may now be the same *)
+  let avalues = simplify_duplicated_shared_projs ctx regions.owned avalues in
 
   (* Phase 3: we now remove markers, by merging pairs of the same element with
      different markers into one element. To do so, we linearly traverse the list

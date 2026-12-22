@@ -1118,8 +1118,8 @@ let loop_join_origin_with_continue_ctxs (config : config) (span : Meta.span)
 
     (* Reduce the context we want to add to the join *)
     let ctx =
-      reduce_ctx config span ~with_abs_conts:false (Loop loop_id) fixed_aids
-        fixed_dids ctx
+      reduce_ctx config span ~merge_split:true ~with_abs_conts:false
+        (Loop loop_id) fixed_aids fixed_dids ctx
     in
     [%ltrace
       "simplify: after reduce:\n" ^ eval_ctx_to_string ~span:(Some span) ctx];
@@ -1163,8 +1163,8 @@ let loop_join_break_ctxs (config : config) (span : Meta.span)
 
     (* Reduce the context we want to add to the join *)
     let ctx =
-      reduce_ctx config span ~with_abs_conts:false (Loop loop_id) fixed_aids
-        fixed_dids ctx
+      reduce_ctx config span ~merge_split:true ~with_abs_conts:false
+        (Loop loop_id) fixed_aids fixed_dids ctx
     in
     [%ltrace
       "prepare_ctx: after reduce:\n" ^ eval_ctx_to_string ~span:(Some span) ctx];
@@ -1244,8 +1244,12 @@ let loop_join_break_ctxs (config : config) (span : Meta.span)
 
         (* Reduce (it helps matching afterwards) *)
         joined_ctx :=
-          reduce_ctx config span ~with_abs_conts fresh_abs_kind fixed_aids
-            fixed_dids !joined_ctx;
+          reduce_ctx config span
+            ~merge_split:
+              (match fresh_abs_kind with
+              | Loop _ -> true
+              | _ -> false)
+            ~with_abs_conts fresh_abs_kind fixed_aids fixed_dids !joined_ctx;
         [%ltrace
           "join_one: after last reduce:\n"
           ^ eval_ctx_to_string ~span:(Some span) !joined_ctx];
@@ -1413,7 +1417,10 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
 
   (ctx, cc)
 
-let match_ctx_with_target (config : config) (span : Meta.span)
+(** [in_loop]: [true] if we match with a context which comes from a loop (either
+    its fixed point or its exit), [false] if it comes from joining the branches
+    of a switch. *)
+let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
     (fresh_abs_kind : abs_kind) (fixed_aids : AbsId.Set.t)
     (fixed_dids : DummyVarId.Set.t) (input_abs : AbsId.id list)
     (input_svalues : SymbolicValueId.id list) ~(recoverable : bool)
@@ -1479,8 +1486,8 @@ let match_ctx_with_target (config : config) (span : Meta.span)
 
   (* Reduce the context - TODO: generalize the join so that we don't need to do this *)
   let tgt_ctx =
-    reduce_ctx config span ~with_abs_conts:true fresh_abs_kind fixed_aids
-      fixed_dids tgt_ctx
+    reduce_ctx config span ~merge_split:in_loop ~with_abs_conts:true
+      fresh_abs_kind fixed_aids fixed_dids tgt_ctx
   in
   [%ltrace "- tgt_ctx after reduce_ctx:\n" ^ eval_ctx_to_string tgt_ctx];
 

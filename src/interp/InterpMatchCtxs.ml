@@ -1452,8 +1452,15 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
            ]}
         *)
         (* Introduce one region abstraction per region appearing in the symbolic value *)
+        (* The two values may not identify the same regions: [s0] may have type
+           [S<'0, '0>], for instance if it was returned by a function whose
+           signature uses the same lifetime twice, while [s1] has type
+           [S<'2, '3>]. Identify the regions which are equal on either side, so
+           that the projections below cover whole loan projections in both
+           environments (several of them, in the case of [s1]). *)
         let fresh_regions, proj_ty =
-          ty_refresh_regions (Some span) ctx0.fresh_region_id sv0.sv_ty
+          ty_refresh_regions (Some span) ctx0.fresh_region_id
+            (ty_unify_free_regions sv0.sv_ty sv1.sv_ty)
         in
         let svj =
           add_fresh_symbolic_value ctx0 proj_ty

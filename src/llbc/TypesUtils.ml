@@ -342,6 +342,81 @@ let ty_refresh_regions (span : Meta.span option)
   let ty = visitor#visit_ty () ty in
   (List.rev !fresh_regions, ty)
 
+(** List the regions of a type in a fixed order (binding occurrences are
+    ignored). Two types which are equal up to their regions give lists of the
+    same length, whose elements correspond to each other. *)
+let ty_list_regions (ty : ty) : region list =
+  let regions = ref [] in
+  let visitor =
+    object
+      inherit [_] iter_ty
+      method! visit_region_param _ _ = ()
+      method! visit_region _ r = regions := r :: !regions
+    end
+  in
+  visitor#visit_ty () ty;
+  List.rev !regions
+
+(** Identify the free regions of [ty0] which have to be equal for the type to
+    generalize both [ty0] and [ty1].
+
+    For instance, if [ty0] is [S<'a, 'b>] and [ty1] is [S<'c, 'c>], we return
+    [S<'a, 'a>]. If we kept two regions we would split the borrows that [ty1]
+    puts in a single region.
+
+    We leave [ty0] unchanged if the types differ by more than their free
+    regions. *)
+let ty_unify_free_regions (ty0 : ty) (ty1 : ty) : ty =
+  let regions0 = ty_list_regions ty0 in
+  let regions1 = ty_list_regions ty1 in
+  let is_free = function
+    | RVar (Free _) -> true
+    | _ -> false
+  in
+  if
+    List.length regions0 <> List.length regions1
+    || not
+         (List.for_all2
+            (fun r0 r1 -> is_free r0 = is_free r1)
+            regions0 regions1)
+  then ty0
+  else
+    (* Merge the classes until the class of a region of [ty1] is unique *)
+    let subst = ref RegionId.Map.empty in
+    let get rid =
+      Option.value ~default:rid (RegionId.Map.find_opt rid !subst)
+    in
+    let classes = ref RegionId.Map.empty in
+    List.iter2
+      (fun r0 r1 ->
+        match (r0, r1) with
+        | RVar (Free r0), RVar (Free r1) -> (
+            match RegionId.Map.find_opt r1 !classes with
+            | None -> classes := RegionId.Map.add r1 r0 !classes
+            | Some r0' ->
+                let target = get r0' in
+                let source = get r0 in
+                if source <> target then
+                  subst :=
+                    RegionId.Map.add source target
+                      (RegionId.Map.map
+                         (fun r -> if r = source then target else r)
+                         !subst))
+        | _ -> ())
+      regions0 regions1;
+    let visitor =
+      object
+        inherit [_] map_ty
+        method! visit_region_param _ rp = rp
+
+        method! visit_RVar _ var =
+          match var with
+          | Free rid -> RVar (Free (get rid))
+          | Bound _ -> RVar var
+      end
+    in
+    visitor#visit_ty () ty0
+
 let ety_has_nested_borrows (span : Meta.span option)
     (infos : TypesAnalysis.type_infos) (ty : ty) : bool =
   (* FIXME: The analysis currently only works on types with regions - erased types are

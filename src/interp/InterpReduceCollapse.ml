@@ -100,6 +100,21 @@ let get_non_marked_shared_loans span (ctx : eval_ctx) :
   collect_loans#visit_eval_ctx RegionSet.empty ctx;
   (!non_marked_loans, !non_marked_projs)
 
+(** Check whether a set of loan projections covers a projection of borrows.
+
+    The loans of a symbolic value may be split between several abstractions, for
+    instance if it was returned by a function whose signature uses several
+    lifetimes, while a join put the corresponding borrows in one region. *)
+let shared_proj_is_covered (loans : NormSymbProj.Set.t) (proj : norm_symb_proj)
+    : bool =
+  NormSymbProj.Set.mem proj loans
+  || norm_proj_tys_cover
+       (List.filter_map
+          (fun (p : norm_symb_proj) ->
+            if p.sv_id = proj.sv_id then Some p.norm_proj_ty else None)
+          (NormSymbProj.Set.elements loans))
+       proj.norm_proj_ty
+
 type borrow_or_proj = Borrow of borrow_id | Proj of region_set * symbolic_proj
 
 (** Attempts to eliminate remaining markers over shared borrows.
@@ -156,7 +171,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                   let nproj = normalize_symbolic_proj regions proj in
                   if
                     pm <> PNone
-                    && NormSymbProj.Set.mem nproj non_marked_loan_projs
+                    && shared_proj_is_covered non_marked_loan_projs nproj
                   then PNone
                   else pm
                 in
@@ -197,7 +212,9 @@ let eliminate_shared_borrow_markers (span : Meta.span)
             [%ldebug "Found symbolic borrow proj:\n" ^ tavalue_to_string ctx av];
             let pm =
               let nproj = normalize_symbolic_proj regions proj in
-              if pm <> PNone && NormSymbProj.Set.mem nproj non_marked_loan_projs
+              if
+                pm <> PNone
+                && shared_proj_is_covered non_marked_loan_projs nproj
               then (
                 (* Register the fact that we need to introduce a new shared borrow *)
                 let pm' =
@@ -206,9 +223,8 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                   | PLeft -> PRight
                   | PRight -> PLeft
                 in
-                let _, ty, _ = ty_get_ref av.ty in
                 shared_borrows :=
-                  (aid, i + !offset, pm', Proj (regions, proj), ty)
+                  (aid, i + !offset, pm', Proj (regions, proj), av.ty)
                   :: !shared_borrows;
                 offset := !offset + 1;
                 PNone)
@@ -576,6 +592,88 @@ let repeat_iter_borrows_merge (span : Meta.span) (fixed_abs_ids : AbsId.Set.t)
   in
   explore_merge ctx
 
+(** Merge the abstractions which split a shared projection.
+
+    We may join a symbolic value of type [S<'a, 'a>] with a value of type
+    [S<'b, 'c>] (see [match_symbolic_values]). The borrows of the second value
+    are then in a single region, while its loans are in two regions:
+    {[
+      abs@0 { proj_loans (s : S<'b, 'c>) }  // projects 'b
+      abs@1 { proj_loans (s : S<'b, 'c>) }  // projects 'c
+      abs@2 { proj_borrows (s : S<'d, 'd>) }
+    ]}
+    In the other direction, if we use a value coming from such a join as the
+    input of a function, its loans are in one region and its borrows in several.
+
+    Reducing and collapsing the environment requires that the loans and the
+    borrows project the same regions: we first merge the abstractions containing
+    the parts, that is [abs@0] and [abs@1] above. This is always sound: it only
+    adds constraints between the regions.
+
+    We only do so for projections which don't contain mutable borrows, and if
+    the parts cover the whole projection. If there are markers, we ignore the
+    projections without markers (see {!reduce_ctx_with_markers}). *)
+let merge_split_shared_projs (span : Meta.span) (fixed_abs_ids : AbsId.Set.t)
+    (fresh_abs_kind : abs_kind) ~(with_abs_conts : bool)
+    (sequence : (abs_id * abs_id * abs_id) list ref option)
+    (merge_funs : merge_duplicates_funcs option) (ctx : eval_ctx) : eval_ctx =
+  let with_markers = merge_funs <> None in
+  let is_shared (ctx : eval_ctx) (ty : norm_proj_ty) =
+    not
+      (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+         (RegionSet.singleton (RVar (Free RegionId.zero)))
+         ty)
+  in
+  (* Iterate over the borrow projectors, then over the loan projectors *)
+  let iter (ctx : ctx_with_info) f =
+    let { borrow_proj_to_abs = borrows; loan_proj_to_abs = loans; _ } =
+      ctx.info
+    in
+    MarkedNormSymbProj.Map.iter (fun proj _ -> f (proj, loans)) borrows;
+    MarkedNormSymbProj.Map.iter (fun proj _ -> f (proj, borrows)) loans
+  in
+  let policy (ctx : ctx_with_info)
+      ((whole, parts) :
+        marked_norm_symb_proj * AbsId.Set.t MarkedNormSymbProj.Map.t) =
+    if
+      (with_markers && whole.pm = PNone)
+      || MarkedNormSymbProj.Map.mem whole parts
+      || not (is_shared ctx.ctx whole.norm_proj_ty)
+    then None
+    else
+      let parts =
+        MarkedNormSymbProj.Map.bindings parts
+        |> List.filter (fun ((part : marked_norm_symb_proj), _) ->
+               part.pm = whole.pm && part.sv_id = whole.sv_id
+               && norm_proj_tys_cover [ whole.norm_proj_ty ] part.norm_proj_ty)
+      in
+      let tys =
+        List.map
+          (fun ((part : marked_norm_symb_proj), _) -> part.norm_proj_ty)
+          parts
+      in
+      if not (norm_proj_tys_cover tys whole.norm_proj_ty) then None
+      else
+        let ids =
+          List.fold_left
+            (fun ids (_, ids') -> AbsId.Set.union ids ids')
+            AbsId.Set.empty parts
+        in
+        match AbsId.Set.elements ids with
+        | id0 :: id1 :: _ ->
+            (* When merging, we simplify the loans of the first abstraction
+               with the borrows of the second one. Swap them if needed (see
+               [swap_abs] in {!collapse_ctx_collapse}). *)
+            let borrows0 = AbsId.Map.find id0 ctx.info.abs_to_borrow_projs in
+            let loans1 = AbsId.Map.find id1 ctx.info.abs_to_loan_projs in
+            if MarkedNormSymbProj.Set.disjoint borrows0 loans1 then
+              Some (id0, id1)
+            else Some (id1, id0)
+        | _ -> None
+  in
+  repeat_iter_borrows_merge span fixed_abs_ids fresh_abs_kind ~can_end:true
+    ~with_abs_conts sequence merge_funs iter policy ctx
+
 let convert_fresh_dummy_values_to_abstractions (span : Meta.span)
     (fresh_abs_kind : abs_kind) (fixed_dids : DummyVarId.Set.t)
     (ctx0 : eval_ctx) : eval_ctx =
@@ -699,7 +797,7 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
     (sequence : (abs_id * abs_id * abs_id) list ref option)
     ~(with_abs_conts : bool) (span : Meta.span) (fresh_abs_kind : abs_kind)
     (fixed_abs_ids : AbsId.Set.t) ?(fixed_dids : DummyVarId.Set.t option = None)
-    (ctx0 : eval_ctx) : eval_ctx =
+    ?(merge_split : bool = true) (ctx0 : eval_ctx) : eval_ctx =
   (* Debug *)
   [%ltrace "- ctx0:\n" ^ eval_ctx_to_string ~span:(Some span) ctx0];
 
@@ -716,6 +814,14 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
     | Some fixed_dids ->
         convert_fresh_dummy_values_to_abstractions span fresh_abs_kind
           fixed_dids ctx
+  in
+
+  (* Make sure the loans and the borrows project the same regions *)
+  let ctx =
+    if merge_split then
+      merge_split_shared_projs span fixed_abs_ids fresh_abs_kind ~with_abs_conts
+        sequence merge_funs ctx
+    else ctx
   in
 
   (*
@@ -836,10 +942,15 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
   (* Return the new context *)
   ctx
 
-(** reduce_ctx can only be called in a context with no markers *)
+(** reduce_ctx can only be called in a context with no markers.
+
+    [merge_split]: if [true], use {!merge_split_shared_projs}. We need it when
+    computing loop fixed points and matching contexts with them, but it can
+    prevent us from ending borrows independently of each other: we should not
+    use it elsewhere. *)
 let reduce_ctx config (span : Meta.span)
     ?(sequence : (abs_id * abs_id * abs_id) list ref option = None)
-    ~(with_abs_conts : bool) (fresh_abs_kind : abs_kind)
+    ~(merge_split : bool) ~(with_abs_conts : bool) (fresh_abs_kind : abs_kind)
     (fixed_abs_ids : AbsId.Set.t) (fixed_dids : DummyVarId.Set.t)
     (ctx : eval_ctx) : eval_ctx =
   (* Simplify the context *)
@@ -849,7 +960,7 @@ let reduce_ctx config (span : Meta.span)
   (* Reduce *)
   let ctx =
     reduce_ctx_with_markers None sequence span ~with_abs_conts fresh_abs_kind
-      fixed_abs_ids ~fixed_dids:(Some fixed_dids) ctx
+      fixed_abs_ids ~fixed_dids:(Some fixed_dids) ~merge_split ctx
   in
   eliminate_shared_loans span ctx
 
@@ -1411,7 +1522,7 @@ let add_shared_borrows (span : Meta.span)
           | Proj (regions', proj) ->
               [%sanity_check] span
                 (let proj = normalize_symbolic_proj abs.regions.owned proj in
-                 NormSymbProj.Set.mem proj loan_projs);
+                 shared_proj_is_covered loan_projs proj);
               (* Substitute the regions with the one we picked *)
               let proj_ty =
                 let visitor =
