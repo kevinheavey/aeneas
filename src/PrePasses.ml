@@ -3604,6 +3604,136 @@ let remove_unused_closures (closures : TypeDeclId.TreeSet.t) (crate : crate) :
   in
   remove_closures crate
 
+(** Move declarations so that the functions in [callers] come after the ones
+    they now use.
+
+    When a pass introduces a call to a function, this function may be declared
+    after the caller. [callers] maps the callers to the functions they now call.
+    We only move those functions, together with what they depend on. The
+    declaration groups omit the items which were not used before: add them if
+    necessary. *)
+let reorder_new_callees (callers : FunDeclId.TreeSet.t FunDeclId.TreeMap.t)
+    (crate : crate) : crate =
+  let items (g : declaration_group) : item_id list =
+    let ids mk = function
+      | NonRecGroup id -> [ mk id ]
+      | RecGroup ids -> List.map mk ids
+    in
+    match g with
+    | TypeGroup g -> ids (fun id -> IdType id) g
+    | FunGroup g -> ids (fun id -> IdFun id) g
+    | GlobalGroup g -> ids (fun id -> IdGlobal id) g
+    | TraitDeclGroup g -> ids (fun id -> IdTraitDecl id) g
+    | TraitImplGroup g -> ids (fun id -> IdTraitImpl id) g
+    | MixedGroup g -> ids (fun id -> id) g
+  in
+  let dependencies (item : item_id) : item_id list =
+    let deps = ref [] in
+    let add id = deps := id :: !deps in
+    let visitor =
+      object
+        inherit [_] iter_crate
+
+        (* The source of a method mentions the implementation, which itself
+           comes after the method *)
+        method! visit_fun_source _ _ = ()
+        method! visit_type_decl_id _ id = add (IdType id)
+        method! visit_fun_decl_id _ id = add (IdFun id)
+        method! visit_global_decl_id _ id = add (IdGlobal id)
+        method! visit_trait_decl_id _ id = add (IdTraitDecl id)
+        method! visit_trait_impl_id _ id = add (IdTraitImpl id)
+      end
+    in
+    (match item with
+    | IdType id ->
+        Option.iter
+          (visitor#visit_type_decl ())
+          (TypeDecls.find_opt id crate.type_decls)
+    | IdFun id ->
+        Option.iter
+          (visitor#visit_fun_decl ())
+          (FunDecls.find_opt id crate.fun_decls)
+    | IdGlobal id ->
+        Option.iter
+          (visitor#visit_global_decl ())
+          (GlobalDecls.find_opt id crate.global_decls)
+    | IdTraitDecl id ->
+        Option.iter
+          (visitor#visit_trait_decl ())
+          (TraitDecls.find_opt id crate.trait_decls)
+    | IdTraitImpl id ->
+        Option.iter
+          (visitor#visit_trait_impl ())
+          (TraitImpls.find_opt id crate.trait_impls));
+    List.rev !deps
+  in
+  let exists (item : item_id) : bool =
+    match item with
+    | IdType id -> Option.is_some (TypeDecls.find_opt id crate.type_decls)
+    | IdFun id -> Option.is_some (FunDecls.find_opt id crate.fun_decls)
+    | IdGlobal id -> Option.is_some (GlobalDecls.find_opt id crate.global_decls)
+    | IdTraitDecl id ->
+        Option.is_some (TraitDecls.find_opt id crate.trait_decls)
+    | IdTraitImpl id ->
+        Option.is_some (TraitImpls.find_opt id crate.trait_impls)
+  in
+  let reorder (groups : declaration_group list) : declaration_group list =
+    let groups = Array.of_list groups in
+    let positions = Hashtbl.create 16 in
+    Array.iteri
+      (fun i g ->
+        List.iter (fun id -> Hashtbl.replace positions id i) (items g))
+      groups;
+    let visited = Array.make (Array.length groups) false in
+    let sorted = ref [] in
+    let added = Hashtbl.create 16 in
+    let rec emit_item (id : item_id) =
+      match Hashtbl.find_opt positions id with
+      | Some i when not visited.(i) ->
+          visited.(i) <- true;
+          List.iter
+            (fun id -> List.iter emit_item (dependencies id))
+            (items groups.(i));
+          sorted := groups.(i) :: !sorted
+      | Some _ -> ()
+      | None ->
+          if exists id && not (Hashtbl.mem added id) then (
+            Hashtbl.add added id ();
+            let deps = dependencies id in
+            List.iter emit_item deps;
+            let group mk id =
+              if List.mem (mk id) deps then RecGroup [ id ] else NonRecGroup id
+            in
+            let group =
+              match id with
+              | IdType id -> TypeGroup (group (fun id -> IdType id) id)
+              | IdFun id -> FunGroup (group (fun id -> IdFun id) id)
+              | IdGlobal id -> GlobalGroup (group (fun id -> IdGlobal id) id)
+              | IdTraitDecl id ->
+                  TraitDeclGroup (group (fun id -> IdTraitDecl id) id)
+              | IdTraitImpl id ->
+                  TraitImplGroup (group (fun id -> IdTraitImpl id) id)
+            in
+            sorted := group :: !sorted)
+    in
+    Array.iteri
+      (fun i g ->
+        if not visited.(i) then (
+          visited.(i) <- true;
+          List.iter
+            (function
+              | IdFun id ->
+                  FunDeclId.TreeMap.find_opt id callers
+                  |> Option.iter
+                       (FunDeclId.TreeSet.iter (fun id -> emit_item (IdFun id)))
+              | _ -> ())
+            (items g);
+          sorted := g :: !sorted))
+      groups;
+    List.rev !sorted
+  in
+  { crate with declarations = Option.map reorder crate.declarations }
+
 (** Replace the calls to [Iterator::for_each] with loops.
 
     {[
@@ -3716,6 +3846,98 @@ let inline_for_each (crate : crate) : crate =
           generics.trait_refs
       in
 
+      (* Charon only translates the methods which are used: if [next] is missing
+         from an implementation of the standard library, declare it. We deduce
+         its signature from the trait. *)
+      let declared = ref FunDeclId.TreeMap.empty in
+      let declare_next (impl : trait_impl) (id : trait_method_id)
+          (bound : fun_decl_ref binder) : unit =
+        let next = bound.binder_value.id in
+        match FunDeclId.Map.find_opt next crate.fun_decls with
+        | Some (Ok _) -> ()
+        | Some (Error { name; reason = NotUsed })
+          when not impl.item_meta.is_local ->
+            let self, item =
+              match impl.impl_trait.generics.types with
+              | [ self; item ] -> (self, item)
+              | _ -> raise Unsupported
+            in
+            let params = impl.generics in
+            let borrow =
+              match bound.binder_params with
+              | {
+               regions = [ r ];
+               types = [];
+               const_generics = [];
+               trait_clauses = [];
+               _;
+              } ->
+                  {
+                    r with
+                    index = RegionId.of_int (List.length params.regions);
+                  }
+              | _ -> raise Unsupported
+            in
+            let region (r : region_param) = RVar (Free r.index) in
+            let outlives =
+              List.map
+                (fun (r : region_param) ->
+                  {
+                    binder_regions = [];
+                    outlives = [];
+                    binder_value = (region r, region borrow);
+                  })
+                params.regions
+            in
+            let decl : fun_decl =
+              {
+                def_id = next;
+                item_meta =
+                  {
+                    impl.item_meta with
+                    name;
+                    opacity = ItemOpaque;
+                    lang_item = None;
+                    diagnostic_item = None;
+                  };
+                generics =
+                  {
+                    params with
+                    regions = params.regions @ [ borrow ];
+                    outlives = params.outlives @ outlives;
+                  };
+                signature =
+                  {
+                    is_unsafe = false;
+                    abi = RustcExternAbiRust;
+                    is_variadic = false;
+                    inputs = [ TRef (region borrow, self, RMut) ];
+                    output =
+                      TAdt
+                        {
+                          id = option_decl.def_id;
+                          generics =
+                            { empty_generic_args with types = [ item ] };
+                          builtin = None;
+                        };
+                  };
+                src =
+                  TraitImplFun
+                    ( {
+                        id = impl.def_id;
+                        generics =
+                          generic_args_of_params impl.item_meta.span params;
+                      },
+                      impl.impl_trait,
+                      id,
+                      false );
+                body = OpaqueBody;
+              }
+            in
+            declared := FunDeclId.TreeMap.add next decl !declared
+        | _ -> raise Unsupported
+      in
+
       (* If a function is [for_each], return the function to use for [next] *)
       let next_of_for_each (fresh_region : unit -> region) (f : fn_ptr) :
           fn_ptr option =
@@ -3732,6 +3954,7 @@ let inline_for_each (crate : crate) : crate =
           if not impl.item_meta.is_local then check_args r.generics;
           let id = next_id () in
           let bound = unwrap (TraitMethodId.Map.find_opt id impl.methods) in
+          declare_next impl id bound;
           let next =
             unwrap
               (Charon.Substitute.lookup_and_subst_trait_impl_method impl id
@@ -3789,9 +4012,11 @@ let inline_for_each (crate : crate) : crate =
 
       (* The closures we inlined *)
       let inlined = ref TypeDeclId.TreeSet.empty in
+      (* The functions we now call *)
+      let callees = ref FunDeclId.TreeMap.empty in
 
-      let update_body (fun_decls : fun_decl FunDecls.t) (body : expr_body) :
-          expr_body option =
+      let update_body (fun_decls : fun_decl FunDecls.t) (caller : fun_decl_id)
+          (body : expr_body) : expr_body option =
         let changed = ref false in
         let num_regions = ref body.bound_body_regions in
         let fresh_region () : region =
@@ -4252,6 +4477,17 @@ let inline_for_each (crate : crate) : crate =
                           let before =
                             inline_call before st call dest unwind next
                           in
+                          (match next.kind with
+                          | Fun id ->
+                              callees :=
+                                FunDeclId.TreeMap.update caller
+                                  (fun ids ->
+                                    Some
+                                      (FunDeclId.TreeSet.add id
+                                         (Option.value ids
+                                            ~default:FunDeclId.TreeSet.empty)))
+                                  !callees
+                          | _ -> ());
                           go (List.rev before) ss
                     with Unsupported ->
                       let r, l, e = saved in
@@ -4296,7 +4532,7 @@ let inline_for_each (crate : crate) : crate =
             (fun (f : fun_decl) ->
               match f.body with
               | StructuredBody body -> (
-                  match update_body fun_decls body with
+                  match update_body fun_decls f.def_id body with
                   | None -> f
                   | Some body ->
                       changed := true;
@@ -4308,7 +4544,27 @@ let inline_for_each (crate : crate) : crate =
       in
       let fun_decls = update_decls crate.fun_decls in
       if TypeDeclId.TreeSet.is_empty !inlined then crate
-      else remove_unused_closures !inlined { crate with fun_decls }
+      else
+        let used =
+          FunDeclId.TreeMap.fold
+            (fun _ -> FunDeclId.TreeSet.union)
+            !callees FunDeclId.TreeSet.empty
+        in
+        let declared =
+          FunDeclId.TreeMap.filter
+            (fun id _ -> FunDeclId.TreeSet.mem id used)
+            !declared
+          |> FunDeclId.TreeMap.bindings
+        in
+        let fun_decls =
+          FunDeclId.Map.bindings fun_decls
+          |> List.filter (fun (id, _) -> not (List.mem_assoc id declared))
+          |> List.append (List.map (fun (id, d) -> (id, Ok d)) declared)
+          |> FunDeclId.Map.of_list
+        in
+        { crate with fun_decls }
+        |> remove_unused_closures !inlined
+        |> reorder_new_callees !callees
   | _ -> crate
 
 let closure_regions (fields : field list) (params : generic_params) =
