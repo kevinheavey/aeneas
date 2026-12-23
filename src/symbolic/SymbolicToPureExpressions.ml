@@ -1653,29 +1653,37 @@ and translate_intro_symbolic (ectx : C.eval_ctx) (p : S.mplace option)
         let generics = ctx_translate_fwd_generic_args ctx generics in
         let func = Fun (FromLlbc (id, None)) in
         let qualif = Qualif { id = FunOrOp func; generics } in
-        let ty =
+        let sg =
           match kind with
           | T.Fun _ ->
-              let sg =
-                [%unwrap_with_span] ctx.span
-                  (lookup_fn_ptr_sig ctx kind)
-                  "Internal error, please file an issue"
-              in
-              (* Check that the function lives in the expected effect - otherwise we
-                 have to lift it *)
-              [%cassert] ctx.span sg.sg.fwd_info.effect_info.can_fail
-                "Unimplemented";
-              [%cassert] ctx.span
-                (RegionGroupId.Map.for_all
-                   (fun _ (e : fun_effect_info) -> not e.can_fail)
-                   sg.sg.back_effect_info)
-                "Unimplemented";
-              (* Substitute *)
-              let subst = make_subst_from_generics sg.sg.generics generics in
-              ty_substitute subst sg.ty
+              [%unwrap_with_span] ctx.span
+                (lookup_fn_ptr_sig ctx kind)
+                "Internal error, please file an issue"
           | T.TraitMethod _ -> [%craise] ctx.span "Unimplemented"
         in
-        ({ e = qualif; ty }, false)
+        [%cassert] ctx.span
+          (RegionGroupId.Map.for_all
+             (fun _ (e : fun_effect_info) -> not e.can_fail)
+             sg.sg.back_effect_info)
+          "Unimplemented";
+        let subst = make_subst_from_generics sg.sg.generics generics in
+        let func = { e = qualif; ty = ty_substitute subst sg.ty } in
+        let value =
+          if sg.sg.fwd_info.effect_info.can_fail then func
+          else
+            (* A total function has to be lifted to the result monad. *)
+            let inputs =
+              List.map (fun ty -> (None, ty_substitute subst ty)) sg.sg.inputs
+            in
+            let _, vars = fresh_vars inputs ctx in
+            let call =
+              [%add_loc] mk_apps ctx.span func (List.map mk_texpr_from_fvar vars)
+            in
+            mk_closed_lambdas_from_fvars ctx.span vars
+              (List.map (fun _ -> None) vars)
+              (mk_result_ok_texpr ctx.span call)
+        in
+        (value, false)
   in
 
   (* Make the let-binding *)

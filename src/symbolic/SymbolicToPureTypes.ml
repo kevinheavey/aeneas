@@ -406,10 +406,6 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
           in
           let sigs = translate_fun_sigs_from_decl decls_ctx fdecl in
           let sg = sigs.sg in
-          (* Check that the function lives in the expected effect - otherwise we
-                 have to lift it *)
-          [%cassert_opt_span] span sg.fwd_info.effect_info.can_fail
-            "Unimplemented";
           [%cassert_opt_span] span
             (RegionGroupId.Map.for_all
                (fun _ (e : fun_effect_info) -> not e.can_fail)
@@ -417,7 +413,12 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
             "Unimplemented";
           (* Substitute *)
           let subst = make_subst_from_generics sg.generics generics in
-          ty_substitute subst sigs.ty
+          (* As a value, a total function returns in the result monad. *)
+          let ty =
+            if sg.fwd_info.effect_info.can_fail then sigs.ty
+            else mk_arrows sg.inputs (mk_result_ty sg.output)
+          in
+          ty_substitute subst ty
       | T.TraitMethod _ -> [%craise_opt_span] span "Unimplemented")
   | TFnPtr _ -> [%craise_opt_span] span "Arrow types are not supported yet"
   | TDynTrait { binder } ->

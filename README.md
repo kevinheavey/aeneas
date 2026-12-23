@@ -84,6 +84,11 @@ When a crate also implements `Iterator`, pass `-filter-trait-methods` to
 Aeneas. This keeps generated implementations compatible with the smaller Lean
 `Iterator` structure. The default methods above are modeled as separate functions.
 
+Library functions whose Lean model cannot fail, such as `u64::from`, can be
+passed as values, as in `x.map(u64::from)`. Pass
+`--include=core::convert::num::_::_::call_once` to Charon so that the `call_once`
+of a conversion has a body. See the [examples](tests/src/total_items.rs).
+
 The Lean model of `Vec::truncate` keeps the requested prefix, including
 the whole vector when the requested length exceeds its current length.
 It ignores allocation capacity and destructor effects.
