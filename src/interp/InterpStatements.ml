@@ -1121,8 +1121,16 @@ and eval_switch_with_join (config : config) (span : Meta.span)
      panic as once we reach a panic we stop the symbolic execution (we simply
      synthesize a panic node in the symbolic AST). *)
   [%sanity_check] span (List.for_all (fun (_, res) -> res = Unit) ctx_resl);
+  let num_units = List.length ctx_resl in
+  let ctx_resl =
+    if num_units <= 1 then ctx_resl
+    else
+      List.map
+        (fun (ctx, res) ->
+          (InterpJoin.undo_shared_expansions span ctx0 ctx, res))
+        ctx_resl
+  in
   let ctxl = List.map fst ctx_resl in
-  let num_units = List.length ctxl in
   if num_units = 0 then (
     ( (* We only have panics: nothing to do *)
       [],
@@ -1292,7 +1300,11 @@ and eval_function_call_symbolic (config : config) (span : Meta.span)
     (call : call) (dest : place) : stl_cm_fun =
  fun ctx ->
   match call.func with
-  | FnOpDynamic _ -> [%craise] span "Function pointers are not supported yet"
+  | FnOpDynamic (op, _) ->
+      let ctx, cc =
+        eval_fn_ptr_call_symbolic config span op call.args dest ctx
+      in
+      ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ span cc)
   | FnOpRegular func ->
       [%ltrace
         "function call:\n- call: " ^ call_to_string ctx call ^ "\n- fn_ptr : "
@@ -1306,6 +1318,45 @@ and eval_function_call_symbolic (config : config) (span : Meta.span)
       (* Evaluate the function call *)
       eval_function_call_symbolic_from_inst_sig config call_info call.args dest
         ctx
+
+(** Call a function pointer. As we do not introduce region abstractions, the
+    output must not contain borrows and the inputs must not contain mutable
+    borrows. *)
+and eval_fn_ptr_call_symbolic (config : config) (span : Meta.span)
+    (fn : operand) (args : operand list) (dest : place) : cm_fun =
+ fun ctx ->
+  let ops = fn :: args in
+  let args_places =
+    List.map (fun op -> S.mk_opt_place_from_op span op ctx) ops
+  in
+  let vl, ctx, cc = eval_operands config span ops ctx in
+  let output =
+    match (List.hd vl).ty with
+    | TFnPtr binder -> binder.binder_value.output
+    | _ -> [%craise] span "Expected a function pointer"
+  in
+  let infos = ctx.type_ctx.type_infos in
+  [%cassert] span
+    (not (ty_has_borrows (Some span) infos output))
+    "Function pointers which return borrows are not supported yet";
+  [%cassert] span
+    (not
+       (List.exists
+          (fun (v : tvalue) -> value_has_mut_borrows (Some span) ctx v.value)
+          vl))
+    "Function pointers with mutable borrows in their signature are not \
+     supported yet";
+  let output = mk_fresh_symbolic_value span ctx output in
+  let cc =
+    cc_comp cc
+      (S.synthesize_function_call span FnPtrCall ctx None [] empty_generic_args
+         vl args_places output
+         (Some (S.mk_mplace span dest ctx)))
+  in
+  comp cc
+    (assign_to_place config span
+       (mk_tvalue_from_symbolic_value output)
+       dest ctx)
 
 (** Evaluate a local (i.e., non-builtin) function call in concrete mode *)
 and eval_non_builtin_function_call_concrete (config : config) (span : Meta.span)

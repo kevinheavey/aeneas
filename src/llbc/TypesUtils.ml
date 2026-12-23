@@ -108,6 +108,10 @@ let ty_regions (ty : ty) : RegionId.Set.t =
   let obj =
     object
       inherit [_] iter_ty as super
+
+      (* The regions of function types are always erased *)
+      method! visit_TFnPtr _ _ = ()
+      method! visit_TFnDef _ _ = ()
       method! visit_region _env r = add_region r
 
       method! visit_TDynTrait env tr =
@@ -167,6 +171,33 @@ let ty_has_hidden_static (infos : TypesAnalysis.type_infos) (ty : ty) : bool =
     false
   with Found -> true
 
+(** Erase the regions which appear in the function types ([fn(...) -> ...] and
+    the types of the function items), including the static region.
+
+    Those regions only constrain the signatures: the values themselves do not
+    contain borrows. We always erase them so that we can compare the types. *)
+let erase_fn_types_regions_visitor =
+  object (self)
+    inherit [_] Charon.LlbcAstUtils.map_crate as super
+
+    method! visit_region in_fn r =
+      if in_fn then RErased else super#visit_region in_fn r
+
+    method private erase :
+        'a. (bool -> 'a -> 'a) -> 'a region_binder -> 'a region_binder =
+      fun visit binder ->
+        {
+          binder_regions = [];
+          outlives = [];
+          binder_value = visit true binder.binder_value;
+        }
+
+    method! visit_TFnPtr _ binder =
+      TFnPtr (self#erase self#visit_fun_sig binder)
+
+    method! visit_TFnDef _ binder = TFnDef (self#erase self#visit_fn_ptr binder)
+  end
+
 (** Check if a {!type:Charon.Types.ty} contains regions which satisfy a
     predicate.
 
@@ -177,6 +208,11 @@ let ty_has_regions_in_pred_aux (infos : TypesAnalysis.type_infos option)
   let obj =
     object
       inherit [_] iter_ty as super
+
+      (* The regions of function types are always erased: see
+         {!erase_fn_types_regions} *)
+      method! visit_TFnPtr _ _ = ()
+      method! visit_TFnDef _ _ = ()
       method! visit_region _ r = if pred r then raise Found
 
       method! visit_TAdt env tref =
@@ -322,6 +358,11 @@ let ty_refresh_regions (span : Meta.span option)
     object
       inherit [_] map_ty
 
+      (* The regions of function types are always erased: see
+         {!erase_fn_types_regions} *)
+      method! visit_TFnPtr _ x = TFnPtr x
+      method! visit_TFnDef _ x = TFnDef x
+
       method! visit_region_id _ _ =
         (* We shouldn't get there and should rather catch all the call sites *)
         [%internal_error_opt_span] span
@@ -350,6 +391,10 @@ let ty_list_regions (ty : ty) : region list =
   let visitor =
     object
       inherit [_] iter_ty
+
+      (* The regions of function types are always erased *)
+      method! visit_TFnPtr _ _ = ()
+      method! visit_TFnDef _ _ = ()
       method! visit_region_param _ _ = ()
       method! visit_region _ r = regions := r :: !regions
     end
@@ -540,6 +585,11 @@ let raise_if_not_rty_visitor =
   object (self)
     inherit [_] iter_ty as super
 
+    (* The regions of function types are always erased: see
+       {!erase_fn_types_regions} *)
+    method! visit_TFnPtr _ _ = ()
+    method! visit_TFnDef _ _ = ()
+
     method! visit_region _ r =
       match r with
       | RVar (Bound _) | RErased -> raise Found
@@ -619,6 +669,11 @@ let generic_args_only_erased_regions (x : generic_args) : bool =
 let raise_if_region_ty_visitor =
   object
     inherit [_] iter_ty as super
+
+    (* The regions of function types are always erased: see
+       {!erase_fn_types_regions} *)
+    method! visit_TFnPtr _ _ = ()
+    method! visit_TFnDef _ _ = ()
     method! visit_region _ _ = raise Found
 
     method! visit_TDynTrait env tr =

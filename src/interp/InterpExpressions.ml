@@ -54,7 +54,7 @@ let read_place_check (span : Meta.span) (access : access_kind) (p : place)
   (* Check that there are no bottoms in the value *)
   [%cassert] span
     (not (bottom_in_value ctx.ended_regions v))
-    "There should be no bottoms in the value";
+    ("There should be no bottoms in the value: " ^ tvalue_to_string ctx v);
   (* Check that there are no reserved borrows in the value *)
   [%cassert] span
     (not (reserved_in_value v))
@@ -889,9 +889,8 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
   match unop with
   | Cast (CastUnsize (ty1, MetaVTable (trait_ref, _), _)) -> (
       let ty0 = v.ty in
-      [%cassert] span
-        (trait_ref.binder_regions = [])
-        "Higher-ranked vtables are not supported";
+      (* The regions do not matter: the trait reference is only used in the
+         translation, where there are no regions *)
       let trait_ref = Charon.Substitute.poly_trait_ref_erase_binder trait_ref in
       (* Casting a type to a dyn trait *)
       [%ltrace
@@ -983,6 +982,11 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
             let visitor =
               object
                 inherit [_] map_ty
+
+                (* The regions of function types are always erased: see
+                   {!erase_fn_types_regions} *)
+                method! visit_TFnPtr _ x = TFnPtr x
+                method! visit_TFnDef _ x = TFnDef x
                 method! visit_RErased _ = RVar (Free rid)
 
                 method! visit_TDynTrait _ pred =
@@ -1057,7 +1061,12 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
                 e )
           in
           (Ok output, ctx, cc_comp cc cf)
-      | _ -> [%craise] span "Unsupported cast to a dynamic trait")
+      | _ ->
+          [%craise] span
+            "Unsupported cast to a dynamic trait: we only support casting \
+             shared borrows and boxes which do not contain mutable borrows. \
+             Note that a function which takes a `&mut dyn FnMut` can usually \
+             take an `impl FnMut` instead.")
   | Cast (CastUnsize (ty1, MetaVTableUpcast fields, _)) ->
       let ty0 = v.ty in
       (* Casting a dyn trait to a dyn trait *)
@@ -1067,10 +1076,28 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
         ^ Print.list_to_string FieldId.to_string fields];
       [%cassert] span (fields = [])
         "Unsized cast between dynamic traits: unimplemented case";
-      [%cassert] span (ty1 = ty0)
-        "Unsized cast between dynamic traits: unimplemented case";
+      (* The cast may change the regions (it is a reborrow), or forget a marker
+         trait: in this case the clauses come from different places. *)
+      let normalize =
+        let visitor =
+          object
+            inherit [_] map_ty as super
+            method! visit_region _ _ = RErased
+
+            method! visit_region_param _ (p : region_param) =
+              { p with name = None }
+
+            method! visit_type_param _ (p : type_param) = { p with name = "" }
+
+            method! visit_trait_param env (p : trait_param) =
+              let p = super#visit_trait_param env p in
+              { p with span = None; origin = WhereClauseOnFn }
+          end
+        in
+        visitor#visit_ty ()
+      in
       [%cassert] span
-        (not (tvalue_has_borrows (Some span) ctx v))
+        (normalize ty1 = normalize ty0)
         "Unsized cast between dynamic traits: unimplemented case";
 
       (* Nothing to do: the cast is the identity *)
@@ -1093,6 +1120,44 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
             let _ = cast_unsize_to_modified_fields span ctx ty0 ty1 in
             ty1
         | Cast (CastRawPtr tgt_ty), _ -> tgt_ty
+        | Cast CastFnPtrToUnsafe, TFnPtr binder ->
+            TFnPtr
+              {
+                binder with
+                binder_value = { binder.binder_value with is_unsafe = true };
+              }
+        | Cast CastFnDefToFnPtr, TFnDef fn_ptr -> (
+            (* The regions are erased: only make sure that they are all there *)
+            let fn_ptr =
+              match fn_ptr.binder_value with
+              | { kind = Fun fid; generics } as ptr ->
+                  let def = ctx_lookup_fun_decl span ctx fid in
+                  let regions =
+                    List.map (fun _ -> RErased) def.generics.regions
+                  in
+                  let generics = { generics with regions } in
+                  { fn_ptr with binder_value = { ptr with generics } }
+              | _ -> fn_ptr
+            in
+            match Substitute.lookup_fndef_sig ctx.crate fn_ptr with
+            | Some binder ->
+                (* We do not support the backward functions, as we do not know
+                   which function is called through the pointer *)
+                let { inputs; output; _ } : fun_sig = binder.binder_value in
+                [%cassert] span
+                  (not
+                     (List.exists
+                        (ty_has_mut_borrows ctx.type_ctx.type_infos)
+                        (output :: inputs)))
+                  "Function pointers with mutable borrows in their signature \
+                   are not supported yet";
+                erase_fn_types_regions_visitor#visit_ty false (TFnPtr binder)
+            | None ->
+                [%craise] span
+                  "Pointers to trait methods are not supported yet: use a \
+                   closure which calls the method")
+        | Cast (CastPtrExposeProvenance (Unsigned Usize)), TRawPtr _ ->
+            TScalar (TInteger (Unsigned Usize))
         | _ ->
             [%craise] span
               ("Invalid input for unop: " ^ unop_to_string ctx unop ^ " on "
@@ -1117,7 +1182,9 @@ let eval_unary_op (config : config) (span : Meta.span) (unop : unop)
     * (SymbolicAst.expr -> SymbolicAst.expr) =
   match (unop, config.mode) with
   | VTableLookup _, _ ->
-      [%craise] span "Dynamic trait method calls are not supported yet"
+      [%craise] span
+        "Calls to the methods of dynamic traits are only supported for methods \
+         of the trait itself (not of its parents) which take &self"
   | _, ConcreteMode -> eval_unary_op_concrete config span unop op ctx
   | _, SymbolicMode -> eval_unary_op_symbolic config span unop op ctx
 

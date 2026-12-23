@@ -518,7 +518,7 @@ let extract_cast_kind_hol4 (span : Meta.span)
       extract_expr ~inside:true arg;
       F.pp_print_string fmt ")";
       if inside then F.pp_print_string fmt ")"
-  | CastRawPtr _ ->
+  | CastRawPtr _ | CastRawPtrToUsize _ ->
       [%craise] span "Raw pointer casts are not implemented for HOL4"
 
 (** Extract a cast when the backend is not HOL4 (which receives a special
@@ -602,6 +602,15 @@ let extract_cast_kind_gen (span : Meta.span)
            F.pp_print_space fmt ();
            F.pp_print_string fmt tgt);
       (* Extract the argument *)
+      F.pp_print_space fmt ();
+      extract_expr ~inside:true arg;
+      if inside then F.pp_print_string fmt ")"
+  | CastRawPtrToUsize _ ->
+      [%cassert] span
+        (backend () = Lean)
+        "Casts from raw pointers are only supported in the Lean backend";
+      if inside then F.pp_print_string fmt "(";
+      F.pp_print_string fmt "RawPtr.expose_addr";
       F.pp_print_space fmt ();
       extract_expr ~inside:true arg;
       if inside then F.pp_print_string fmt ")"
@@ -966,6 +975,15 @@ and extract_App (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
           if inside then F.pp_print_string fmt "(";
           F.pp_print_string fmt (dyn_constructor ());
           F.pp_print_space fmt ();
+          (* Lean can not always guess the trait: there may be several ways of
+             abstracting the type *)
+          (match out_ty with
+          | TDynTrait pred when backend () = Lean ->
+              F.pp_print_string fmt "(Trait := ";
+              extract_dyn_trait span ctx fmt pred;
+              F.pp_print_string fmt ")";
+              F.pp_print_space fmt ()
+          | _ -> ());
           F.pp_print_string fmt "_";
           F.pp_print_space fmt ();
           extract_trait_ref span ctx fmt TypeDeclId.TreeSet.empty ~inside:true
@@ -1104,6 +1122,40 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
       extract_binop span ctx
         (extract_texpr span ctx fmt ~inside_do)
         fmt ~inside binop arg0 arg1
+  | ( Fun
+        (FromLlbc
+           ( TraitMethod
+               ( ({ trait_id = BuiltinOrAuto BuiltinDyn; _ } as trait_ref),
+                 method_id ),
+             None )),
+      self :: args )
+    when generics = empty_generic_args
+         && not
+              (List.mem
+                 (ctx_get_trait_decl span trait_ref.trait_decl_ref.trait_decl_id
+                    ctx)
+                 dyn_library_traits) ->
+      (* A call to a method of a [dyn] type: use the instance and the value
+         which are inside *)
+      if inside then F.pp_print_string fmt "(";
+      let extract_self () =
+        extract_texpr span ctx fmt ~inside:true ~inside_do self
+      in
+      extract_self ();
+      let name =
+        ctx_get_trait_method span trait_ref.trait_decl_ref.trait_decl_id
+          method_id ctx
+      in
+      F.pp_print_string fmt (".inst." ^ name);
+      F.pp_print_space fmt ();
+      extract_self ();
+      F.pp_print_string fmt ".value";
+      List.iter
+        (fun arg ->
+          F.pp_print_space fmt ();
+          extract_texpr span ctx fmt ~inside:true ~inside_do arg)
+        args;
+      if inside then F.pp_print_string fmt ")"
   | Fun fun_id, _ ->
       let use_brackets = inside in
       if use_brackets then F.pp_print_string fmt "(";

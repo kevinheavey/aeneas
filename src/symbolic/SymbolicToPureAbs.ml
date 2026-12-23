@@ -461,9 +461,19 @@ let eoutput_to_pat (ctx : bs_ctx) (fvar_to_texpr : texpr V.AbsFVarId.Map.t ref)
         abs_fvar_id_to_tpat ctx fvar_to_texpr rids ~filter afid output.ty
     | V.EBorrow bc -> (
         match bc with
-        | V.EIgnoredMutBorrow _
-        | V.EEndedMutBorrow _
-        | V.EEndedIgnoredMutBorrow _ -> [%internal_error] span
+        | V.EIgnoredMutBorrow _ | V.EEndedMutBorrow _ -> [%internal_error] span
+        | V.EEndedIgnoredMutBorrow { child; given_back; given_back_meta = _ } ->
+            (* The borrow belongs to another region, and ended. If the value it
+               gives back does not contain mutable borrows for the regions of
+               this abstraction, there is nothing to give back here (see also
+               {!InterpAbs.merge_abs_conts}). For instance, this happens in a
+               loop for the reborrow of an iterator over shared borrows. *)
+            [%cassert] span
+              (not
+                 (TypesUtils.ty_has_mut_borrow_for_region_in_pred type_infos
+                    keep_region given_back.ty))
+              "Nested mutable borrows are not supported yet";
+            to_pat ~filter current_level ctx child
         | V.EMutBorrow (pm, bid, child) ->
             [%sanity_check] span (pm = PNone);
             [%sanity_check] span (ValuesUtils.is_eignored child.value);

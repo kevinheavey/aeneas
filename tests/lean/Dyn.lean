@@ -58,8 +58,9 @@ def bool_to_trait (b : Bool) : Result Bool := do
     Source: 'tests/src/dyn.rs', lines 23:0-29:1 -/
 def mk_trait (b : Bool) : Result (Dyn (fun _dyn => Trait _dyn)) := do
   if b
-  then ok (Dyn.mk _ Bool.Insts.DynTrait b)
-  else ok (Dyn.mk _ U32.Insts.DynTrait 0#u32)
+  then ok (Dyn.mk (Trait := (fun _dyn => Trait _dyn)) _ Bool.Insts.DynTrait b)
+  else
+    ok (Dyn.mk (Trait := (fun _dyn => Trait _dyn)) _ U32.Insts.DynTrait 0#u32)
 
 /-- Trait declaration: [dyn::Into]
     Source: 'tests/src/dyn.rs', lines 31:0-33:1 -/
@@ -74,8 +75,8 @@ def mk_into
   Result (Dyn (fun _dyn => Into _dyn V))
   := do
   if b
-  then ok (Dyn.mk _ IntoInst x)
-  else ok (Dyn.mk _ IntoInst1 y)
+  then ok (Dyn.mk (Trait := (fun _dyn => Into _dyn V)) _ IntoInst x)
+  else ok (Dyn.mk (Trait := (fun _dyn => Into _dyn V)) _ IntoInst1 y)
 
 /-- Trait declaration: [dyn::Trivial]
     Source: 'tests/src/dyn.rs', lines 48:0-48:16 -/

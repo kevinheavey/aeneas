@@ -564,36 +564,9 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
         in
         (* Return *)
         { ty_info with mut_regions }
-    | TFnPtr fn_sig ->
-        let { Types.inputs; output; _ } = fn_sig.binder_value in
-        (* Just dive into the arrow *)
-        let ty_info =
-          List.fold_left
-            (fun ty_info ty -> analyze span expl_info ty_info ty)
-            ty_info inputs
-        in
-        analyze span expl_info ty_info output
-    | TFnDef { binder_regions; binder_value = { kind = _; generics }; _ } ->
-        (* For now we check that there are no regions anywhere.
-
-           TODO: the best would be to open all binders and then do a sanity
-           check (probably that no region bound at the level of the signature
-           is outlived by a locally bound region).
-         *)
-        [%cassert_opt_span] span (binder_regions = []) "Unimplemented";
-        let visitor =
-          object
-            inherit [_] iter_ty
-            method! visit_region _ _ = raise Utils.Found
-          end
-        in
-        let has_regions =
-          try
-            visitor#visit_generic_args () generics;
-            false
-          with Utils.Found -> true
-        in
-        [%cassert_opt_span] span (not has_regions) "Unimplemented";
+    | TFnPtr _ | TFnDef _ ->
+        (* The regions which appear in those types are only used in the
+           signatures: the values themselves do not contain borrows *)
         ty_info
     | TError _ ->
         [%craise_opt_span] span "Found type error in the output of charon"
@@ -1032,6 +1005,10 @@ let compute_outlive_proj_ty (span : Meta.span option)
                   object
                     inherit [_] iter_ty
 
+                    (* The regions of function types are always erased *)
+                    method! visit_TFnPtr _ _ = ()
+                    method! visit_TFnDef _ _ = ()
+
                     (* [r1] outlives [r0] *)
                     method! visit_region r0 r1 =
                       visit_region_register_outlive r1 r0
@@ -1298,6 +1275,9 @@ let check_no_bound_free_implied_bounds (infos : type_infos)
                against [outer] by [visit_region], the type arguments are
                recursed into. *)
             super#visit_ty outer ty
+        | TDynTrait _ when Config.type_analysis_ignore_dyn ->
+            (* We ignore the regions of the dynamic traits *)
+            ()
         | _ -> super#visit_ty outer ty
     end
   in

@@ -14,6 +14,137 @@ open InterpMatchCtxs
 (** The local logger *)
 let log = Logging.join_log
 
+(** Undo, in the context [ctx] at the end of a branch, the expansions of the
+    symbolic values which are behind shared borrows.
+
+    [ctx0] is the context before the branching. If a single branch reads a field
+    of a shared structure, the abstraction with the shared loan differs between
+    the branches:
+    {[
+      ctx0:   abs { SB l0, SL l1 s }                x -> SB l1
+      branch: abs { SB l0, SL l1 (S { s1; s2 }) }   x -> SB l1
+    ]}
+    As the value behind the loan is the same, we simply restore the abstraction
+    of [ctx0], so that it is the same in all the branches. This means we do not
+    have to join the shared values, which can contain (frozen) mutable borrows.
+    Of course, the context can still use the plain values which come from the
+    expansion ([s1] and [s2] above).
+
+    We give up (i.e., return [ctx]) if there remains a use of a borrow, or of a
+    symbolic value containing borrows, introduced by an expansion. *)
+let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
+    : eval_ctx =
+  let exception Mismatch in
+  let check b = if not b then raise Mismatch in
+  let infos = ctx.type_ctx.type_infos in
+  (* The values introduced by the expansions *)
+  let blids = ref BorrowId.Set.empty in
+  let sids = ref SymbolicValueId.Set.empty in
+  let register =
+    object
+      inherit [_] iter_abs
+      method! visit_ty _ _ = ()
+      method! visit_borrow_id _ id = blids := BorrowId.Set.add id !blids
+      method! visit_loan_id _ id = blids := BorrowId.Set.add id !blids
+
+      method! visit_symbolic_value _ sv =
+        if ty_has_borrows (Some span) infos sv.sv_ty then
+          sids := SymbolicValueId.Set.add sv.sv_id !sids
+
+      method! visit_symbolic_proj _ proj =
+        sids := SymbolicValueId.Set.add proj.sv_id !sids
+    end
+  in
+  let rec match_values (v0 : tvalue) (v : tvalue) : unit =
+    match (v0.value, v.value) with
+    | VSymbolic sv0, VSymbolic sv when sv0.sv_id = sv.sv_id -> ()
+    | VSymbolic _, VSymbolic _ -> raise Mismatch
+    | VSymbolic _, _ -> register#visit_tvalue () v
+    | VAdt adt0, VAdt adt ->
+        check (adt0.variant_id = adt.variant_id);
+        check (List.length adt0.fields = List.length adt.fields);
+        List.iter2 match_values adt0.fields adt.fields
+    | VLoan (VSharedLoan (l0, v0)), VLoan (VSharedLoan (l, v)) ->
+        check (l0 = l);
+        match_values v0 v
+    | _ -> check (equal_tvalue v0 v)
+  in
+  (* [shared] is true if we are inside a shared borrow *)
+  let rec match_avalues (shared : bool) (v0 : tavalue) (v : tavalue) : unit =
+    match (v0.value, v.value) with
+    | AIgnored _, AIgnored _ -> ()
+    | AAdt adt0, AAdt adt ->
+        check (adt0.variant_id = adt.variant_id);
+        check (List.length adt0.fields = List.length adt.fields);
+        List.iter2 (match_avalues shared) adt0.fields adt.fields
+    | ( ALoan (ASharedLoan (pm0, l0, sv0, child0)),
+        ALoan (ASharedLoan (pm, l, sv, child)) ) ->
+        check (pm0 = pm && l0 = l);
+        match_values sv0 sv;
+        match_avalues true child0 child
+    | ALoan (AIgnoredSharedLoan child0), ALoan (AIgnoredSharedLoan child) ->
+        match_avalues true child0 child
+    | ABorrow (AProjSharedBorrow asb0), ABorrow (AProjSharedBorrow asb) ->
+        let mem x = List.exists (equal_abstract_shared_borrow x) in
+        List.iter
+          (fun x ->
+            match x with
+            | AsbBorrow _ -> check (mem x asb)
+            | AsbProjReborrows _ -> ())
+          asb0;
+        List.iter
+          (fun x ->
+            if not (mem x asb0) then register#visit_abstract_shared_borrow () x)
+          asb
+    | ASymbolic (_, proj0), ASymbolic (_, proj) when equal_aproj proj0 proj ->
+        ()
+    | ( ASymbolic
+          ( _,
+            ( AProjLoans { proj; consumed = []; borrows = [] }
+            | AProjBorrows { proj; loans = [] } ) ),
+        v' ) ->
+        check (shared || not (ty_has_mut_borrows infos proj.proj_ty));
+        (* The value must have been expanded, not updated because of a copy *)
+        (match v' with
+        | ASymbolic _ -> raise Mismatch
+        | _ -> ());
+        register#visit_tavalue () v
+    | _ -> check (equal_tavalue v0 v)
+  in
+  let abs_map = env_get_abs ctx0.env in
+  let restore (abs : abs) : abs =
+    match AbsId.Map.find_opt abs.abs_id abs_map with
+    | None -> abs
+    | Some abs0 -> (
+        if
+          equal_abs { abs0 with cont = None } { abs with cont = None }
+          || List.length abs0.avalues <> List.length abs.avalues
+          || not
+               (equal_abs
+                  { abs0 with cont = None; avalues = [] }
+                  { abs with cont = None; avalues = [] })
+        then abs
+        else
+          let saved = (!blids, !sids) in
+          try
+            List.iter2 (match_avalues false) abs0.avalues abs.avalues;
+            abs0
+          with Mismatch ->
+            blids := fst saved;
+            sids := snd saved;
+            abs)
+  in
+  let ctx' = ctx_map_abs restore ctx in
+  let ids, _ = compute_ctx_ids ctx' in
+  let ids0, _ = compute_ctx_ids ctx0 in
+  let fresh_blids = BorrowId.Set.diff !blids ids0.blids in
+  let fresh_sids = SymbolicValueId.Set.diff !sids ids0.sids in
+  if
+    BorrowId.Set.disjoint fresh_blids ids.blids
+    && SymbolicValueId.Set.disjoint fresh_sids ids.sids
+  then ctx'
+  else ctx
+
 (** Auxiliary helper for [reborrow_ashared_loans_symbolic_borrows] *)
 let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
     ~(with_abs_conts : bool) : cm_fun =
@@ -1396,7 +1527,13 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
                 (* Shouldn't find ended borrows in live abstractions *)
                 [%internal_error] span
             | AEndedIgnoredMutBorrow _ -> (bc, [])
-            | AProjSharedBorrow _ -> [%craise] span "Not implemented"
+            | AProjSharedBorrow [] -> (bc, [])
+            | AProjSharedBorrow _ ->
+                (* The reduction does not support this: leave the branches
+                   separate *)
+                [%craise_recover] recoverable span
+                  "Cannot join a value borrowed from inside another shared \
+                   borrow"
           in
           (ABorrow bc, avl)
       | ASymbolic _ | AIgnored _ -> (av.value, [])

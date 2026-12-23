@@ -689,32 +689,38 @@ let rec extract_ty (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
   | TNever ->
       F.pp_print_string fmt (if backend () = FStar then "never" else "Never")
   | TError -> extract_ty_errors fmt
-  | TDynTrait params -> (
-      [%ltrace "dyn trait:\n" ^ dyn_predicate_to_string ctx params];
-      match params.params with
-      | { types = [ self ]; const_generics = []; trait_clauses = [ clause ] } ->
-          [%ltrace
-            "- self: " ^ type_param_to_string self ^ "\n- clause: "
-            ^ trait_clause_to_string ctx clause];
-          if inside then F.pp_print_string fmt "(";
-          F.pp_print_string fmt dyn_ty;
-          F.pp_print_space fmt ();
-          (* We need to generate something of the shape: [fun dyn => Trait dyn ...] *)
-          (* TODO: properly handle bound type variables *)
-          let basename = self.name in
-          let varname = basename_to_unique ctx basename in
-          (* TODO: the use of indices here is a hack *)
-          let ctx = ctx_add span (TypeVarId (Method, self.index)) varname ctx in
-          F.pp_print_string fmt "(fun";
-          F.pp_print_space fmt ();
-          F.pp_print_string fmt varname;
-          F.pp_print_space fmt ();
-          F.pp_print_string fmt "=>";
-          F.pp_print_space fmt ();
-          extract_trait_clause_type span ctx fmt TypeDeclId.TreeSet.empty clause;
-          F.pp_print_string fmt ")";
-          if inside then F.pp_print_string fmt ")"
-      | _ -> [%craise] span "Unsupported use of dyn traits")
+  | TDynTrait pred ->
+      if inside then F.pp_print_string fmt "(";
+      F.pp_print_string fmt dyn_ty;
+      F.pp_print_space fmt ();
+      extract_dyn_trait span ctx fmt pred;
+      if inside then F.pp_print_string fmt ")"
+
+(** Extract the trait of a [dyn] type, as a function of the type which
+    implements it *)
+and extract_dyn_trait (span : Meta.span) (ctx : extraction_ctx)
+    (fmt : F.formatter) (pred : dyn_predicate) : unit =
+  [%ltrace "dyn trait:\n" ^ dyn_predicate_to_string ctx pred];
+  match pred.params with
+  | { types = [ self ]; const_generics = []; trait_clauses = [ clause ] } ->
+      [%ltrace
+        "- self: " ^ type_param_to_string self ^ "\n- clause: "
+        ^ trait_clause_to_string ctx clause];
+      (* We need to generate something of the shape: [fun dyn => Trait dyn ...] *)
+      (* TODO: properly handle bound type variables *)
+      let basename = self.name in
+      let varname = basename_to_unique ctx basename in
+      (* TODO: the use of indices here is a hack *)
+      let ctx = ctx_add span (TypeVarId (Method, self.index)) varname ctx in
+      F.pp_print_string fmt "(fun";
+      F.pp_print_space fmt ();
+      F.pp_print_string fmt varname;
+      F.pp_print_space fmt ();
+      F.pp_print_string fmt "=>";
+      F.pp_print_space fmt ();
+      extract_trait_clause_type span ctx fmt TypeDeclId.TreeSet.empty clause;
+      F.pp_print_string fmt ")"
+  | _ -> [%craise] span "Unsupported use of dyn traits"
 
 and extract_trait_ref (span : Meta.span) (ctx : extraction_ctx)
     (fmt : F.formatter) (no_params_tys : TypeDeclId.TreeSet.t) ~(inside : bool)
@@ -886,6 +892,22 @@ and extract_trait_instance_id (span : Meta.span) (ctx : extraction_ctx)
       extract_trait_instance_id_if_not_self span ctx fmt no_params_tys
         ~inside:true trait_ref inst_id;
       F.pp_print_string fmt (add_brackets name)
+  | BuiltinOrAuto BuiltinDyn -> (
+      (* The first type is the [dyn] type itself *)
+      let generics = trait_ref.decl_generics in
+      let name = ctx_get_trait_decl span trait_ref.trait_decl_id ctx in
+      match generics.types with
+      | _ :: types when List.mem name dyn_library_traits ->
+          if inside then F.pp_print_string fmt "(";
+          F.pp_print_string fmt (name ^ ".dyn");
+          extract_generic_args span ctx fmt no_params_tys
+            { generics with types };
+          if inside then F.pp_print_string fmt ")"
+      | _ ->
+          [%admit_raise] span
+            ("Using a dynamic trait type as an implementation of its trait is \
+              only supported for the closure traits: " ^ name)
+            fmt)
   | BuiltinOrAuto data ->
       let generics = trait_ref.decl_generics in
       (* For BuiltinFn* traits: the first type is the type of the function,
@@ -915,6 +937,7 @@ and extract_trait_instance_id (span : Meta.span) (ctx : extraction_ctx)
         | BuiltinFn -> ("BuiltinFn", builtin_fn_update_generics generics)
         | BuiltinFnMut -> ("BuiltinFnMut", builtin_fn_update_generics generics)
         | BuiltinFnOnce -> ("BuiltinFnOnce", builtin_fn_update_generics generics)
+        | BuiltinDyn -> [%internal_error] span
       in
       if inside then F.pp_print_string fmt "(";
       F.pp_print_string fmt name;

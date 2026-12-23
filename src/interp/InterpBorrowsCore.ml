@@ -2468,48 +2468,9 @@ let rec norm_proj_tys_union (span : Meta.span) ?(strict : bool = true)
       (* There might be regions but let's ignore this for now... *)
       [%sanity_check] span (generics1 = generics2);
       TTraitType (norm_proj_trait_refs_union span tr1 tr2, item1, generics1)
-  | ( TFnPtr
-        {
-          binder_regions = binder_regions1;
-          outlives = outlives1;
-          binder_value =
-            {
-              is_unsafe = false;
-              inputs = inputs1;
-              output = output1;
-              abi = abi1;
-              is_variadic = is_variadic1;
-            };
-        },
-      TFnPtr
-        {
-          binder_regions = binder_regions2;
-          outlives = outlives2;
-          binder_value =
-            {
-              is_unsafe = false;
-              inputs = inputs2;
-              output = output2;
-              abi = abi2;
-              is_variadic = is_variadic2;
-            };
-        } )
-    when abi1 = abi2 && is_variadic1 = is_variadic2 ->
-      (* TODO: general case *)
-      [%sanity_check] span (binder_regions1 = []);
-      [%sanity_check] span (binder_regions2 = []);
-      [%sanity_check] span (outlives1 = outlives2);
-      let binder_value =
-        {
-          is_unsafe = false;
-          inputs =
-            List.map2 (norm_proj_tys_union span ~strict ctx) inputs1 inputs2;
-          output = norm_proj_tys_union span ~strict ctx output1 output2;
-          abi = abi1;
-          is_variadic = is_variadic1;
-        }
-      in
-      TFnPtr { binder_regions = []; outlives = outlives1; binder_value }
+  | (TFnPtr _ | TFnDef _), _ when ty1 = ty2 ->
+      (* The regions of the function types are always erased *)
+      ty1
   | TArray (ty0, len0, _), TArray (ty1, len1, _) ->
       [%sanity_check] span (len0 = len1);
       TArray (norm_proj_tys_union span ~strict ctx ty0 ty1, len0, None)
