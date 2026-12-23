@@ -165,6 +165,11 @@ type eval_ctx = {
           because this set is only used in the symbolic execution when analyzing
           symbolic values (we don't need to use this set when ending region
           abstractions and synthesizing the corresponding translation). *)
+  promoted_locals : LocalId.Set.t;
+      (** The locals which hold constant arrays that the function may return a
+          reference to. Rust promotes them to statics, but Charon can expose
+          them as ordinary locals: a borrow of such a local is thus a static
+          borrow. See {!InterpUtils.compute_promoted_locals}. *)
   fresh_symbolic_value_id : unit -> symbolic_value_id;
   fresh_dummy_var_id : unit -> dummy_var_id;
   fresh_fun_call_id : unit -> fun_call_id;

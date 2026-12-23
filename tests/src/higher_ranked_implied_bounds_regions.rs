@@ -1,8 +1,8 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 // A higher-ranked trait bound whose *implied bounds* relate a locally-bound
-// (higher-ranked) lifetime to a free lifetime is rejected: Aeneas erases
-// regions and cannot model such a constraint.
+// (higher-ranked) lifetime to a free lifetime. We accept those which contain no
+// nested mutable borrow: each call computes the relations between the lifetimes
+// from the instantiated types.
 //
 // Here the constraint comes from a *region-outlives* predicate: `Pair<'a, 'b: 'a>`
 // implies `'b: 'a`, so under `for<'a>` this relates the bound `'a` to the free `'b`.

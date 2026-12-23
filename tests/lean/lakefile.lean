@@ -36,6 +36,7 @@ package «tests» {}
 @[default_target] lean_lib ChunkDigits
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
+@[default_target] lean_lib ClosureBorrows
 @[default_target] lean_lib Closures
 @[default_target] lean_lib Constants
 @[default_target] lean_lib ConstantsLean
@@ -66,6 +67,9 @@ package «tests» {}
 @[default_target] lean_lib GenericUnitOutput
 @[default_target] lean_lib HashMapRead
 @[default_target] lean_lib Hashmap
+@[default_target] lean_lib HigherRankedImpliedBoundsBorrow
+@[default_target] lean_lib HigherRankedImpliedBoundsRegions
+@[default_target] lean_lib HigherRankedImpliedBoundsTypes
 @[default_target] lean_lib HigherRankedTraitBounds
 @[default_target] lean_lib Into
 @[default_target] lean_lib Issue1043IteratorMethods
@@ -159,6 +163,7 @@ package «tests» {}
 @[default_target] lean_lib Peekable
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
+@[default_target] lean_lib PromotedArrays
 @[default_target] lean_lib Range
 @[default_target] lean_lib RenameAttribute
 @[default_target] lean_lib ReservedBranch

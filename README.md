@@ -75,10 +75,19 @@ recorded, all messages are equal in the model: do not rely on this.
 See the [examples](tests/src/hash_map_read.rs) and their
 [proofs](tests/lean/HashMapRead/Properties.lean).
 
-Closures returning `Option<&[T]>` can capture a single slice alongside
-scalars. When `Deref` causes a shared wrapper to be captured instead,
-Aeneas follows the unique lifetime-bearing field through nested structs.
-It leaves ambiguous captures alone.
+Closures can keep, receive and return borrows. Charon gives each lifetime of a
+closure signature its own parameter, so Aeneas [recovers](src/ClosureRegions.ml)
+from the body which ones must outlive the others. Functions can take closures
+whose higher-ranked lifetimes are related to free ones, such as the tasks of a
+scope, unless the types contain nested mutable borrows. The
+[examples](tests/src/closure_borrows.rs) cover options, iterators, arenas and
+scopes.
+
+Calls to `Option::map`, `Option::and_then` and `bool::then` with a closure literal become
+matches if the closure captures, receives or returns a mutable borrow, because
+their models would lose what is written to it. If another generic function takes
+a closure which returns a mutable borrow of its argument, the Lean translation
+usually does not type check.
 
 When a crate also implements `Iterator`, pass `-filter-trait-methods` to
 Aeneas. This keeps generated implementations compatible with the smaller Lean

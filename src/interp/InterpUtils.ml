@@ -252,6 +252,149 @@ let push_value_to_static_shared_loan (span : Meta.span) (ctx : eval_ctx)
   in
   (ctx, borrow)
 
+(** Compute the locals which stand for promoted constant arrays which the
+    function may return a reference to. Ex.:
+
+    {[
+      fn f() -> &'static [u8] { b"ab" }
+    ]}
+
+    With evaluated constants, Charon outputs:
+    {[
+      tmp := [97, 98];
+      ret := &tmp;
+      storage_dead(tmp);
+      return
+    ]}
+
+    Interpreting [tmp] as an ordinary local would end the borrow before the
+    function returns it. As the array is made of literals, reading a copy which
+    lives forever is equivalent.
+
+    We only select unnamed locals which are assigned nothing but arrays of
+    constants which don't themselves contain references, and only if a reference
+    to them can flow into the return value: static borrows can't be ended, so we
+    do not want to introduce them for temporaries. The analysis of the flow is
+    syntactic, and ignores the projections and the lifetimes: it may select too
+    many locals. *)
+let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
+  match f.body with
+  | StructuredBody body ->
+      let exception Found in
+      let has_ref (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_ty as super
+
+            method! visit_TRef env r ty kind =
+              if kind = RShared then raise Found
+              else super#visit_TRef env r ty kind
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
+      in
+      let find_locals visit =
+        let ids = ref LocalId.Set.empty in
+        let visitor =
+          object
+            inherit [_] iter_statement
+            method! visit_local_id _ id = ids := LocalId.Set.add id !ids
+          end
+        in
+        visit visitor;
+        !ids
+      in
+      (* The constant arrays *)
+      let locals =
+        List.fold_left
+          (fun m (l : local) -> LocalId.Map.add l.index l m)
+          LocalId.Map.empty body.locals.locals
+      in
+      let find id = LocalId.Map.find_opt id locals in
+      let is_array id =
+        match find id with
+        | Some { name = None; local_ty = TArray (ty, _, _); _ } ->
+            TypesUtils.ty_no_regions ty
+        | _ -> false
+      in
+      let constant = function
+        | Constant _ -> true
+        | _ -> false
+      in
+      let arrays = ref LocalId.Set.empty in
+      let others = ref LocalId.Set.empty in
+      (* The flow, from the destinations to the sources *)
+      let flow = ref [] in
+      let add_flow dest sources = flow := (dest, sources) :: !flow in
+      let rec base (p : place) =
+        match p.kind with
+        | PlaceLocal id -> Some id
+        | PlaceProjection (p, _) -> base p
+        | PlaceGlobal _ -> None
+      in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_Assign env p rv =
+            (match (p.kind, rv) with
+            | PlaceLocal id, Aggregate (AggregatedArray _, fields)
+              when is_array id && List.for_all constant fields ->
+                arrays := LocalId.Set.add id !arrays
+            | _ ->
+                Option.iter
+                  (fun id ->
+                    others := LocalId.Set.add id !others;
+                    add_flow id (find_locals (fun v -> v#visit_rvalue () rv)))
+                  (base p));
+            super#visit_Assign env p rv
+
+          method! visit_Call env call dest unwind =
+            Option.iter
+              (fun id ->
+                others := LocalId.Set.add id !others;
+                add_flow id
+                  (find_locals (fun v ->
+                       List.iter (v#visit_operand ()) call.args)))
+              (base dest);
+            super#visit_Call env call dest unwind
+        end
+      in
+      visitor#visit_block () body.body;
+      let arrays = LocalId.Set.diff !arrays !others in
+      if LocalId.Set.is_empty arrays then arrays
+      else
+        let rec reach seen =
+          let step =
+            List.fold_left
+              (fun seen (dest, sources) ->
+                if LocalId.Set.mem dest seen then
+                  LocalId.Set.union seen
+                    (LocalId.Set.filter
+                       (fun id ->
+                         LocalId.Set.mem id arrays
+                         ||
+                         match find id with
+                         | Some l -> has_ref l.local_ty
+                         | None -> false)
+                       sources)
+                else seen)
+              seen !flow
+          in
+          if LocalId.Set.equal step seen then seen else reach step
+        in
+        let from_return =
+          match find LocalId.zero with
+          | Some l when has_ref l.local_ty ->
+              reach (LocalId.Set.singleton l.index)
+          | _ -> LocalId.Set.empty
+        in
+        LocalId.Set.inter arrays from_return
+  | _ -> LocalId.Set.empty
+
 (** Create a loans projector value from a symbolic value.
 
     Checks if the projector will actually project some regions. If not, returns
@@ -933,6 +1076,7 @@ let initialize_eval_ctx (span : Meta.span option) (ctx : decls_ctx)
     env = [ EFrame ];
     ended_regions = RegionId.Set.empty;
     can_end_static = false;
+    promoted_locals = LocalId.Set.empty;
     fresh_symbolic_value_id;
     fresh_fun_call_id;
     fresh_dummy_var_id;

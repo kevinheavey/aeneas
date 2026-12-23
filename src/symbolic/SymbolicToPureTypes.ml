@@ -982,9 +982,14 @@ and translate_inst_fun_sig_to_decomposed_fun_type (span : Meta.span option)
       { back_effect_info with can_fail = back_effect_info.can_fail && b }
     in
     let outputs = compute_back_outputs_for_gid gid in
-    let filter =
-      !Config.simplify_merged_fwd_backs && inputs = [] && outputs = []
-    in
+    (* If there is nothing to give back, we don't need the function, even if it
+       has inputs. This happens for the mutable borrows which come from a shared
+       borrow, such as the ones allocated in an arena:
+       {[
+         fn alloc<'a>(arena : &'a Arena, len : usize) -> &'a mut [u32]
+       ]}
+    *)
+    let filter = !Config.simplify_merged_fwd_backs && outputs = [] in
     let info = { inputs; outputs; effect_info = back_effect_info; filter } in
     (gid, info)
   in
@@ -1159,7 +1164,8 @@ and translate_fun_sigs_from_decl (decls_ctx : C.decls_ctx)
   (* Reject signatures that introduce an implied bound relating a higher-ranked
      (locally-bound) lifetime to a free one (e.g. `for<'a> Trait<Adt<'a, 'b>>`
      where the definition of `Adt` relates its lifetime parameters). *)
-  TypesAnalysis.check_fun_decl_no_bound_free_implied_bounds decls_ctx.crate fdef;
+  TypesAnalysis.check_fun_decl_no_bound_free_implied_bounds
+    decls_ctx.type_ctx.type_infos decls_ctx.crate fdef;
   let input_names =
     match fdef.body with
     | StructuredBody body ->
@@ -1186,7 +1192,7 @@ and mk_back_output_ty_from_effect_info (effect_info : fun_effect_info)
 
 (** Compute the arrow types for all the backward functions.
 
-    If a backward function has no inputs/outputs we filter it. *)
+    We ignore the ones we filter: see [back_sg_info]. *)
 and compute_back_tys_with_info (dsg : Pure.decomposed_fun_type) :
     (back_sg_info * ty) option list =
   List.map
@@ -1204,8 +1210,7 @@ and compute_back_tys_with_info (dsg : Pure.decomposed_fun_type) :
           back_sg.outputs
       in
       (* Filter if necessary *)
-      if !Config.simplify_merged_fwd_backs && inputs = [] && outputs = [] then
-        None
+      if back_sg.filter then None
       else
         let output = mk_simpl_tuple_ty outputs in
         let output =

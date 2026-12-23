@@ -760,6 +760,13 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
  fun ctx ->
   [%ltrace "statement:\n" ^ statement_to_string_with_tab ctx st ^ "\n"];
   match st.kind with
+  | Assign (dest, RvRef (({ kind = PlaceLocal id; _ } as src), BShared, _))
+    when config.mode = SymbolicMode && LocalId.Set.mem id ctx.promoted_locals ->
+      (* The array is a constant: borrow a copy which lives forever *)
+      let v, ctx, cc = eval_operand config st.span (Read src) ctx in
+      let ctx, borrow = push_value_to_static_shared_loan st.span ctx v v.ty in
+      let ctx, cc = comp cc (assign_to_place config st.span borrow dest ctx) in
+      ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
   | Assign (p, rvalue) ->
       if
         (* We handle global assignments separately as a specific case. *)

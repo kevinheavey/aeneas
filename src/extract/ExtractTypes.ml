@@ -7,17 +7,80 @@ open Config
 include ExtractBase
 module T = Types
 
+(** Does the output of a closure borrow from the mutable reference it receives?
+
+    If the output contains other mutable borrows, for instance because the
+    argument is an arena which it allocates in, they don't give anything back to
+    the argument. *)
+let closure_output_borrows_argument (ctx : extraction_ctx) (closure : T.ty) :
+    bool =
+  let exception Found in
+  let body =
+    match closure with
+    | TAdt { id; _ } -> (
+        match Charon.GAstUtils.TypeDecls.find_opt id ctx.crate.type_decls with
+        | Some { src = ClosureType { closure_body; _ }; _ } ->
+            Charon.GAstUtils.FunDecls.find_opt closure_body.id
+              ctx.crate.fun_decls
+        | _ -> None)
+    | _ -> None
+  in
+  match body with
+  | Some
+      {
+        signature = { inputs = [ _; TRef (region, _, _) ]; output; _ };
+        generics;
+        _;
+      }
+  | Some
+      {
+        signature =
+          {
+            inputs =
+              [
+                _;
+                TAdt
+                  {
+                    builtin = Some TTuple;
+                    generics = { types = [ TRef (region, _, _) ]; _ };
+                    _;
+                  };
+              ];
+            output;
+            _;
+          };
+        generics;
+        _;
+      } -> (
+      let regions = ref [ region ] in
+      List.iter
+        (fun (p : _ T.region_binder) ->
+          let long, short = p.binder_value in
+          if long = region then regions := short :: !regions)
+        generics.outlives;
+      let visitor =
+        object
+          inherit [_] T.iter_ty
+          method! visit_region _ r = if List.mem r !regions then raise Found
+        end
+      in
+      try
+        visitor#visit_ty () output;
+        false
+      with Found -> true)
+  | _ -> true
+
 (** The generated [call_once] for [FnOnce(&mut A) -> B] returns both the result
     and the updated argument. Use the ordinary Lean [FnOnce] with that pair as
-    its output. The case where [B] borrows mutably has a backward function
-    instead and is handled separately. *)
+    its output. The case where [B] mutably borrows from the argument has a
+    backward function instead and is handled separately. *)
 let updating_fn_once (ctx : extraction_ctx) (name : string)
     (tr : T.trait_decl_ref) =
   match (backend (), name, tr.generics.types) with
   | ( Lean,
       "core.ops.function.FnOnce",
       [
-        _;
+        closure;
         TAdt
           {
             builtin = Some TTuple;
@@ -26,8 +89,9 @@ let updating_fn_once (ctx : extraction_ctx) (name : string)
           };
         output;
       ] ) ->
-      not
-        (TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos output)
+      (not
+         (TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos output))
+      || not (closure_output_borrows_argument ctx closure)
   | _ -> false
 
 (** The same for closures over two mutable references, such as the argument of
