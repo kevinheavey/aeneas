@@ -150,6 +150,11 @@ class ['self] scoped_map_expr =
   object (self : 'self)
     inherit [_] map_expr
 
+    (* The variables of an expression don't appear in types or qualifiers. We
+       open and close binders all the time: don't copy those *)
+    method! visit_ty _ ty = ty
+    method! visit_qualif _ qualif = qualif
+
     method! visit_Switch scope e body =
       let e = self#visit_texpr scope e in
       let body =
@@ -1626,6 +1631,8 @@ let tpats_get_fvars (x : tpat list) : FVarId.Set.t =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_fvar_id _ var_id = vars := FVarId.Set.add var_id !vars
     end
   in
@@ -1639,6 +1646,8 @@ let texpr_get_fvars (e : texpr) : FVarId.Set.t =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_fvar_id _ var_id = vars := FVarId.Set.add var_id !vars
     end
   in
@@ -1650,6 +1659,8 @@ let texpr_get_bound_fvars (e : texpr) : FVarId.Set.t =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_POpen _ fv _ = vars := FVarId.Set.add fv.id !vars
     end
   in
@@ -1661,6 +1672,8 @@ let loop_body_get_bound_fvars (e : loop_body) : FVarId.Set.t =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_POpen _ fv _ = vars := FVarId.Set.add fv.id !vars
     end
   in
@@ -1671,6 +1684,8 @@ let texpr_has_fvars (e : texpr) : bool =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_fvar_id _ _ = raise Utils.Found
     end
   in
@@ -1683,6 +1698,8 @@ let texpr_has_bvars (e : texpr) : bool =
   let visitor =
     object
       inherit [_] iter_expr
+      method! visit_ty _ _ = ()
+      method! visit_qualif _ _ = ()
       method! visit_bvar_id _ _ = raise Utils.Found
     end
   in
@@ -2029,6 +2046,10 @@ let mk_closed_fun_body span (inputs : tpat list) (body : texpr) : fun_body =
 class virtual ['self] open_close_all_visitor =
   object (self : 'self)
     inherit [_] map_expr
+
+    (* See {!scoped_map_expr} *)
+    method! visit_ty _ ty = ty
+    method! visit_qualif _ qualif = qualif
     method virtual start_scope : 'env ref -> unit
     method virtual push_scope : 'env ref -> unit
     method virtual pop_scope : 'env ref -> unit
