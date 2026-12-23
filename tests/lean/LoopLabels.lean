@@ -484,4 +484,27 @@ def total_len
   (files : Slice (Slice Std.U32)) (n : Std.Usize) : Result Std.Usize := do
   total_len_loop files n 0#usize 0#usize
 
+/-- [loop_labels::is_zero_one]:
+    Source: 'tests/src/loop_labels.rs', lines 123:0-125:1
+    Visibility: public -/
+def is_zero_one (x : Std.U32) : Result (Bool × Bool) := do
+  ok (x = 0#u32, x = 1#u32)
+
+/-- [loop_labels::select_pair]:
+    Source: 'tests/src/loop_labels.rs', lines 128:0-134:1
+    Visibility: public -/
+def select_pair
+  (known : Option (Bool × Bool)) (xs : Slice Std.U32) (i : Std.Usize) :
+  Result Bool
+  := do
+  let (zero, one) ←
+    match known with
+    | none => do
+              let i1 ← Slice.index_usize xs i
+              is_zero_one i1
+    | some pair => ok pair
+  if zero
+  then ok (¬ one)
+  else ok false
+
 end loop_labels

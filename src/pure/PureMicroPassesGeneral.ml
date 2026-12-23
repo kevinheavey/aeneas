@@ -1468,8 +1468,10 @@ let simplify_let_branching (ctx : ctx) (def : fun_decl) =
     let rec explore (branchings : fvar_id list TExprMap.t) (e : texpr) : unit =
       match e.e with
       | FVar _ | CVar _ | Const _ | StructUpdate _ | Qualif _ | Lambda _ ->
-          [%sanity_check] span (num_outs = 1);
-          push_to_outs 0 (e :: get_equal_values branchings e)
+          (* A branch can evaluate to a variable while the pattern is a tuple *)
+          if num_outs = 1 then
+            push_to_outs 0 (e :: get_equal_values branchings e)
+          else push_empty_possibilities ()
       | BVar _ -> [%internal_error] span
       | App _ ->
           (* *)

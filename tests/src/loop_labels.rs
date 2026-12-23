@@ -119,3 +119,16 @@ pub fn total_len<'a, 'l>(files: &'a [&'l [u32]], n: usize) -> usize {
     }
     total
 }
+
+pub fn is_zero_one(x: u32) -> (bool, bool) {
+    (x == 0, x == 1)
+}
+
+/// One of the branches evaluates to a variable, while we match on a pair
+pub fn select_pair(known: Option<(bool, bool)>, xs: &[u32], i: usize) -> bool {
+    let (zero, one) = match known {
+        Some(pair) => pair,
+        None => is_zero_one(xs[i]),
+    };
+    zero && !one
+}

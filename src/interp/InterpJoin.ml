@@ -1525,7 +1525,13 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
                 (* Shouldn't find ended borrows in live abstractions *)
                 [%internal_error] span
             | AEndedIgnoredMutBorrow _ -> (bc, [])
-            | AProjSharedBorrow _ -> [%craise] span "Not implemented"
+            | AProjSharedBorrow [] -> (bc, [])
+            | AProjSharedBorrow _ ->
+                (* The reduction does not support this: leave the branches
+                   separate *)
+                [%craise_recover] recoverable span
+                  "Cannot join a value borrowed from inside another shared \
+                   borrow"
           in
           (ABorrow bc, avl)
       | ASymbolic _ | AIgnored _ -> (av.value, [])
