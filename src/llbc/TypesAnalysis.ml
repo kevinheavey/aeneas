@@ -1271,6 +1271,9 @@ let check_no_bound_free_implied_bounds ~slice_find (span : Meta.span option)
                against [outer] by [visit_region], the type arguments are
                recursed into. *)
             super#visit_ty outer ty
+        | TDynTrait _ when Config.type_analysis_ignore_dyn ->
+            (* We ignore the regions of the dynamic traits *)
+            ()
         | _ -> super#visit_ty outer ty
     end
   in

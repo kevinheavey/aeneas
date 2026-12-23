@@ -34,6 +34,144 @@ let generic_params_to_string (crate : crate) (generics : generic_params) =
   let generics, traits = Print.generic_params_to_strings fmt_env generics in
   "<" ^ String.concat ", " (generics @ traits) ^ ">"
 
+(** Replace the calls to the methods found in vtables with calls to the trait
+    methods of the [dyn] type. Charon gives us:
+    {[
+      f = vtable_lookup<method_show>(read x.metadata);
+      r = f(move x, ...)
+    ]}
+    and we generate:
+    {[
+      r = <dyn Show as Show>::show(move x, ...)
+    ]}
+
+    Charon already uses calls to trait methods for the opaque vtables, such as
+    those of the closure traits. *)
+let resolve_vtable_calls (crate : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      (* The locals which hold a method *)
+      let methods = ref LocalId.Map.empty in
+      let lookup_method (dest : place) (rv : rvalue) : unit =
+        match (dest.kind, rv) with
+        | ( PlaceLocal lid,
+            UnaryOp
+              ( VTableLookup (_, VTableMethod (method_id, [])),
+                ( Copy ({ kind = PlaceProjection (p, PtrMetadata); _ }, _)
+                | Read { kind = PlaceProjection (p, PtrMetadata); _ }
+                | Move { kind = PlaceProjection (p, PtrMetadata); _ } ) ) )
+          when not (LocalId.Map.mem lid !methods) -> (
+            let dyn =
+              match p.ty with
+              | TRef (_, ty, _) | TRawPtr (ty, _) -> Some ty
+              | TAdt
+                  { builtin = Some TBox; generics = { types = ty :: _; _ }; _ }
+                -> Some ty
+              | _ -> None
+            in
+            match dyn with
+            | Some (TDynTrait { binder } as dyn_ty) -> (
+                (* Only the first clause can have methods *)
+                match binder.binder_params.trait_clauses with
+                | clause :: _ ->
+                    let bound = ref false in
+                    let visitor =
+                      object
+                        inherit [_] iter_ty
+
+                        method! visit_de_bruijn_var _ _ =
+                          function
+                          | Bound _ -> bound := true
+                          | Free _ -> ()
+                      end
+                    in
+                    let { id; generics } : trait_decl_ref =
+                      clause.trait.binder_value
+                    in
+                    let types =
+                      match generics.types with
+                      | _ :: types -> types
+                      | [] -> []
+                    in
+                    List.iter (visitor#visit_ty ()) types;
+                    (* We do not support updating the value inside of the [dyn] *)
+                    let is_shared =
+                      match TraitDecls.find_opt id crate.trait_decls with
+                      | None -> false
+                      | Some decl -> (
+                          match
+                            TraitMethodId.Map.find_opt method_id decl.methods
+                          with
+                          | None -> false
+                          | Some m -> (
+                              match m.binder_value.signature.inputs with
+                              | TRef (_, _, RShared) :: _ -> true
+                              | _ -> false))
+                    in
+                    if generics.trait_refs = [] && (not !bound) && is_shared
+                    then
+                      let trait_decl_ref : trait_decl_ref =
+                        {
+                          id;
+                          generics = { generics with types = dyn_ty :: types };
+                        }
+                      in
+                      let trait_ref : trait_ref =
+                        { kind = Dyn; trait_decl_ref }
+                      in
+                      methods :=
+                        LocalId.Map.add lid (trait_ref, method_id) !methods
+                | [] -> ())
+            | _ -> ())
+        | _ -> ()
+      in
+      let collect =
+        object
+          inherit [_] iter_statement
+          method! visit_Assign _ dest rv = lookup_method dest rv
+        end
+      in
+      collect#visit_block () body.body;
+      if LocalId.Map.is_empty !methods then f
+      else
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_Assign env dest rv =
+              match (dest.kind, rv) with
+              | PlaceLocal lid, UnaryOp (VTableLookup _, _)
+                when LocalId.Map.mem lid !methods -> Nop
+              | _ -> super#visit_Assign env dest rv
+
+            method! visit_call _ call =
+              match call.func with
+              | FnOpDynamic
+                  ( ( Move { kind = PlaceLocal lid; _ }
+                    | Read { kind = PlaceLocal lid; _ }
+                    | Copy ({ kind = PlaceLocal lid; _ }, _) ),
+                    regions )
+                when LocalId.Map.mem lid !methods ->
+                  let trait_ref, method_id = LocalId.Map.find lid !methods in
+                  let generics =
+                    { empty_generic_args with regions = regions.regions }
+                  in
+                  {
+                    call with
+                    func =
+                      FnOpRegular
+                        { kind = TraitMethod (trait_ref, method_id); generics };
+                  }
+              | _ -> call
+          end
+        in
+        {
+          f with
+          body =
+            StructuredBody { body with body = visitor#visit_block () body.body };
+        }
+  | _ -> f
+
 (** Erase the useless body regions.
 
     We erase the body regions which appear in:
@@ -6723,6 +6861,7 @@ let apply_passes (crate : crate) : crate =
       ("fix_closure_signature_regions", fix_closure_signature_regions);
       ("recover_flatten_array_regions", recover_flatten_array_regions);
       ("fix_anon_const_initializers", fix_anon_const_initializers);
+      ("resolve_vtable_calls", resolve_vtable_calls);
       ("erase_body_regions", erase_body_regions);
       ("remove_unreachable", remove_unreachable);
       ("resolve_forward_breaks", resolve_forward_breaks);

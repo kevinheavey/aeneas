@@ -111,7 +111,9 @@ def CopyEnumOneVariant.Insts.CoreFmtDebug.fmt
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
   let ⟨ __self_0 ⟩ := self
-  let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+  let __self_01 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ (core.fmt.DebugShared
+      core.fmt.DebugBool) __self_0
   core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant") __self_01
 
 /-- Trait implementation: [derive::{impl core::fmt::Debug for derive::CopyEnumOneVariant}]
@@ -342,15 +344,20 @@ def CopyEnum.Insts.CoreFmtDebug.fmt
   | CopyEnum.Variant0 => core.fmt.Formatter.write_str f (toStr "Variant0")
   | CopyEnum.Variant1 __self_0 =>
     let __self_01 :=
-      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared core.fmt.DebugBool) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant1")
       __self_01
   | CopyEnum.Variant2 __self_0 =>
-    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) __self_0
+    let __self_01 :=
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared core.fmt.DebugU32) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant2")
       __self_01
   | CopyEnum.Variant3 __self_0 =>
-    let __self_01 := Dyn.mk _ (core.fmt.DebugShared corefmtDebugInst) __self_0
+    let __self_01 :=
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared corefmtDebugInst) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant3")
       __self_01
 
@@ -500,21 +507,26 @@ def Enum.Insts.CoreFmtDebug.fmt
   | Enum.Variant0 => core.fmt.Formatter.write_str f (toStr "Variant0")
   | Enum.Variant1 __self_0 =>
     let __self_01 :=
-      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared core.fmt.DebugBool) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant1")
       __self_01
   | Enum.Variant2 __self_0 =>
-    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) __self_0
+    let __self_01 :=
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared core.fmt.DebugU32) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant2")
       __self_01
   | Enum.Variant3 __self_0 =>
-    let __self_01 := Dyn.mk _ (core.fmt.DebugShared corefmtDebugInst) __self_0
+    let __self_01 :=
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared corefmtDebugInst) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant3")
       __self_01
   | Enum.Variant4 __self_0 =>
     let __self_01 :=
-      Dyn.mk _ (core.fmt.DebugShared (core.fmt.DebugVec corefmtDebugInst))
-        __self_0
+      Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _
+        (core.fmt.DebugShared (core.fmt.DebugVec corefmtDebugInst)) __self_0
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Variant4")
       __self_01
 
@@ -725,10 +737,17 @@ def CopyStruct.Insts.CoreFmtDebug.fmt
   (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
-  let dyn := Dyn.mk _ core.fmt.DebugUnit ()
-  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.f1
-  let dyn2 := Dyn.mk _ core.fmt.DebugU32 self.f2
-  let dyn3 := Dyn.mk _ (core.fmt.DebugShared corefmtDebugInst) self.f3
+  let dyn :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugUnit ()
+  let dyn1 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugBool
+      self.f1
+  let dyn2 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.f2
+  let dyn3 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ (core.fmt.DebugShared
+      corefmtDebugInst) self.f3
   core.fmt.Formatter.debug_struct_field4_finish f (toStr
     "CopyStruct f0 f1 f2 f3") dyn dyn1 dyn2 dyn3
 
@@ -820,7 +839,8 @@ def Struct.Insts.CoreFmtDebug.fmt
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
   let dyn :=
-    Dyn.mk _ (core.fmt.DebugShared (core.fmt.DebugVec corefmtDebugInst)) self.f
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ (core.fmt.DebugShared
+      (core.fmt.DebugVec corefmtDebugInst)) self.f
   core.fmt.Formatter.debug_struct_field1_finish f (toStr "Struct f") dyn
 
 /-- Trait implementation: [derive::{impl core::fmt::Debug for derive::Struct<T>}]
@@ -921,12 +941,24 @@ def Struct6Fields.Insts.CoreFmtDebug.fmt
   (self : Struct6Fields) (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
-  let dyn := Dyn.mk _ core.fmt.DebugU32 self.a
-  let dyn1 := Dyn.mk _ core.fmt.DebugU32 self.b
-  let dyn2 := Dyn.mk _ core.fmt.DebugU32 self.c
-  let dyn3 := Dyn.mk _ core.fmt.DebugU32 self.d
-  let dyn4 := Dyn.mk _ core.fmt.DebugU32 self.e
-  let dyn5 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.f
+  let dyn :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.a
+  let dyn1 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.b
+  let dyn2 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.c
+  let dyn3 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.d
+  let dyn4 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ core.fmt.DebugU32
+      self.e
+  let dyn5 :=
+    Dyn.mk (Trait := (fun _dyn => core.fmt.Debug _dyn)) _ (core.fmt.DebugShared
+      core.fmt.DebugU32) self.f
   let s :=
     Array.to_slice (Array.make 6#usize [ dyn, dyn1, dyn2, dyn3, dyn4, dyn5 ])
   core.fmt.Formatter.debug_struct_fields_finish f (toStr

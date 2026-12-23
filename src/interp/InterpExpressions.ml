@@ -889,9 +889,8 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
   match unop with
   | Cast (CastUnsize (ty1, MetaVTable (trait_ref, _), _)) -> (
       let ty0 = v.ty in
-      [%cassert] span
-        (trait_ref.binder_regions = [])
-        "Higher-ranked vtables are not supported";
+      (* The regions do not matter: the trait reference is only used in the
+         translation, where there are no regions *)
       let trait_ref = Charon.Substitute.poly_trait_ref_erase_binder trait_ref in
       (* Casting a type to a dyn trait *)
       [%ltrace
@@ -1062,7 +1061,12 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
                 e )
           in
           (Ok output, ctx, cc_comp cc cf)
-      | _ -> [%craise] span "Unsupported cast to a dynamic trait")
+      | _ ->
+          [%craise] span
+            "Unsupported cast to a dynamic trait: we only support casting \
+             shared borrows and boxes which do not contain mutable borrows. \
+             Note that a function which takes a `&mut dyn FnMut` can usually \
+             take an `impl FnMut` instead.")
   | Cast (CastUnsize (ty1, MetaVTableUpcast fields, _)) ->
       let ty0 = v.ty in
       (* Casting a dyn trait to a dyn trait *)
@@ -1160,7 +1164,9 @@ let eval_unary_op (config : config) (span : Meta.span) (unop : unop)
     * (SymbolicAst.expr -> SymbolicAst.expr) =
   match (unop, config.mode) with
   | VTableLookup _, _ ->
-      [%craise] span "Dynamic trait method calls are not supported yet"
+      [%craise] span
+        "Calls to the methods of dynamic traits are only supported for methods \
+         of the trait itself (not of its parents) which take &self"
   | _, ConcreteMode -> eval_unary_op_concrete config span unop op ctx
   | _, SymbolicMode -> eval_unary_op_symbolic config span unop op ctx
 

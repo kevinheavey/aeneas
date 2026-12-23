@@ -676,6 +676,7 @@ and builtin_impl_data =
   | BuiltinFn
   | BuiltinFnMut
   | BuiltinFnOnce
+  | BuiltinDyn  (** The implementation of a trait by its [dyn] type *)
 
 and trait_instance_id =
   | Self

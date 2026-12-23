@@ -129,11 +129,9 @@ and translate_trait_ref_kind (span : Meta.span option)
   | ItemClause _ ->
       (* `ItemClause`s are removed by Charon's `--remove-associated-types`, except for GATs *)
       [%craise_opt_span] span "Generic Associated Types are not supported yet"
-  | Dyn -> [%craise_opt_span] span "Dynamic trait types are not supported yet"
+  | Dyn -> BuiltinOrAuto BuiltinDyn
   | UnknownTrait s -> [%craise_opt_span] span ("Unknown trait found: " ^ s)
 
-(** Translate a signature type - TODO: factor out the different translation
-    functions *)
 (** Translate a function pointer. We do not support backward functions, so the
     signature must not contain mutable borrows. *)
 let translate_fn_ptr_ty (span : Meta.span option) (translate_ty : T.ty -> ty)
@@ -153,6 +151,8 @@ let translate_fn_ptr_ty (span : Meta.span option) (translate_ty : T.ty -> ty)
   List.iter (visitor#visit_ty ()) (output :: inputs);
   mk_arrows (List.map translate_ty inputs) (mk_result_ty (translate_ty output))
 
+(** Translate a signature type - TODO: factor out the different translation
+    functions *)
 let rec translate_sty (span : Meta.span option) (ty : T.ty) : ty =
   let translate = translate_sty in
   match ty with
@@ -207,8 +207,11 @@ let rec translate_sty (span : Meta.span option) (ty : T.ty) : ty =
       TTraitType (trait_ref, type_name)
   | TFnPtr binder -> translate_fn_ptr_ty span (translate span) binder
   | TFnDef _ -> [%craise_opt_span] span "Arrow types are not supported yet"
-  | TDynTrait _ ->
-      [%craise_opt_span] span "Dynamic trait types are not supported yet"
+  | TDynTrait { binder } ->
+      let params, _predicates =
+        translate_generic_params span binder.binder_params
+      in
+      TDynTrait { params }
   | TError _ ->
       [%craise_opt_span] span "Found type error in the output of charon"
   | _ -> [%craise_opt_span] span ("unsupported type: " ^ T.show_ty ty)
@@ -221,28 +224,28 @@ and translate_strait_ref (span : Meta.span option) (tr : T.trait_ref) :
     trait_ref =
   translate_trait_ref span (translate_sty span) tr
 
-let translate_strait_decl_ref (span : Meta.span option) (tr : T.trait_decl_ref)
+and translate_strait_decl_ref (span : Meta.span option) (tr : T.trait_decl_ref)
     : trait_decl_ref =
   translate_trait_decl_ref span (translate_sty span) tr
 
-let translate_trait_clause (span : Meta.span option) (clause : T.trait_param) :
+and translate_trait_clause (span : Meta.span option) (clause : T.trait_param) :
     trait_param =
   let { T.clause_id; span = _; origin = _; trait } = clause in
   let trait = translate_region_binder (translate_strait_decl_ref span) trait in
   { clause_id; trait_id = trait.trait_decl_id; generics = trait.decl_generics }
 
-let translate_strait_type_constraint (span : Meta.span option)
+and translate_strait_type_constraint (span : Meta.span option)
     (ttc : T.trait_type_constraint) : trait_type_constraint =
   let { T.trait_ref; type_id; ty } = ttc in
   let trait_ref = translate_strait_ref span trait_ref in
   let ty = translate_sty span ty in
   { trait_ref; type_id; ty }
 
-let translate_type_param (p : T.type_param) : type_param =
+and translate_type_param (p : T.type_param) : type_param =
   let { index; name; variance = _ } : T.type_param = p in
   { index; name }
 
-let translate_generic_params (span : Meta.span option)
+and translate_generic_params (span : Meta.span option)
     (generics : T.generic_params) : generic_params * predicates =
   let {
     T.regions = _;
@@ -556,10 +559,7 @@ and compute_back_ty_num_levels (span : Meta.span option)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         save_count outer_regions
-    | TFnDef _ | TFnPtr _ ->
-        save_count outer_regions
-    | TDynTrait _ ->
-        [%craise_opt_span] span "Dynamic trait types are not supported yet"
+    | TFnDef _ | TFnPtr _ -> save_count outer_regions
     | TError _ ->
         [%craise_opt_span] span "Found type error in the output of charon"
     | _ -> [%craise_opt_span] span ("unsupported type: " ^ T.show_ty ty)
@@ -691,9 +691,7 @@ and translate_back_ty_aux (span : Meta.span option) (decls_ctx : C.decls_ctx)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         stop outer_regions ty
-    | TFnDef _ | TFnPtr _ -> stop outer_regions ty
-    | TDynTrait _ ->
-        [%craise_opt_span] span "Dynamic trait types are not supported yet"
+    | TFnDef _ | TFnPtr _ | TDynTrait _ -> stop outer_regions ty
     | TError _ ->
         [%craise_opt_span] span "Found type error in the output of charon"
     | _ -> [%craise_opt_span] span ("unsupported type: " ^ T.show_ty ty)

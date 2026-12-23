@@ -110,6 +110,45 @@ structure core.ops.function.Fn (Self : Type u) (Args : Type v) (Output : Type w)
   FnMutInst : core.ops.function.FnMut Self Args Output
   call : Self → Args → Result Output
 
+/-! The implementations of the closure traits by the `dyn` types -/
+
+@[simp]
+def core.ops.function.FnOnce.dyn (Args : Type v) (Output : Type w) :
+  core.ops.function.FnOnce (Dyn (fun (Self : Type u) => core.ops.function.FnOnce Self Args Output))
+    Args Output := {
+  call_once f x := f.inst.call_once f.value x
+}
+
+/-- The implementation of `FnOnce` by a `dyn FnMut` -/
+@[simp]
+def core.ops.function.FnMut.dynOnce (Args : Type v) (Output : Type w) :
+  core.ops.function.FnOnce (Dyn (fun (Self : Type u) => core.ops.function.FnMut Self Args Output))
+    Args Output := {
+  call_once f x := f.inst.FnOnceInst.call_once f.value x
+}
+
+@[simp]
+def core.ops.function.FnMut.dyn (Args : Type v) (Output : Type w) :
+  core.ops.function.FnMut (Dyn (fun (Self : Type u) => core.ops.function.FnMut Self Args Output))
+    Args Output := {
+  FnOnceInst := core.ops.function.FnMut.dynOnce Args Output
+  call_mut f x := bind (f.inst.call_mut f.value x) fun (y, v) => ok (y, { f with value := v })
+}
+
+@[simp]
+def core.ops.function.Fn.dyn (Args : Type v) (Output : Type w) :
+  core.ops.function.Fn (Dyn (fun (Self : Type u) => core.ops.function.Fn Self Args Output))
+    Args Output := {
+  FnMutInst := {
+    FnOnceInst := {
+      call_once f x := f.inst.FnMutInst.FnOnceInst.call_once f.value x
+    }
+    call_mut f x :=
+      bind (f.inst.FnMutInst.call_mut f.value x) fun (y, v) => ok (y, { f with value := v })
+  }
+  call f x := f.inst.call f.value x
+}
+
 def BuiltinFnOnce (Inputs : Type u) (Outputs : Type v) : core.ops.function.FnOnce (Inputs → Result Outputs) Inputs Outputs := {
   call_once f x := f x
 }

@@ -993,6 +993,14 @@ let named_binop_name (binop : binop) : string =
 let dyn_constructor () = "Dyn.mk" (* TODO: backends other than Lean *)
 let dyn_ty = "Dyn"
 
+(** The traits whose implementations by the [dyn] types are in the library *)
+let dyn_library_traits =
+  [
+    "core.ops.function.Fn";
+    "core.ops.function.FnMut";
+    "core.ops.function.FnOnce";
+  ]
+
 (** A list of keywords/identifiers used by the backend and with which we want to
     check collision.
 
