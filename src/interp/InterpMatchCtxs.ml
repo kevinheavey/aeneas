@@ -462,7 +462,9 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
                in theory we would need to introduce a fresh abstraction. *)
             [%cassert_recover] M.recover M.span
               (id0 = id1 || not (value_has_borrows sv.value))
-              "The join of nested borrows is not supported yet";
+              ("The join of nested borrows is not supported yet:\n- value0: "
+             ^ tvalue_to_string ctx0 v0 ^ "\n- value1: "
+             ^ tvalue_to_string ctx1 v1);
             M.match_shared_loans match_rec ctx0 ctx1 ty id0 id1 sv
         | VMutLoan id0, VMutLoan id1 ->
             M.match_mut_loans match_rec ctx0 ctx1 ty id0 id1
@@ -2545,6 +2547,14 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
         "Region abstractions with distinct sets of ended sub-abstractions";
 
     [%ldebug "match_abstractions: matching values"];
+    (* The ignored values do not have any meaning: they stand for instance for
+       the arguments which do not contain borrows. Merging or simplifying
+       abstractions may remove them. *)
+    let filter_ignored =
+      List.filter (fun (v : tavalue) -> not (is_aignored v.value))
+    in
+    let avalues0 = filter_ignored avalues0 in
+    let avalues1 = filter_ignored avalues1 in
     let _ =
       if List.length avalues0 <> List.length avalues1 then
         raise_distinct "Region abstractions with not the same number of values"

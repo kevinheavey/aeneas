@@ -57,3 +57,7 @@ pub struct Cy<'a> {
 pub fn cx(c: &Cy<'_>, k: &[u8]) -> bool {
     cs(&|x| x.len() == c.a.len() + c.n as usize, k)
 }
+pub fn reborrow(f: &(dyn Fn(&[u8]) -> bool + Sync), xs: &[u8]) -> bool {
+    let f: &dyn Fn(&[u8]) -> bool = f;
+    f(xs)
+}

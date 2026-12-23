@@ -363,4 +363,14 @@ def cx (c : Cy) (k : Slice Std.U8) : Result Bool := do
       Bool)) _ cx.closure.Insts.CoreOpsFunctionFnTupleShared5SliceU8Bool c
   cs dyn k
 
+/-- [dyn_calls::reborrow]:
+    Source: 'tests/src/dyn_calls.rs', lines 60:0-63:1
+    Visibility: public -/
+def reborrow
+  (f : Dyn (fun _dyn => core.ops.function.Fn _dyn (Slice Std.U8) Bool))
+  (xs : Slice Std.U8) :
+  Result Bool
+  := do
+  (core.ops.function.Fn.dyn (Slice Std.U8) Bool).call f xs
+
 end dyn_calls

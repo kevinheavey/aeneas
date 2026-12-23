@@ -672,37 +672,45 @@ type forward =
   | Stop
   | Fork of statement * switch_data * (block * forward) list
 
-let resolve_labels ~(charge : unit -> unit) ~(is_loop_body : bool)
-    (block : block) : block =
-  let prepend (ss : statement list) ((b, exit) : block * forward) =
-    ({ b with statements = ss @ b.statements }, exit)
+let forward_prepend (ss : statement list) ((b, exit) : block * forward) =
+  ({ b with statements = ss @ b.statements }, exit)
+
+let forward_branch st data branches =
+  { st with kind = Switch (data, List.map fst branches) }
+
+let forward_join ~(charge : unit -> unit) (st : statement) data
+    (branches : (block * forward) list) =
+  charge ();
+  let merge acc (_b, exit) =
+    match (acc, exit) with
+    | Some (Next i), Next j when i = j -> acc
+    | Some Stop, Next _ -> Some exit
+    | _, Stop -> acc
+    | _ -> None
   in
-  let branch st data branches =
-    { st with kind = Switch (data, List.map fst branches) }
-  in
-  let join (st : statement) data (branches : (block * forward) list) =
-    charge ();
-    let merge acc (_b, exit) =
-      match (acc, exit) with
-      | Some (Next i), Next j when i = j -> acc
-      | Some Stop, Next _ -> Some exit
-      | _, Stop -> acc
-      | _ -> None
-    in
-    match List.fold_left merge (Some Stop) branches with
-    | Some target -> ([ branch st data branches ], target)
-    | None -> ([], Fork (st, data, branches))
-  in
-  let rec plug label k ((b, exit) as flow : block * forward) =
-    charge ();
-    match exit with
-    | Stop -> flow
-    | Next l when l = label -> prepend b.statements k
-    | Next _ -> flow
-    | Fork (st, data, bs) ->
-        let ss, exit = join st data (List.map (plug label k) bs) in
-        ({ b with statements = b.statements @ ss }, exit)
-  in
+  match List.fold_left merge (Some Stop) branches with
+  | Some target -> ([ forward_branch st data branches ], target)
+  | None -> ([], Fork (st, data, branches))
+
+let rec plug_forward ~(charge : unit -> unit) label k
+    ((b, exit) as flow : block * forward) =
+  charge ();
+  match exit with
+  | Stop -> flow
+  | Next l when l = label -> forward_prepend b.statements k
+  | Next _ -> flow
+  | Fork (st, data, bs) ->
+      let ss, exit =
+        forward_join ~charge st data
+          (List.map (plug_forward ~charge label k) bs)
+      in
+      ({ b with statements = b.statements @ ss }, exit)
+
+let resolve_labels_flow ~(charge : unit -> unit) (block : block) :
+    block * forward =
+  let prepend = forward_prepend in
+  let join = forward_join ~charge in
+  let plug = plug_forward ~charge in
   let rec can_fall_through (_b, exit) =
     match exit with
     | Stop -> false
@@ -771,7 +779,11 @@ let resolve_labels ~(charge : unit -> unit) ~(is_loop_body : bool)
     in
     go b.statements
   in
-  let flow = lower [] 0 block in
+  lower [] 0 block
+
+let resolve_labels ~(charge : unit -> unit) ~(is_loop_body : bool)
+    (block : block) : block =
+  let flow = resolve_labels_flow ~charge block in
   let flow =
     if is_loop_body then
       (* Make the backedge explicit *)
@@ -783,7 +795,9 @@ let resolve_labels ~(charge : unit -> unit) ~(is_loop_body : bool)
           comments_before = [];
         }
       in
-      plug 0 ({ block with statements = [ continue ] }, Stop) flow
+      plug_forward ~charge 0
+        ({ block with statements = [ continue ] }, Stop)
+        flow
     else flow
   in
   match flow with
@@ -1565,6 +1579,113 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
   | StructuredBody body -> { f with body = StructuredBody (lower_body body) }
   | _ -> f
 
+(** Remove the content of the cleanup blocks: the interpreter does not use them,
+    but they contain jumps to the enclosing labels. *)
+let remove_cleanups (body : block) : block =
+  let visitor =
+    object
+      inherit [_] map_statement as super
+
+      method! visit_statement () (st : statement) =
+        let resume (cleanup : block) =
+          { cleanup with statements = [ { st with kind = UnwindResume } ] }
+        in
+        match st.kind with
+        | Panic (call, u) -> { st with kind = Panic (call, resume u) }
+        | Drop (p, g, k, u) -> { st with kind = Drop (p, g, k, resume u) }
+        | DropEmptyBox (p, u) -> { st with kind = DropEmptyBox (p, resume u) }
+        | Assert (a, e, u) -> { st with kind = Assert (a, e, resume u) }
+        | Call (c, p, u) -> { st with kind = Call (c, p, resume u) }
+        | _ -> super#visit_statement () st
+    end
+  in
+  visitor#visit_block () body
+
+let block_size (b : block) : int =
+  let size = ref 0 in
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+
+      method! visit_statement () st =
+        incr size;
+        super#visit_statement () st
+    end
+  in
+  visitor#visit_block () b;
+  !size
+
+(** The number of statements that resolving a local label can add. We want to
+    duplicate small continuations (such as assigning a boolean) but not big
+    ones, as those may contain labels as well. *)
+let max_local_growth = 30
+
+(** Resolve the labels which only control the statements inside of them, when
+    all the paths which leave them meet right after. For instance (this is an
+    [||]):
+    {[
+      loop {
+        loop {
+          if e { break 0 } else {}
+          b = true;
+          break 1
+        }
+        b = false;
+        break 0
+      }
+    ]}
+    becomes:
+    {[
+      if e { b = false } else { b = true }
+    ]}
+
+    We do this before resolving the other labels: this is much cheaper than
+    propagating their continuations, and this way it does not depend on the size
+    of the function. *)
+let resolve_local_labels ~(new_charge : unit -> unit -> unit) (body : block) :
+    block =
+  (* Check that there are no jumps to the outside of the statement *)
+  let is_closed (body : block) =
+    let check depth i = if i > depth then raise Found in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+        method! visit_Loop depth b = super#visit_Loop (depth + 1) b
+        method! visit_Break = check
+        method! visit_Continue = check
+      end
+    in
+    try
+      visitor#visit_block 0 body;
+      true
+    with Found -> false
+  in
+  let rec visit_block (b : block) : block =
+    { b with statements = List.concat_map visit_statement b.statements }
+  and visit_statement (st : statement) : statement list =
+    (* Start with the inner statements: in particular, resolving a label leaves
+       the actual loops inside of it unchanged *)
+    match st.kind with
+    | Loop body when is_label body && is_closed body -> (
+        let body = visit_block body in
+        let st = { st with kind = Loop body } in
+        try
+          match
+            resolve_labels_flow ~charge:(new_charge ())
+              { body with statements = [ st ] }
+          with
+          | b, (Next 0 | Stop)
+            when block_size b <= block_size body + max_local_growth ->
+              b.statements
+          | _ -> raise Unresolved_label
+        with Unresolved_label | Too_large -> [ st ])
+    | Loop body -> [ { st with kind = Loop (visit_block body) } ]
+    | Switch (data, bs) ->
+        [ { st with kind = Switch (data, List.map visit_block bs) } ]
+    | _ -> [ st ]
+  in
+  visit_block body
+
 (** Resolve the [loop]s which Charon uses as labels with
     [--no-code-duplication]: see [resolve_labels].
 
@@ -1582,12 +1703,14 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
         | _ -> false)
       b.statements
   in
-  let run (body : expr_body) =
+  let new_charge () =
     let budget = ref 50000 in
-    let charge () =
+    fun () ->
       decr budget;
       if !budget < 0 then raise Too_large
-    in
+  in
+  let run (body : expr_body) =
+    let charge = new_charge () in
     let rec check_size (b : block) =
       List.iter
         (fun (st : statement) ->
@@ -1609,6 +1732,13 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
   in
   match f.body with
   | StructuredBody body when contains_label body.body -> (
+      let body =
+        {
+          body with
+          body = resolve_local_labels ~new_charge (remove_cleanups body.body);
+        }
+      in
+      let f = { f with body = StructuredBody body } in
       try
         try run body
         with Too_large -> (

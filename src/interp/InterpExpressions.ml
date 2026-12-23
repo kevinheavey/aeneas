@@ -54,7 +54,7 @@ let read_place_check (span : Meta.span) (access : access_kind) (p : place)
   (* Check that there are no bottoms in the value *)
   [%cassert] span
     (not (bottom_in_value ctx.ended_regions v))
-    "There should be no bottoms in the value";
+    ("There should be no bottoms in the value: " ^ tvalue_to_string ctx v);
   (* Check that there are no reserved borrows in the value *)
   [%cassert] span
     (not (reserved_in_value v))
@@ -1076,10 +1076,28 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
         ^ Print.list_to_string FieldId.to_string fields];
       [%cassert] span (fields = [])
         "Unsized cast between dynamic traits: unimplemented case";
-      [%cassert] span (ty1 = ty0)
-        "Unsized cast between dynamic traits: unimplemented case";
+      (* The cast may change the regions (it is a reborrow), or forget a marker
+         trait: in this case the clauses come from different places. *)
+      let normalize =
+        let visitor =
+          object
+            inherit [_] map_ty as super
+            method! visit_region _ _ = RErased
+
+            method! visit_region_param _ (p : region_param) =
+              { p with name = None }
+
+            method! visit_type_param _ (p : type_param) = { p with name = "" }
+
+            method! visit_trait_param env (p : trait_param) =
+              let p = super#visit_trait_param env p in
+              { p with span = None; origin = WhereClauseOnFn }
+          end
+        in
+        visitor#visit_ty ()
+      in
       [%cassert] span
-        (not (tvalue_has_borrows (Some span) ctx v))
+        (normalize ty1 = normalize ty0)
         "Unsized cast between dynamic traits: unimplemented case";
 
       (* Nothing to do: the cast is the identity *)
