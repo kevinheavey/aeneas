@@ -739,4 +739,60 @@ def mask
       (core.iter.traits.iterator.IteratorSliceIter Std.Usize) i
   mask_loop iter xs long names 0#u64
 
+/-- [loop_short_circuit::clear_and_push]: loop body 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 105:4-110:5
+    Visibility: public -/
+@[rust_loop_body]
+def clear_and_push_loop.body
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  (found : Bool) :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U32) ×
+    (core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32) ×
+    Bool) (Bool × (core.slice.iter.IterMut Std.U32)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (found, let im := next_back iter1 none
+                             back im))
+  | some x =>
+    if x = 3#u32
+    then
+      ok (cont (iter1, fun im => let im1 := next_back im (some 0#u32)
+                                 back im1, true))
+    else ok (cont (iter1, fun im => let im1 := next_back im o
+                                    back im1, found))
+
+/-- [loop_short_circuit::clear_and_push]: loop 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 105:4-110:5
+    Visibility: public -/
+@[rust_loop]
+def clear_and_push_loop
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  (found : Bool) :
+  Result (Bool × (core.slice.iter.IterMut Std.U32))
+  := do
+  loop
+    (fun (iter1, back1, found1) => clear_and_push_loop.body iter1 back1 found1)
+    (iter, back, found)
+
+/-- [loop_short_circuit::clear_and_push]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 103:0-115:1
+    Visibility: public -/
+def clear_and_push
+  (v : alloc.vec.Vec Std.U32) (none1 : Bool) :
+  Result ((alloc.vec.Vec Std.U32) × Bool)
+  := do
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
+  let (iter, iter_mut_back) ← core.slice.Slice.iter_mut s
+  let (found, back) ← clear_and_push_loop iter (fun im => im) false
+  let none2 : Bool ← if found
+                       then ok none1
+                       else ok true
+  let s1 := iter_mut_back back
+  let v1 := deref_mut_back s1
+  let v2 ← alloc.vec.Vec.push v1 4#u32
+  ok (v2, none2)
+
 end loop_short_circuit

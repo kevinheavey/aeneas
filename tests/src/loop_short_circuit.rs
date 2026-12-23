@@ -97,3 +97,19 @@ pub fn mask(xs: &[Named], order: &[usize], long: bool, names: &[Named]) -> u64 {
     }
     n
 }
+
+/// We join contexts after an iterator over mutable borrows is exhausted, and
+/// before we end the borrow of the vector
+pub fn clear_and_push(v: &mut Vec<u32>, none: &mut bool) {
+    let mut found = false;
+    for x in v.iter_mut() {
+        if *x == 3 {
+            *x = 0;
+            found = true;
+        }
+    }
+    if !found {
+        *none = true;
+    }
+    v.push(4);
+}
