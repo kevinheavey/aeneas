@@ -107,6 +107,9 @@ let add_borrow_loan_abs_id_to_chain (span : Meta.span) (msg : string)
 class virtual ['self] iter_eval_ctx_with_abs_levels =
   object (self : 'self)
     inherit [_] iter_eval_ctx as super
+
+    (* There are no levels in the types *)
+    method! visit_ty _ _ = ()
     method virtual incr_level : 'a -> 'a
 
     method! visit_aborrow_content state bc =
@@ -555,6 +558,9 @@ let lookup_loan_opt (span : Meta.span) (ek : exploration_kind) (l : BorrowId.id)
       inherit [_] iter_eval_ctx as super
       method! visit_ty _ _ = ()
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
       method! visit_borrow_content env bc =
         match bc with
         | VSharedBorrow (bid, sid) ->
@@ -771,6 +777,9 @@ let lookup_borrow_opt (span : Meta.span) (ek : exploration_kind)
       inherit [_] iter_eval_ctx as super
       method! visit_ty _ _ = ()
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
       method! visit_borrow_content env bc =
         match bc with
         | VMutBorrow (bid, mv) ->
@@ -842,6 +851,111 @@ let lookup_borrow (span : Meta.span) (ek : exploration_kind)
   match lookup_borrow_opt span ek l ctx with
   | None -> [%craise] span "Unreachable"
   | Some lc -> lc
+
+(** The loans and mutable borrows of a context, indexed by id.
+
+    [loans] and [mut_borrows] map every id to the content that {!lookup_loan}
+    and {!lookup_borrow} (with {!ek_all}) would find, i.e., the first one in the
+    order of the visitors. The boolean is [false] if we went through a
+    projection marker to get there, in which case they would raise an exception.
+*)
+type loans_borrows_index = {
+  loans : (bool * g_loan_content) BorrowId.Map.t;
+  all_loans_unmarked : bool;
+  mut_borrows : (bool * g_borrow_content) BorrowId.Map.t;
+  all_borrows_unmarked : bool;
+}
+
+(** Index the loans and mutable borrows of a context.
+
+    Use this rather than {!lookup_loan} and {!lookup_borrow} to look up many ids
+    in the same context, as each of those explores the context. *)
+let index_loans_borrows (ctx : eval_ctx) : loans_borrows_index =
+  let loans = ref BorrowId.Map.empty in
+  let loans_unmarked = ref true in
+  let mut_borrows = ref BorrowId.Map.empty in
+  let borrows_unmarked = ref true in
+  let add map unmarked bid content =
+    if not (BorrowId.Map.mem bid !map) then
+      map := BorrowId.Map.add bid (!unmarked, content) !map
+  in
+  let add_loan = add loans loans_unmarked in
+  let add_mut_borrow = add mut_borrows borrows_unmarked in
+  let check_marker unmarked pm = if pm <> PNone then unmarked := false in
+  let visitor =
+    object
+      inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
+
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
+      method! visit_loan_content env lc =
+        (match lc with
+        | VSharedLoan (bid, _) | VMutLoan bid -> add_loan bid (Concrete lc));
+        super#visit_loan_content env lc
+
+      method! visit_aloan_content env lc =
+        (match lc with
+        | AMutLoan (pm, bid, _) | ASharedLoan (pm, bid, _, _) ->
+            check_marker loans_unmarked pm;
+            add_loan bid (Abstract lc)
+        | AEndedMutLoan _
+        | AEndedSharedLoan _
+        | AIgnoredMutLoan _
+        | AEndedIgnoredMutLoan _
+        | AIgnoredSharedLoan _ -> ());
+        super#visit_aloan_content env lc
+
+      method! visit_borrow_content env bc =
+        (match bc with
+        | VMutBorrow (bid, _) -> add_mut_borrow bid (Concrete bc)
+        | VSharedBorrow _ | VReservedMutBorrow _ -> ());
+        super#visit_borrow_content env bc
+
+      method! visit_aborrow_content env bc =
+        (match bc with
+        | AMutBorrow (pm, bid, _) ->
+            check_marker borrows_unmarked pm;
+            add_mut_borrow bid (Abstract bc)
+        | ASharedBorrow (pm, _, _) -> check_marker borrows_unmarked pm
+        | AIgnoredMutBorrow _
+        | AEndedMutBorrow _
+        | AEndedIgnoredMutBorrow _
+        | AEndedSharedBorrow
+        | AProjSharedBorrow _ -> ());
+        super#visit_aborrow_content env bc
+    end
+  in
+  visitor#visit_eval_ctx () ctx;
+  {
+    loans = !loans;
+    all_loans_unmarked = !loans_unmarked;
+    mut_borrows = !mut_borrows;
+    all_borrows_unmarked = !borrows_unmarked;
+  }
+
+(** Same as {!lookup_loan} with {!ek_all}, without the variable *)
+let index_lookup_loan (span : Meta.span) (index : loans_borrows_index)
+    (l : BorrowId.id) : g_loan_content =
+  match BorrowId.Map.find_opt l index.loans with
+  | Some (unmarked, lc) ->
+      [%sanity_check] span unmarked;
+      lc
+  | None ->
+      [%sanity_check] span index.all_loans_unmarked;
+      [%craise] span "Unreachable"
+
+(** Same as {!lookup_borrow} with {!ek_all}, for a mutable borrow *)
+let index_lookup_mut_borrow (span : Meta.span) (index : loans_borrows_index)
+    (l : BorrowId.id) : g_borrow_content =
+  match BorrowId.Map.find_opt l index.mut_borrows with
+  | Some (unmarked, bc) ->
+      [%sanity_check] span unmarked;
+      bc
+  | None ->
+      [%sanity_check] span index.all_borrows_unmarked;
+      [%craise] span "Unreachable"
 
 (** Lookup a borrow content appearing in an abstraction expression.
 
@@ -1184,6 +1298,10 @@ let lookup_intersecting_aproj_borrows_opt (span : Meta.span)
   let visitor =
     object
       inherit [_] iter_eval_ctx_with_abs_levels as super
+
+      (* There are no [aproj] there, and we call this function all the time *)
+      method! visit_tvalue _ _ = ()
+      method! visit_abs_cont _ _ = ()
 
       method incr_level al =
         match al with

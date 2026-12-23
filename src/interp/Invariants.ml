@@ -117,6 +117,9 @@ let check_loans_borrows_relation_invariant (span : Meta.span) (ctx : eval_ctx) :
       inherit [_] iter_eval_ctx as super
       method! visit_ty _ _ = ()
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
       method! visit_EBinding _ binder v =
         let inside_abs = false in
         super#visit_EBinding inside_abs binder v
@@ -234,6 +237,9 @@ let check_loans_borrows_relation_invariant (span : Meta.span) (ctx : eval_ctx) :
       inherit [_] iter_eval_ctx as super
       method! visit_ty _ _ = ()
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
       method! visit_abstract_shared_borrow _ asb =
         match asb with
         | AsbBorrow (bid, sid) -> (
@@ -317,6 +323,9 @@ let check_borrowed_values_invariant (span : Meta.span) (ctx : eval_ctx) : unit =
       inherit [_] iter_eval_ctx as super
       method! visit_ty _ _ = ()
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
+
       method! visit_VBottom info =
         (* No ⊥ inside borrowed values *)
         [%sanity_check] span
@@ -399,6 +408,8 @@ let check_literal_type (span : Meta.span) (cv : literal) (ty : scalar_type) :
     corresponding borrow/loan to check its type. This only works when checking
     non-partial environments. *)
 let check_typing_invariant_visitor span ctx (lookups : bool) =
+  (* The loans and borrows to look up, if [lookups] is [true] *)
+  let index = lazy (index_loans_borrows ctx) in
   (* TODO: the type of aloans doens't make sense: they have a type
    * of the shape [& (mut) T] where they should have type [T]...
    * This messes a bit the type invariant checks when checking the
@@ -509,7 +520,7 @@ let check_typing_invariant_visitor span ctx (lookups : bool) =
                    checking the loan itself. *)
                 lookups
               then
-                let _, glc = ctx_lookup_loan span ek_all bid ctx in
+                let glc = index_lookup_loan span (Lazy.force index) bid in
                 match glc with
                 | Concrete (VSharedLoan (_, sv))
                 | Abstract (ASharedLoan (_, _, sv, _)) ->
@@ -526,7 +537,7 @@ let check_typing_invariant_visitor span ctx (lookups : bool) =
           | VMutLoan bid -> (
               if lookups then
                 (* Lookup the borrowed value to check it has the proper type. *)
-                let glc = lookup_borrow span ek_all (UMut bid) ctx in
+                let glc = index_lookup_mut_borrow span (Lazy.force index) bid in
                 match glc with
                 | Concrete (VMutBorrow (_, bv)) ->
                     [%sanity_check] span (bv.ty = ty)
@@ -633,7 +644,7 @@ let check_typing_invariant_visitor span ctx (lookups : bool) =
               [%sanity_check] span (region_is_owned abs region);
               if lookups then
                 (* Lookup the borrowed value to check it has the proper type *)
-                let _, glc = ctx_lookup_loan span ek_all bid ctx in
+                let glc = index_lookup_loan span (Lazy.force index) bid in
                 match glc with
                 | Concrete (VSharedLoan (_, sv))
                 | Abstract (ASharedLoan (_, _, sv, _)) ->
@@ -676,7 +687,7 @@ let check_typing_invariant_visitor span ctx (lookups : bool) =
               [%sanity_check] span (child_av.ty = borrowed_aty);
               if lookups then
                 (* Lookup the borrowed value to check it has the proper type *)
-                let glc = lookup_borrow span ek_all (UMut bid) ctx in
+                let glc = index_lookup_mut_borrow span (Lazy.force index) bid in
                 match glc with
                 | Concrete (VMutBorrow (_, bv)) ->
                     [%sanity_check] span

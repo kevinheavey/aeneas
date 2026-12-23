@@ -262,6 +262,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   let visitor =
     object
       inherit [_] map_eval_ctx_regular_order as super
+      method! visit_ty _ ty = ty
       method! visit_abs _ abs = (* Do not explore region abstractions *) abs
 
       method! visit_VSharedBorrow env bid sid =
@@ -466,6 +467,7 @@ let reborrow_symbolic_borrows (span : Meta.span) (loop_id : LoopId.id option)
   let visitor =
     object
       inherit [_] map_eval_ctx_regular_order as super
+      method! visit_ty _ ty = ty
       method! visit_abs _ abs = (* Do not explore region abstractions *) abs
 
       method! visit_VSymbolic env sv =

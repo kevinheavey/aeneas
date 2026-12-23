@@ -1598,13 +1598,156 @@ and menv = (env[@opaque] [@equal fun _ _ -> true])
     },
   visitors
     {
-      name = "map_env";
+      name = "map_env_copy";
       variety = "map";
       ancestors = [ "map_env_base" ];
       nude = true (* Don't inherit {!VisitorsRuntime.iter} *);
       concrete = true;
       monomorphic = [ "env" ] (* We need this to allows duplicate field names *);
     }]
+
+(** Map visitor for environments.
+
+    If a visitor doesn't change a value (or a borrow, an abstraction, etc.) we
+    return the original one rather than a copy: the symbolic interpreter keeps
+    many contexts which only differ by a few values. *)
+class ['self] map_env =
+  object (self : 'self)
+    inherit [_] map_env_copy as super
+
+    method! visit_aborrow_content env x =
+      Utils.share x (super#visit_aborrow_content env x)
+
+    method! visit_abs env x = Utils.share x (super#visit_abs env x)
+    method! visit_abs_cont env x = Utils.share x (super#visit_abs_cont env x)
+
+    method! visit_abs_regions env x =
+      Utils.share x (super#visit_abs_regions env x)
+
+    method! visit_abstract_shared_borrow env x =
+      Utils.share x (super#visit_abstract_shared_borrow env x)
+
+    method! visit_adt_avalue env x =
+      Utils.share x (super#visit_adt_avalue env x)
+
+    method! visit_adt_evalue env x =
+      Utils.share x (super#visit_adt_evalue env x)
+
+    method! visit_aended_ignored_mut_borrow env x =
+      Utils.share x (super#visit_aended_ignored_mut_borrow env x)
+
+    method! visit_aended_ignored_mut_loan env x =
+      Utils.share x (super#visit_aended_ignored_mut_loan env x)
+
+    method! visit_aended_mut_loan env x =
+      Utils.share x (super#visit_aended_mut_loan env x)
+
+    method! visit_aended_proj_borrows env x =
+      Utils.share x (super#visit_aended_proj_borrows env x)
+
+    method! visit_aended_proj_loans env x =
+      Utils.share x (super#visit_aended_proj_loans env x)
+
+    method! visit_aloan_content env x =
+      Utils.share x (super#visit_aloan_content env x)
+
+    method! visit_aproj env x = Utils.share x (super#visit_aproj env x)
+
+    method! visit_aproj_borrows env x =
+      Utils.share x (super#visit_aproj_borrows env x)
+
+    method! visit_aproj_loans env x =
+      Utils.share x (super#visit_aproj_loans env x)
+
+    method! visit_avalue env x = Utils.share x (super#visit_avalue env x)
+
+    method! visit_eborrow_content env x =
+      Utils.share x (super#visit_eborrow_content env x)
+
+    method! visit_eended_ignored_mut_borrow env x =
+      Utils.share x (super#visit_eended_ignored_mut_borrow env x)
+
+    method! visit_eended_ignored_mut_loan env x =
+      Utils.share x (super#visit_eended_ignored_mut_loan env x)
+
+    method! visit_eended_mut_loan env x =
+      Utils.share x (super#visit_eended_mut_loan env x)
+
+    method! visit_eended_proj_borrows env x =
+      Utils.share x (super#visit_eended_proj_borrows env x)
+
+    method! visit_eended_proj_loans env x =
+      Utils.share x (super#visit_eended_proj_loans env x)
+
+    method! visit_eloan_content env x =
+      Utils.share x (super#visit_eloan_content env x)
+
+    method! visit_env_elem env x = Utils.share x (super#visit_env_elem env x)
+    method! visit_epat env x = Utils.share x (super#visit_epat env x)
+    method! visit_eproj env x = Utils.share x (super#visit_eproj env x)
+
+    method! visit_eproj_borrows env x =
+      Utils.share x (super#visit_eproj_borrows env x)
+
+    method! visit_eproj_loans env x =
+      Utils.share x (super#visit_eproj_loans env x)
+
+    method! visit_esymbolic_proj env x =
+      Utils.share x (super#visit_esymbolic_proj env x)
+
+    method! visit_evalue env x = Utils.share x (super#visit_evalue env x)
+
+    method! visit_symbolic_proj env x =
+      Utils.share x (super#visit_symbolic_proj env x)
+
+    method! visit_tavalue env x = Utils.share x (super#visit_tavalue env x)
+    method! visit_tepat env x = Utils.share x (super#visit_tepat env x)
+    method! visit_tevalue env x = Utils.share x (super#visit_tevalue env x)
+
+    method! visit_var_binder env x =
+      Utils.share x (super#visit_var_binder env x)
+
+    method! visit_real_var_binder env x =
+      Utils.share x (super#visit_real_var_binder env x)
+
+    method! visit_adt_value env x = Utils.share x (super#visit_adt_value env x)
+
+    method! visit_borrow_content env x =
+      Utils.share x (super#visit_borrow_content env x)
+
+    method! visit_literal env x = Utils.share x (super#visit_literal env x)
+
+    method! visit_loan_content env x =
+      Utils.share x (super#visit_loan_content env x)
+
+    method! visit_symbolic_value env x =
+      Utils.share x (super#visit_symbolic_value env x)
+
+    method! visit_tvalue env x = Utils.share x (super#visit_tvalue env x)
+    method! visit_value env x = Utils.share x (super#visit_value env x)
+
+    method! private visit_list :
+        'env 'a 'b. ('env -> 'a -> 'b) -> 'env -> 'a list -> 'b list =
+      fun f env l ->
+        match l with
+        | [] -> []
+        | x :: tl ->
+            let y = f env x in
+            let tl' = self#visit_list f env tl in
+            (* The types are the same if the elements are *)
+            if Obj.repr x == Obj.repr y && Obj.repr tl == Obj.repr tl' then
+              Obj.magic l
+            else y :: tl'
+
+    method! private visit_option :
+        'env 'a 'b. ('env -> 'a -> 'b) -> 'env -> 'a option -> 'b option =
+      fun f env o ->
+        match o with
+        | None -> None
+        | Some x ->
+            let y = f env x in
+            if Obj.repr x == Obj.repr y then Obj.magic o else Some y
+  end
 
 class ['self] iter_tavalue =
   object (_self : 'self)

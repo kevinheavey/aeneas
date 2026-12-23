@@ -95,6 +95,9 @@ let end_concrete_borrow_get_borrow_core (span : Meta.span)
       inherit [_] map_eval_ctx as super
       method! visit_ty _ ty = ty
 
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ cont = cont
+
       (** We reimplement {!visit_Loan} because we may have to update the outer
           borrows *)
       method! visit_VLoan (outer : outer) lc =
@@ -1081,6 +1084,9 @@ and end_shared_loan_aux (config : config) (span : Meta.span) ~(snapshots : bool)
     object
       inherit [_] iter_eval_ctx
       method! visit_ty _ _ = ()
+
+      (* There are no loans or borrows for values there: see {!type:evalue} *)
+      method! visit_abs_cont _ _ = ()
 
       method! visit_VSharedBorrow _ bid sid =
         if bid = l then raise (FoundSharedBorrowId (bid, sid)) else ()
