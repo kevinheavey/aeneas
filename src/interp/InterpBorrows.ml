@@ -2293,7 +2293,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
            Its projections cannot be hoisted as independent loans. *)
         [%cassert_recover] recoverable span
           (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
-          "Cannot destructure a symbolic value containing borrows";
+          ("Cannot destructure a symbolic value containing borrows: "
+         ^ tvalue_to_string ctx v);
         ([], v)
   in
 

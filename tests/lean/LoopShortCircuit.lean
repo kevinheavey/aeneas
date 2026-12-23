@@ -173,4 +173,570 @@ def plt_flags
       order
   plt_flags_loop iter xs enabled 0#u64
 
+/-- [loop_short_circuit::Segment]
+    Source: 'tests/src/loop_short_circuit.rs', lines 39:0-42:1
+    Visibility: public -/
+structure Segment where
+  last : Std.Usize
+  flags : Std.U32
+
+/-- [loop_short_circuit::extend]: loop body 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 1:0-75:5
+    Visibility: public -/
+@[rust_loop_body]
+def extend_loop.body
+  (a : Bool) (b : Bool) (c : Bool) (skip : Std.U64)
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Named))
+  (segments : alloc.vec.Vec Segment) :
+  Result (ControlFlow ((core.iter.adapters.enumerate.Enumerate
+    (core.slice.iter.Iter Named)) × (alloc.vec.Vec Segment)) (alloc.vec.Vec
+    Segment))
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.enumerate.IteratorEnumerate.next
+      (core.iter.traits.iterator.IteratorSliceIter Named) iter
+  match o with
+  | none => ok (done segments)
+  | some p =>
+    let (pos, x) := p
+    let (segments1, iter2, b1, b2) ←
+      if x.flags = skip
+      then ok (segments, iter1, false, false)
+      else
+        do
+        let (iter3, b3) ←
+          if a
+          then ok (iter1, false)
+          else
+            if b
+            then
+              do
+              let i ← lift (x.flags &&& 2#u64)
+              let b4 : Bool ← if i = 0#u64
+                                then ok true
+                                else ok false
+              ok (iter1, b4)
+            else ok (iter1, false)
+        let (v, b4) ←
+          if b3
+          then ok (segments, false)
+          else
+            do
+            let b5 : Bool ←
+              if c
+              then
+                let i := alloc.vec.Vec.len x.name
+                if i = 0#usize
+                then ok true
+                else ok false
+              else ok false
+            let b6 : Bool ← if b5
+                              then ok true
+                              else ok false
+            if b6
+            then ok (segments, false)
+            else
+              let b7 : Bool ←
+                if a
+                then if b
+                     then ok true
+                     else ok false
+                else ok false
+              let b8 : Bool ←
+                if b7
+                then ok false
+                else
+                  do
+                  let (b9, b10) ←
+                    if c
+                    then
+                      do
+                      let i ← lift (x.flags &&& 4#u64)
+                      if i != 0#u64
+                      then
+                        let i1 ← lift (x.flags &&& 8#u64)
+                        if i1 != 0#u64
+                        then ok (false, false)
+                        else
+                          let s ←
+                            alloc.vec.Vec.as_slice alloc.alloc.Global x.name
+                          let b11 ← is_short s
+                          if b11
+                          then ok (false, false)
+                          else ok (true, true)
+                      else ok (true, true)
+                    else ok (true, true)
+                  if b10
+                  then ok b9
+                  else ok false
+              let b9 : Bool ← if b8
+                                then ok true
+                                else ok false
+              let flags ← if b9
+                            then ok 1#u32
+                            else ok (1#u32 ||| 2#u32)
+              let (s, deref_mut_back) ←
+                lift (alloc.vec.Vec.deref_mut segments)
+              let (o1, last_mut_back) ← core.slice.Slice.last_mut s
+              let (s1, b10) ←
+                match o1 with
+                | none => let s2 := last_mut_back none
+                          ok (s2, false)
+                | some seg =>
+                  do
+                  let (seg1, b11, b12) ←
+                    if a
+                    then ok (seg, false, false)
+                    else
+                      do
+                      let (b13, b14) ←
+                        if seg.flags = flags
+                        then ok (false, false)
+                        else
+                          do
+                          let b15 : Bool ←
+                            if b
+                            then ok false
+                            else
+                              if c
+                              then
+                                do
+                                let i ← lift (seg.flags &&& 2#u32)
+                                if i != 0#u32
+                                then
+                                  let i1 ← lift (flags &&& 2#u32)
+                                  if i1 != 0#u32
+                                  then ok true
+                                  else
+                                    let s2 ←
+                                      alloc.vec.Vec.as_slice alloc.alloc.Global
+                                        x.name
+                                    let b16 ← is_short s2
+                                    if b16
+                                    then
+                                      let i2 ← lift (x.flags &&& 4#u64)
+                                      if i2 = 0#u64
+                                      then ok true
+                                      else ok false
+                                    else ok false
+                                else ok false
+                              else ok false
+                          if b15
+                          then ok (false, true)
+                          else
+                            if c
+                            then ok (true, true)
+                            else
+                              let (b16, b17) ←
+                                if b
+                                then
+                                  if flags != 3#u32
+                                  then
+                                    if pos != 3#usize
+                                    then ok (false, false)
+                                    else ok (true, true)
+                                  else ok (true, true)
+                                else ok (false, false)
+                              if b17
+                              then ok (b16, true)
+                              else
+                                let i ← lift (flags ||| 4#u32)
+                                if i = 5#u32
+                                then ok (b16, false)
+                                else ok (true, true)
+                      ok (seg, b13, b14)
+                  let b13 : Bool ← if b12
+                                     then ok b11
+                                     else ok false
+                  let b14 : Bool ← if b13
+                                     then ok true
+                                     else ok false
+                  let b15 : Bool ←
+                    if b14
+                    then ok false
+                    else
+                      do
+                      let b16 : Bool ←
+                        if c
+                        then
+                          if b
+                          then
+                            if x.flags != 7#u64
+                            then ok false
+                            else if a
+                                 then ok false
+                                 else ok true
+                          else if a
+                               then ok false
+                               else ok true
+                        else ok false
+                      let b17 : Bool ← if b16
+                                         then ok true
+                                         else ok false
+                      if b17
+                      then ok false
+                      else
+                        let (b18, b19) ←
+                          if x.flags != 9#u64
+                          then ok (true, true)
+                          else ok (false, false)
+                        if b19
+                        then ok b18
+                        else ok false
+                  let s2 ←
+                    if b15
+                    then
+                      do
+                      let i ← lift (seg1.flags ||| flags)
+                      ok (last_mut_back (some { last := pos, flags := i }))
+                    else ok (last_mut_back (some seg1))
+                  ok (s2, b15)
+              let v1 ←
+                if b10
+                then ok (deref_mut_back s1)
+                else
+                  let segments2 := deref_mut_back s1
+                  alloc.vec.Vec.push segments2 ({ last := pos, flags } :
+                    Segment)
+              ok (v1, true)
+        ok (v, iter3, b4, true)
+    let b3 : Bool ← if b2
+                      then ok b1
+                      else ok false
+    if b3
+    then ok (cont (iter2, segments1))
+    else ok (cont (iter2, segments1))
+
+/-- [loop_short_circuit::extend]: loop 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 1:0-75:5
+    Visibility: public -/
+@[rust_loop]
+def extend_loop
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Named))
+  (segments : alloc.vec.Vec Segment) (a : Bool) (b : Bool) (c : Bool)
+  (skip : Std.U64) :
+  Result (alloc.vec.Vec Segment)
+  := do
+  loop
+    (fun (iter1, segments1) => extend_loop.body a b c skip iter1 segments1)
+    (iter, segments)
+
+/-- [loop_short_circuit::extend]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 45:0-76:1
+    Visibility: public -/
+def extend
+  (segments : alloc.vec.Vec Segment) (xs : Slice Named) (a : Bool) (b : Bool)
+  (c : Bool) (skip : Std.U64) :
+  Result (alloc.vec.Vec Segment)
+  := do
+  let i ← core.slice.Slice.iter xs
+  let iter ←
+    core.iter.traits.iterator.Iterator.enumerate.trait_default
+      (core.iter.traits.iterator.IteratorSliceIter Named) i
+  extend_loop iter segments a b c skip
+
+/-- [loop_short_circuit::mask::{closure#3}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 94:28-94:58 -/
+@[reducible]
+def mask.closure_3 := Std.U64
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnMut<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#3}<'_0, '_1, '_2, '_3, '_4>}::call_mut]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 94:28-94:58 -/
+def mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut
+  (c : mask.closure_3) (tupled_args : Named) :
+  Result (Bool × mask.closure_3)
+  := do
+  let i := alloc.vec.Vec.len tupled_args.name
+  let i1 ← lift (UScalar.cast .Usize c)
+  ok (i = i1, c)
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#3}<'_0, '_1, '_2, '_3, '_4>}::call_once]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 94:28-94:58 -/
+def mask.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool.call_once
+  (c : mask.closure_3) (n : Named) : Result Bool := do
+  let (b, _) ←
+    mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut c n
+  ok b
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#3}<'_0, '_1, '_2, '_3, '_4>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 94:28-94:58 -/
+@[reducible]
+def mask.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool :
+  core.ops.function.FnOnce mask.closure_3 Named Bool := {
+  call_once :=
+    mask.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool.call_once
+}
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnMut<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#3}<'_0, '_1, '_2, '_3, '_4>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 94:28-94:58 -/
+@[reducible]
+def mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool :
+  core.ops.function.FnMut mask.closure_3 Named Bool := {
+  FnOnceInst := mask.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool
+  call_mut :=
+    mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut
+}
+
+/-- [loop_short_circuit::mask::{closure#2}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:60-93:71 -/
+@[reducible]
+def mask.closure_2 := Unit
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), u64> for loop_short_circuit::mask::{closure#2}<'_0, '_1, '_2, '_3>}::call_once]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:60-93:71 -/
+def mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64.call_once
+  (c : mask.closure_2) (tupled_args : Named) : Result Std.U64 := do
+  ok tupled_args.flags
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), u64> for loop_short_circuit::mask::{closure#2}<'_0, '_1, '_2, '_3>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:60-93:71 -/
+@[reducible]
+def mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64 :
+  core.ops.function.FnOnce mask.closure_2 Named Std.U64 := {
+  call_once :=
+    mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64.call_once
+}
+
+/-- [loop_short_circuit::mask::{closure#1}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:36-93:44 -/
+@[reducible]
+def mask.closure_1 := Bool
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_5 &'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#1}<'_0, '_1, '_2, '_3, '_4>}::call_once]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:36-93:44 -/
+def
+  mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool.call_once
+  (c : mask.closure_1) (tupled_args : Named) : Result Bool := do
+  ok c
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_5 &'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure#1}<'_0, '_1, '_2, '_3, '_4>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 93:36-93:44 -/
+@[reducible]
+def mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool :
+  core.ops.function.FnOnce mask.closure_1 Named Bool := {
+  call_once :=
+    mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool.call_once
+}
+
+/-- [loop_short_circuit::mask::{closure}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 82:57-82:93 -/
+def mask.closure := Slice Named × Std.Usize
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnMut<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::call_mut]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 82:57-82:93 -/
+def mask.closure.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut
+  (c : mask.closure) (tupled_args : Named) :
+  Result (Bool × mask.closure)
+  := do
+  let (s, i) := c
+  let i1 := alloc.vec.Vec.len tupled_args.name
+  let n ← Slice.index_usize s i
+  let i2 := alloc.vec.Vec.len n.name
+  ok (i1 = i2, c)
+
+/-- [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::call_once]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 82:57-82:93 -/
+def mask.closure.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool.call_once
+  (c : mask.closure) (n : Named) : Result Bool := do
+  let (b, _) ←
+    mask.closure.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut c n
+  ok b
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnOnce<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 82:57-82:93 -/
+@[reducible]
+def mask.closure.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool :
+  core.ops.function.FnOnce mask.closure Named Bool := {
+  call_once :=
+    mask.closure.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool.call_once
+}
+
+/-- Trait implementation: [loop_short_circuit::mask::{impl core::ops::function::FnMut<(&'_3 loop_short_circuit::Named,), bool> for loop_short_circuit::mask::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}]
+    Source: 'tests/src/loop_short_circuit.rs', lines 82:57-82:93 -/
+@[reducible]
+def mask.closure.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool :
+  core.ops.function.FnMut mask.closure Named Bool := {
+  FnOnceInst := mask.closure.Insts.CoreOpsFunctionFnOnceTupleShared3NamedBool
+  call_mut :=
+    mask.closure.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool.call_mut
+}
+
+/-- [loop_short_circuit::mask]: loop body 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 1:0-97:5
+    Visibility: public -/
+@[rust_loop_body]
+def mask_loop.body
+  (xs : Slice Named) (long : Bool) (names : Slice Named)
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter
+  Std.Usize)) (n : Std.U64) :
+  Result (ControlFlow ((core.iter.adapters.enumerate.Enumerate
+    (core.slice.iter.Iter Std.Usize)) × Std.U64) Std.U64)
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.enumerate.IteratorEnumerate.next
+      (core.iter.traits.iterator.IteratorSliceIter Std.Usize) iter
+  match o with
+  | none => ok (done n)
+  | some p =>
+    let (_, i) := p
+    if long
+    then
+      let n1 ← Slice.index_usize xs i
+      let (iter2, flags) ←
+        if long
+        then
+          if n1.flags = 3#u64
+          then
+            do
+            let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
+            let b ← is_short s
+            let i1 ← if b
+                       then ok (n1.flags ||| 1#u64)
+                       else ok n1.flags
+            ok (iter1, i1)
+          else ok (iter1, n1.flags)
+        else ok (iter1, n1.flags)
+      if flags = 2#u64
+      then let n2 ← lift (n ^^^ 3#u64)
+           ok (cont (iter2, n2))
+      else
+        let o1 ←
+          core.option.Option.filter
+            mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool
+            (some n1) long
+        let g ←
+          core.option.Option.map_or
+            mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64 o1
+            flags ()
+        let i1 ← core.slice.Slice.iter names
+        let (b, _) ←
+          core.slice.iter.IteratorSliceIter.any
+            mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool i1 g
+        if b
+        then let n2 ← lift (n ^^^ flags)
+             ok (cont (iter2, n2))
+        else
+          if n1.flags = 4#u64
+          then let n2 ← lift (n ^^^ flags)
+               ok (cont (iter2, n2))
+          else ok (cont (iter2, n))
+    else
+      let n1 ← Slice.index_usize xs i
+      if n1.flags = 0#u64
+      then
+        let i1 ← core.slice.Slice.iter names
+        let (b, _) ←
+          core.slice.iter.IteratorSliceIter.any
+            mask.closure.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool i1
+            (xs, i)
+        if b
+        then ok (cont (iter1, n))
+        else
+          let (iter2, flags) ←
+            if long
+            then
+              if n1.flags = 3#u64
+              then
+                do
+                let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
+                let b1 ← is_short s
+                let i2 ← if b1
+                           then ok (n1.flags ||| 1#u64)
+                           else ok n1.flags
+                ok (iter1, i2)
+              else ok (iter1, n1.flags)
+            else ok (iter1, n1.flags)
+          if flags = 2#u64
+          then let n2 ← lift (n ^^^ 3#u64)
+               ok (cont (iter2, n2))
+          else
+            let o1 ←
+              core.option.Option.filter
+                mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool
+                (some n1) long
+            let g ←
+              core.option.Option.map_or
+                mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64
+                o1 flags ()
+            let (b1, _) ←
+              core.slice.iter.IteratorSliceIter.any
+                mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool
+                i1 g
+            if b1
+            then let n2 ← lift (n ^^^ flags)
+                 ok (cont (iter2, n2))
+            else
+              if n1.flags = 4#u64
+              then let n2 ← lift (n ^^^ flags)
+                   ok (cont (iter2, n2))
+              else ok (cont (iter2, n))
+      else
+        let (iter2, flags) ←
+          if long
+          then
+            if n1.flags = 3#u64
+            then
+              do
+              let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
+              let b ← is_short s
+              let i1 ← if b
+                         then ok (n1.flags ||| 1#u64)
+                         else ok n1.flags
+              ok (iter1, i1)
+            else ok (iter1, n1.flags)
+          else ok (iter1, n1.flags)
+        if flags = 2#u64
+        then let n2 ← lift (n ^^^ 3#u64)
+             ok (cont (iter2, n2))
+        else
+          let o1 ←
+            core.option.Option.filter
+              mask.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared5Shared3NamedBool
+              (some n1) long
+          let g ←
+            core.option.Option.map_or
+              mask.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared3NamedU64 o1
+              flags ()
+          let i1 ← core.slice.Slice.iter names
+          let (b, _) ←
+            core.slice.iter.IteratorSliceIter.any
+              mask.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3NamedBool i1
+              g
+          if b
+          then let n2 ← lift (n ^^^ flags)
+               ok (cont (iter2, n2))
+          else
+            if n1.flags = 4#u64
+            then let n2 ← lift (n ^^^ flags)
+                 ok (cont (iter2, n2))
+            else ok (cont (iter2, n))
+
+/-- [loop_short_circuit::mask]: loop 0:
+    Source: 'tests/src/loop_short_circuit.rs', lines 1:0-97:5
+    Visibility: public -/
+@[rust_loop]
+def mask_loop
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter
+  Std.Usize)) (xs : Slice Named) (long : Bool) (names : Slice Named)
+  (n : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (iter1, n1) => mask_loop.body xs long names iter1 n1)
+    (iter, n)
+
+/-- [loop_short_circuit::mask]:
+    Source: 'tests/src/loop_short_circuit.rs', lines 79:0-99:1
+    Visibility: public -/
+def mask
+  (xs : Slice Named) (order : Slice Std.Usize) (long : Bool)
+  (names : Slice Named) :
+  Result Std.U64
+  := do
+  let i ← core.slice.Slice.iter order
+  let iter ←
+    core.iter.traits.iterator.Iterator.enumerate.trait_default
+      (core.iter.traits.iterator.IteratorSliceIter Std.Usize) i
+  mask_loop iter xs long names 0#u64
+
 end loop_short_circuit
