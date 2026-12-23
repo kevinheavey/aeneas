@@ -32,15 +32,6 @@ theorem core.option.Option.filter_mut.reject {T P : Type _} (pred : core.ops.fun
     core.option.Option.filter_mut pred (some a) p = ok (none, fun _ => some a) := by
   simp [core.option.Option.filter_mut,drop]
 
-/-- A residual cannot carry a mutable reference, so its backward
-function has no input state to update. -/
-@[expose]
-def core.option.FromResidual.from_residual_mut (T : Type _) (r : Option Never) :
-    Result (Option T × (Option T → Unit)) :=
-  match r with
-  | none => ok (none, fun _ => ())
-  | some v => nomatch v
-
 /-- The default boxed slice is empty, with no bound on its elements. -/
 @[expose, rust_fun "alloc::boxed::{core::default::Default<Box<[@T]>>}::default"]
 def alloc.boxed.DefaultBoxSlice.default (T : Type _) : Result (Slice T) :=
