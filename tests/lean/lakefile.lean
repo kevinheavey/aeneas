@@ -163,6 +163,7 @@ package «tests» {}
 @[default_target] lean_lib Peekable
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
+@[default_target] lean_lib PromotedArrays
 @[default_target] lean_lib Range
 @[default_target] lean_lib RenameAttribute
 @[default_target] lean_lib ReservedBranch
