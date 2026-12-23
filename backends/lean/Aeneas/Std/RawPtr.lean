@@ -32,4 +32,12 @@ def RawPtr.cast_scalar {T} {M} (T' : Type) (M' : Mutability) [IsScalar T] [IsSca
   Result (RawPtr T' M') :=
   .fail .undef
 
+/-- The cast `p as usize`: we don't know anything about the address.
+
+    Remark: as slices are modeled by their content, the pointers returned by
+    `as_ptr` on two slices with the same content are equal in the model. In
+    Rust they can of course be different: do not state theorems which rely on
+    two addresses being equal. -/
+opaque RawPtr.expose_addr {T : Type _} {M : Mutability} (p : RawPtr T M) : Result Usize
+
 end Aeneas.Std

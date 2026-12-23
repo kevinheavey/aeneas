@@ -391,7 +391,39 @@ and translate_function_call (call : S.call) (e : S.expr) (ctx : bs_ctx) : texpr
         | _ -> [%internal_error] ctx.span
       in
       translate_cast_unsize call e ty0 ty1 ctx
+  | S.FnPtrCall | S.Unop (Cast (CastFnDefToFnPtr | CastFnPtrToUnsafe)) ->
+      translate_fn_ptr_operation call e ctx
   | _ -> translate_function_call_aux call e ctx
+
+(** Function pointers are functions in the result monad, exactly like function
+    definitions used as values (see the case [VaFnDef] of [IntroSymbolic]) *)
+and translate_fn_ptr_operation (call : S.call) (e : S.expr) (ctx : bs_ctx) :
+    texpr =
+  let args = List.map (tvalue_to_texpr ctx call.ctx) call.args in
+  let args =
+    List.map2
+      (fun arg mp ->
+        mk_opt_mplace_texpr
+          (translate_opt_mplace (Some call.span) ctx.decls_ctx mp)
+          arg)
+      args call.args_places
+  in
+  let f, args =
+    match args with
+    | f :: args -> (f, args)
+    | [] -> [%internal_error] ctx.span
+  in
+  let dest_mplace =
+    translate_opt_mplace (Some call.span) ctx.decls_ctx call.dest_place
+  in
+  let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
+  let dest = mk_tpat_from_fvar dest_mplace dest in
+  let monadic = call.call_id = S.FnPtrCall in
+  let bound = [%add_loc] mk_apps ctx.span f args in
+  [%sanity_check] ctx.span
+    (bound.ty = if monadic then mk_result_ty dest.ty else dest.ty);
+  let next_e = translate_expr e ctx in
+  [%add_loc] mk_closed_checked_let ctx monadic dest bound next_e
 
 (** Handle the function call cases which are not unsized casts *)
 and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
@@ -537,6 +569,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
           { ctx with calls = V.FunCallId.Map.add call_id call ctx.calls }
         in
         (ctx, func, effect_info, args, back_funs, dest)
+    | S.FnPtrCall -> [%internal_error] ctx.span
     | S.SliceLen ->
         let effect_info =
           { can_fail = false; can_diverge = false; is_rec = false }
@@ -619,8 +652,11 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
               let src_ty = translate_literal_type src_ty in
               let tgt_ty = translate_literal_type tgt_ty in
               (CastRawPtr ((src_ty, src_mut), (tgt_ty, tgt_mut)), true)
-          | CastPtrExposeProvenance _ ->
-              [%craise] ctx.span "Unsupported: pointer to address casts"
+          | CastPtrExposeProvenance _ -> (
+              match arg_ty with
+              | TRawPtr (_, RMut) -> (CastRawPtrToUsize Mut, true)
+              | TRawPtr (_, RShared) -> (CastRawPtrToUsize Const, true)
+              | _ -> [%internal_error] ctx.span)
           | CastPtrWithExposedProvenance _ ->
               [%craise] ctx.span "Unsupported: address to pointer casts"
           | CastFnDefToFnPtr | CastFnPtrToUnsafe ->
@@ -1677,7 +1713,8 @@ and translate_intro_symbolic (ectx : C.eval_ctx) (p : S.mplace option)
             in
             let _, vars = fresh_vars inputs ctx in
             let call =
-              [%add_loc] mk_apps ctx.span func (List.map mk_texpr_from_fvar vars)
+              [%add_loc] mk_apps ctx.span func
+                (List.map mk_texpr_from_fvar vars)
             in
             mk_closed_lambdas_from_fvars ctx.span vars
               (List.map (fun _ -> None) vars)

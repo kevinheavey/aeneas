@@ -6700,6 +6700,9 @@ let resolve_scalar_sizes (crate : crate) : crate =
 
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
+  let crate =
+    TypesUtils.erase_fn_types_regions_visitor#visit_crate false crate
+  in
   let crate = recover_lifted_regions crate in
   let crate = desugar_array_indexing crate in
   let crate = normalize_closed_function_items crate in

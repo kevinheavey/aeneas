@@ -900,6 +900,8 @@ let cast_kind_to_string (env : fmt_env) (kind : cast_kind) : string =
                  mk_generic_args_from_types [ TLiteral ty ] ))
         in
         (mk src src_mut, mk tgt tgt_mut)
+    | CastRawPtrToUsize Mut -> ("*mut _", "usize")
+    | CastRawPtrToUsize Const -> ("*const _", "usize")
   in
   "cast<" ^ src ^ "," ^ tgt ^ ">"
 

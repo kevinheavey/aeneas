@@ -518,7 +518,7 @@ let extract_cast_kind_hol4 (span : Meta.span)
       extract_expr ~inside:true arg;
       F.pp_print_string fmt ")";
       if inside then F.pp_print_string fmt ")"
-  | CastRawPtr _ ->
+  | CastRawPtr _ | CastRawPtrToUsize _ ->
       [%craise] span "Raw pointer casts are not implemented for HOL4"
 
 (** Extract a cast when the backend is not HOL4 (which receives a special
@@ -602,6 +602,15 @@ let extract_cast_kind_gen (span : Meta.span)
            F.pp_print_space fmt ();
            F.pp_print_string fmt tgt);
       (* Extract the argument *)
+      F.pp_print_space fmt ();
+      extract_expr ~inside:true arg;
+      if inside then F.pp_print_string fmt ")"
+  | CastRawPtrToUsize _ ->
+      [%cassert] span
+        (backend () = Lean)
+        "Casts from raw pointers are only supported in the Lean backend";
+      if inside then F.pp_print_string fmt "(";
+      F.pp_print_string fmt "RawPtr.expose_addr";
       F.pp_print_space fmt ();
       extract_expr ~inside:true arg;
       if inside then F.pp_print_string fmt ")"

@@ -21,21 +21,21 @@ set_option maxRecDepth 2048
 namespace shared_expansion_join
 
 /-- [shared_expansion_join::Secs]
-    Source: 'tests/src/shared_expansion_join.rs', lines 6:0-6:67
+    Source: 'tests/src/shared_expansion_join.rs', lines 6:0-9:1
     Visibility: public -/
 structure Secs where
   p : alloc.vec.Vec (Slice Std.U32)
   xs : alloc.vec.Vec Std.U64
 
 /-- [shared_expansion_join::Dy]
-    Source: 'tests/src/shared_expansion_join.rs', lines 7:0-7:46
+    Source: 'tests/src/shared_expansion_join.rs', lines 10:0-13:1
     Visibility: public -/
 structure Dy where
   shared : Bool
   n : Std.U64
 
 /-- [shared_expansion_join::Layout]
-    Source: 'tests/src/shared_expansion_join.rs', lines 8:0-8:86
+    Source: 'tests/src/shared_expansion_join.rs', lines 14:0-19:1
     Visibility: public -/
 structure Layout where
   pie : Bool
@@ -44,7 +44,7 @@ structure Layout where
   lld : Bool
 
 /-- [shared_expansion_join::joined]:
-    Source: 'tests/src/shared_expansion_join.rs', lines 9:0-9:121
+    Source: 'tests/src/shared_expansion_join.rs', lines 20:0-23:1
     Visibility: public -/
 def joined (l : Layout) : Result Std.U64 := do
   let b ← if l.pie
@@ -55,7 +55,7 @@ def joined (l : Layout) : Result Std.U64 := do
   ok (core.num.U64.wrapping_add i1 b)
 
 /-- [shared_expansion_join::with_borrow]:
-    Source: 'tests/src/shared_expansion_join.rs', lines 10:0-10:124
+    Source: 'tests/src/shared_expansion_join.rs', lines 24:0-27:1
     Visibility: public -/
 def with_borrow
   (l : Layout) : Result (Std.U64 × (alloc.vec.Vec Std.U64)) := do

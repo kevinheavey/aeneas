@@ -134,6 +134,25 @@ and translate_trait_ref_kind (span : Meta.span option)
 
 (** Translate a signature type - TODO: factor out the different translation
     functions *)
+(** Translate a function pointer. We do not support backward functions, so the
+    signature must not contain mutable borrows. *)
+let translate_fn_ptr_ty (span : Meta.span option) (translate_ty : T.ty -> ty)
+    (binder : T.fun_sig T.region_binder) : ty =
+  let { T.inputs; output; _ } = binder.binder_value in
+  let visitor =
+    object
+      inherit [_] T.iter_ty as super
+
+      method! visit_TRef env region ty kind =
+        [%cassert_opt_span] span (kind = RShared)
+          "Function pointers with mutable borrows in their signature are not \
+           supported yet";
+        super#visit_TRef env region ty kind
+    end
+  in
+  List.iter (visitor#visit_ty ()) (output :: inputs);
+  mk_arrows (List.map translate_ty inputs) (mk_result_ty (translate_ty output))
+
 let rec translate_sty (span : Meta.span option) (ty : T.ty) : ty =
   let translate = translate_sty in
   match ty with
@@ -186,8 +205,8 @@ let rec translate_sty (span : Meta.span option) (ty : T.ty) : ty =
         (generics = TypesUtils.empty_generic_args)
         "Unimplemented";
       TTraitType (trait_ref, type_name)
-  | TFnDef _ | TFnPtr _ ->
-      [%craise_opt_span] span "Arrow types are not supported yet"
+  | TFnPtr binder -> translate_fn_ptr_ty span (translate span) binder
+  | TFnDef _ -> [%craise_opt_span] span "Arrow types are not supported yet"
   | TDynTrait _ ->
       [%craise_opt_span] span "Dynamic trait types are not supported yet"
   | TError _ ->
@@ -394,8 +413,8 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
         "Unimplemented";
       let trait_ref = translate_fwd_trait_ref span decls_ctx trait_ref in
       TTraitType (trait_ref, type_name)
-  | TFnDef { binder_regions; binder_value = { kind; generics }; _ } -> (
-      [%cassert_opt_span] span (binder_regions = []) "Unimplemented";
+  | TFnDef { binder_value = { kind; generics }; _ } -> (
+      (* The regions bound by the type are erased in the pure function *)
       let generics = translate_fwd_generic_args span decls_ctx generics in
       match kind with
       | T.Fun fid ->
@@ -420,7 +439,7 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
           in
           ty_substitute subst ty
       | T.TraitMethod _ -> [%craise_opt_span] span "Unimplemented")
-  | TFnPtr _ -> [%craise_opt_span] span "Arrow types are not supported yet"
+  | TFnPtr binder -> translate_fn_ptr_ty span translate binder
   | TDynTrait { binder } ->
       let params, _predicates =
         translate_generic_params span binder.binder_params
@@ -537,9 +556,8 @@ and compute_back_ty_num_levels (span : Meta.span option)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         save_count outer_regions
-    | TFnDef _ when TypesUtils.ty_no_regions ty -> save_count outer_regions
     | TFnDef _ | TFnPtr _ ->
-        [%craise_opt_span] span "Arrow types are not supported yet"
+        save_count outer_regions
     | TDynTrait _ ->
         [%craise_opt_span] span "Dynamic trait types are not supported yet"
     | TError _ ->
@@ -673,9 +691,7 @@ and translate_back_ty_aux (span : Meta.span option) (decls_ctx : C.decls_ctx)
           (generics = TypesUtils.empty_generic_args)
           "Unimplemented";
         stop outer_regions ty
-    | TFnDef _ when TypesUtils.ty_no_regions ty -> stop outer_regions ty
-    | TFnDef _ | TFnPtr _ ->
-        [%craise_opt_span] span "Arrow types are not supported yet"
+    | TFnDef _ | TFnPtr _ -> stop outer_regions ty
     | TDynTrait _ ->
         [%craise_opt_span] span "Dynamic trait types are not supported yet"
     | TError _ ->

@@ -1221,6 +1221,8 @@ and cast_kind =
   | CastRawPtr of (literal_type * mutability) * (literal_type * mutability)
       (** When casting between raw pointers, we only support a subset of casts
       *)
+  | CastRawPtrToUsize of mutability
+      (** [p as usize]. The address is unspecified. *)
 
 and fn_ptr_kind =
   | FunId of fun_decl_id

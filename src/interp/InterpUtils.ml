@@ -1000,6 +1000,11 @@ let instantiate_fun_sig (span : Meta.span option) (ctx : eval_ctx)
     object (_self : 'self)
       inherit [_] map_ty
 
+      (* The regions of function types are always erased: see
+         {!erase_fn_types_regions} *)
+      method! visit_TFnPtr _ x = TFnPtr x
+      method! visit_TFnDef _ x = TFnDef x
+
       method! visit_region_id _ _ =
         [%craise_opt_span] None
           "Region ids should not be visited directly; the visitor should catch \

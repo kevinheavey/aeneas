@@ -38,6 +38,7 @@ type call_id =
   | Fun of fn_ptr_kind * FunCallId.id
       (** A "regular" function (i.e., a function which is not a primitive
           operation) *)
+  | FnPtrCall  (** A call to a function pointer, which is the first argument *)
   | SliceLen
       (** Slice metadata projected by rustc, e.g. for a slice pattern. *)
   | Unop of unop

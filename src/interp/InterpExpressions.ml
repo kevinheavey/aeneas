@@ -983,6 +983,11 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
             let visitor =
               object
                 inherit [_] map_ty
+
+                (* The regions of function types are always erased: see
+                   {!erase_fn_types_regions} *)
+                method! visit_TFnPtr _ x = TFnPtr x
+                method! visit_TFnDef _ x = TFnDef x
                 method! visit_RErased _ = RVar (Free rid)
 
                 method! visit_TDynTrait _ pred =
@@ -1093,6 +1098,44 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
             let _ = cast_unsize_to_modified_fields span ctx ty0 ty1 in
             ty1
         | Cast (CastRawPtr tgt_ty), _ -> tgt_ty
+        | Cast CastFnPtrToUnsafe, TFnPtr binder ->
+            TFnPtr
+              {
+                binder with
+                binder_value = { binder.binder_value with is_unsafe = true };
+              }
+        | Cast CastFnDefToFnPtr, TFnDef fn_ptr -> (
+            (* The regions are erased: only make sure that they are all there *)
+            let fn_ptr =
+              match fn_ptr.binder_value with
+              | { kind = Fun fid; generics } as ptr ->
+                  let def = ctx_lookup_fun_decl span ctx fid in
+                  let regions =
+                    List.map (fun _ -> RErased) def.generics.regions
+                  in
+                  let generics = { generics with regions } in
+                  { fn_ptr with binder_value = { ptr with generics } }
+              | _ -> fn_ptr
+            in
+            match Substitute.lookup_fndef_sig ctx.crate fn_ptr with
+            | Some binder ->
+                (* We do not support the backward functions, as we do not know
+                   which function is called through the pointer *)
+                let { inputs; output; _ } : fun_sig = binder.binder_value in
+                [%cassert] span
+                  (not
+                     (List.exists
+                        (ty_has_mut_borrows ctx.type_ctx.type_infos)
+                        (output :: inputs)))
+                  "Function pointers with mutable borrows in their signature \
+                   are not supported yet";
+                erase_fn_types_regions_visitor#visit_ty false (TFnPtr binder)
+            | None ->
+                [%craise] span
+                  "Pointers to trait methods are not supported yet: use a \
+                   closure which calls the method")
+        | Cast (CastPtrExposeProvenance (Unsigned Usize)), TRawPtr _ ->
+            TScalar (TInteger (Unsigned Usize))
         | _ ->
             [%craise] span
               ("Invalid input for unop: " ^ unop_to_string ctx unop ^ " on "
