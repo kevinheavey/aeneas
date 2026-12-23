@@ -315,4 +315,12 @@ def core.tuple.PartialEqPair.eq {U T : Type _}
   let same ← fst.eq a.1 b.1
   if same then snd.eq a.2 b.2 else ok false
 
+/-- The second fields are compared only if the first ones do not differ. -/
+@[expose, rust_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::ne"]
+def core.tuple.PartialEqPair.ne {U T : Type _}
+    (fst : core.cmp.PartialEq U U) (snd : core.cmp.PartialEq T T)
+    (a b : U × T) : Result Bool := do
+  let differ ← fst.ne a.1 b.1
+  if differ then ok true else snd.ne a.2 b.2
+
 end Aeneas.Std

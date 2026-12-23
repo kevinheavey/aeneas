@@ -53,6 +53,54 @@ def core.tuple.PartialOrdPair.ge {U T : Type _} (first : core.cmp.PartialOrd U U
   | some .eq => second.ge x.2 y.2
   | ordering => ok (ordering == some .gt)
 
+/-! Triples compare in the same way. -/
+
+@[expose, rust_fun
+  "core::tuple::{core::cmp::PartialEq<(@V, @U, @T), (@V, @U, @T)>}::eq"]
+def core.tuple.PartialEqTriple.eq {V U T : Type _} (first : core.cmp.PartialEq V V)
+    (second : core.cmp.PartialEq U U) (third : core.cmp.PartialEq T T) (x y : V × U × T) : Result Bool := do
+  if ← first.eq x.1 y.1 then core.tuple.PartialEqPair.eq second third x.2 y.2 else ok false
+
+@[expose, rust_fun
+  "core::tuple::{core::cmp::PartialEq<(@V, @U, @T), (@V, @U, @T)>}::ne"]
+def core.tuple.PartialEqTriple.ne {V U T : Type _} (first : core.cmp.PartialEq V V)
+    (second : core.cmp.PartialEq U U) (third : core.cmp.PartialEq T T) (x y : V × U × T) : Result Bool := do
+  if ← first.ne x.1 y.1 then ok true else core.tuple.PartialEqPair.ne second third x.2 y.2
+
+@[expose, rust_fun
+  "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, @T)>}::partial_cmp"]
+def core.tuple.PartialOrdTriple.partial_cmp {V U T : Type _} (first : core.cmp.PartialOrd V V)
+    (second : core.cmp.PartialOrd U U) (third : core.cmp.PartialOrd T T) (x y : V × U × T) :
+    Result (Option Ordering) := do
+  match ← first.partial_cmp x.1 y.1 with
+  | some .eq => core.tuple.PartialOrdPair.partial_cmp second third x.2 y.2
+  | ordering => ok ordering
+
+@[expose, rust_fun
+  "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, @T)>}::lt"]
+def core.tuple.PartialOrdTriple.lt {V U T : Type _} (first : core.cmp.PartialOrd V V)
+    (second : core.cmp.PartialOrd U U) (third : core.cmp.PartialOrd T T) (x y : V × U × T) :
+    Result Bool := do
+  match ← first.partial_cmp x.1 y.1 with
+  | some .eq => core.tuple.PartialOrdPair.lt second third x.2 y.2
+  | ordering => ok (ordering == some .lt)
+
+@[expose, rust_fun
+  "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, @T)>}::le"]
+def core.tuple.PartialOrdTriple.le {V U T : Type _} (first : core.cmp.PartialOrd V V)
+    (second : core.cmp.PartialOrd U U) (third : core.cmp.PartialOrd T T) (x y : V × U × T) :
+    Result Bool := do
+  match ← first.partial_cmp x.1 y.1 with
+  | some .eq => core.tuple.PartialOrdPair.le second third x.2 y.2
+  | ordering => ok (ordering == some .lt)
+
+@[expose, rust_fun "core::tuple::{core::cmp::Ord<(@V, @U, @T)>}::cmp"]
+def core.tuple.OrdTriple.cmp {V U T : Type _} (first : core.cmp.Ord V)
+    (second : core.cmp.Ord U) (third : core.cmp.Ord T) (x y : V × U × T) : Result Ordering := do
+  match ← first.cmp x.1 y.1 with
+  | .eq => core.tuple.OrdPair.cmp second third x.2 y.2
+  | ordering => ok ordering
+
 /-! Methods of `Ordering`. -/
 
 @[expose, rust_fun "core::cmp::{core::cmp::Ordering}::is_eq"]

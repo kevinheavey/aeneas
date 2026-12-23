@@ -50,7 +50,7 @@ pub fn next_below(xs: &mut core::iter::Peekable<core::array::IntoIter<u8, 3>>, e
     xs.next_if(|x| *x < end)
 }
 
-// Keep the generic call opaque, since distinct records can compare equal.
+// Distinct records can compare equal, and then their order is unknown.
 pub fn sort_generic<T: Ord>(xs: &mut [T]) {
     xs.sort_unstable();
 }
@@ -60,6 +60,23 @@ pub fn sort_numbers() {
     let mut xs = [7_u64, 1, 7, 0];
     sort(&mut xs);
     assert!(xs[0] == 0 && xs[1] == 1 && xs[2] == 7 && xs[3] == 7);
+}
+
+// Equal pairs are identical, so the result is certain.
+#[verify::test]
+pub fn sort_pairs() {
+    let mut xs = [(7_u64, 1_u64), (1, 9), (7, 0), (1, 9)];
+    sort_generic(&mut xs);
+    assert!(xs[0] == (1, 9) && xs[1] == (1, 9) && xs[2] == (7, 0) && xs[3] == (7, 1));
+}
+
+// The first field that differs decides, also for `!=`.
+#[verify::test]
+pub fn sort_triples() {
+    let mut xs = [(2_u64, 1_u64, 5_usize), (2, 0, 6), (1, 9, 7), (2, 1, 4)];
+    sort_generic(&mut xs);
+    assert!(xs == [(1, 9, 7), (2, 0, 6), (2, 1, 4), (2, 1, 5)]);
+    assert!(xs[0] != xs[1] && xs[1] < xs[2] && !(xs[2] != (2, 1, 4)) && (3_u64, 1_u64) != (3, 2));
 }
 
 #[verify::test]

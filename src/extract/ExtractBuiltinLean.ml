@@ -930,19 +930,19 @@ let lean_builtin_funs =
     mk_fun "core::cmp::max" "core.cmp.max";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 207 *)
     mk_fun "core::cmp::min" "core.cmp.min";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 58 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 106 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_eq" "core.cmp.Ordering.is_eq";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 73 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 121 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_ge" "core.cmp.Ordering.is_ge";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 67 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 115 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_gt" "core.cmp.Ordering.is_gt";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 70 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 118 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_le" "core.cmp.Ordering.is_le";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 64 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 112 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_lt" "core.cmp.Ordering.is_lt";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 61 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 109 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::is_ne" "core.cmp.Ordering.is_ne";
-    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 77 *)
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 125 *)
     mk_fun "core::cmp::{core::cmp::Ordering}::then_with"
       "core.cmp.Ordering.then_with";
     (* file: "Aeneas/Std/Scalar/CoreConvertNum.lean", line: 827 *)
@@ -3474,7 +3474,7 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Slice.lean", line: 342 *)
     mk_fun "core::slice::{[@T]}::reverse" "core.slice.Slice.reverse"
       ~can_fail:false;
-    (* file: "Aeneas/Std/SliceSort.lean", line: 10 *)
+    (* file: "Aeneas/Std/SliceSort.lean", line: 42 *)
     mk_fun "core::slice::{[@T]}::sort_unstable" "core.slice.Slice.sort_unstable";
     (* file: "Aeneas/Std/SliceSortByKey.lean", line: 66 *)
     mk_fun "core::slice::{[@T]}::sort_unstable_by_key"
@@ -3641,9 +3641,21 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 18 *)
     mk_fun "core::tuple::{core::cmp::Ord<(@U, @T)>}::cmp"
       "core.tuple.OrdPair.cmp";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 97 *)
+    mk_fun "core::tuple::{core::cmp::Ord<(@V, @U, @T)>}::cmp"
+      "core.tuple.OrdTriple.cmp";
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 311 *)
     mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"
       "core.tuple.PartialEqPair.eq";
+    (* file: "Aeneas/Std/Core/Cmp.lean", line: 319 *)
+    mk_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::ne"
+      "core.tuple.PartialEqPair.ne";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 58 *)
+    mk_fun "core::tuple::{core::cmp::PartialEq<(@V, @U, @T), (@V, @U, @T)>}::eq"
+      "core.tuple.PartialEqTriple.eq";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 64 *)
+    mk_fun "core::tuple::{core::cmp::PartialEq<(@V, @U, @T), (@V, @U, @T)>}::ne"
+      "core.tuple.PartialEqTriple.ne";
     (* file: "Aeneas/Std/Core/TupleEq.lean", line: 10 *)
     mk_fun
       "core::tuple::{core::cmp::PartialEq<(@X, @W, @V, @U, @T), (@X, @W, @V, \
@@ -3665,6 +3677,19 @@ let lean_builtin_funs =
     mk_fun
       "core::tuple::{core::cmp::PartialOrd<(@U, @T), (@U, @T)>}::partial_cmp"
       "core.tuple.PartialOrdPair.partial_cmp";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 88 *)
+    mk_fun
+      "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, @T)>}::le"
+      "core.tuple.PartialOrdTriple.le";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 79 *)
+    mk_fun
+      "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, @T)>}::lt"
+      "core.tuple.PartialOrdTriple.lt";
+    (* file: "Aeneas/Std/Core/TupleOrd.lean", line: 70 *)
+    mk_fun
+      "core::tuple::{core::cmp::PartialOrd<(@V, @U, @T), (@V, @U, \
+       @T)>}::partial_cmp"
+      "core.tuple.PartialOrdTriple.partial_cmp";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 111 *)
     mk_fun "fearless_simd::aeneas::add" "FearlessSimd.add" ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 18 *)

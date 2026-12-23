@@ -1,5 +1,7 @@
 module
 public import Aeneas.Std.IteratorFlatten
+public import Aeneas.Std.IteratorCopied
+public import Aeneas.Std.Core.Iter
 public import Aeneas.Std.Alloc.Vec.IntoIter
 import all Aeneas.Std.Alloc.Vec.IntoIter
 public section
@@ -214,6 +216,98 @@ theorem ofSlice (s : Slice T) (n : Nat) :
     simp [core.slice.iter.IteratorSliceIter.next,lt]
     change s.val[n] = x
     simpa [lt] using atIndex
+
+theorem copied (h : it.Yields i xs) (copy : core.marker.Copy T) :
+    (IteratorCopied it copy).Yields ⟨i⟩ xs := by
+  induction h with
+  | @nil s t stop =>
+    refine .nil (t := ⟨t⟩) ?_
+    simp [core.iter.adapters.copied.IteratorCopied.next, stop]
+  | cons step _ ih =>
+    refine .cons ?_ ih
+    simp [core.iter.adapters.copied.IteratorCopied.next, step]
+
+theorem once (x : T) : (IteratorOnce T).Yields ⟨some x⟩ [x] := .cons rfl (.nil rfl)
+
+/-- A test which keeps its state filters the finite run. -/
+theorem filter (h : it.Yields i xs) (fn : core.ops.function.FnMut F T Bool) (f : F)
+    (key : T → Bool) (call : ∀ x ∈ xs, fn.call_mut f x = ok (key x,f)) :
+    (IteratorFilter it fn).Yields ⟨i,f⟩ (xs.filter key) := by
+  induction h with
+  | @nil s t stop =>
+    refine .nil (t := ⟨t,f⟩) ?_
+    simp only [core.iter.adapters.filter.Filter.next]
+    rw [loop.eq_1]
+    simp [stop]
+  | @cons s t x xs step _ ih =>
+    have head := call x (by simp)
+    have tail := ih (fun y mem => call y (List.mem_cons_of_mem _ mem))
+    cases pick : key x with
+    | false =>
+      rw [List.filter_cons_of_neg (by simp [pick])]
+      apply tail.same
+      simp only [core.iter.adapters.filter.Filter.next]
+      rw [loop.eq_1]
+      simp [step, head, pick]
+    | true =>
+      rw [List.filter_cons_of_pos pick]
+      refine .cons ?_ tail
+      simp only [core.iter.adapters.filter.Filter.next]
+      rw [loop.eq_1]
+      simp [step, head, pick]
+
+/-- A test which keeps its state cuts the finite run before the first element it refuses. -/
+theorem takeWhile (h : it.Yields i xs) (fn : core.ops.function.FnMut F T Bool) (f : F)
+    (key : T → Bool) (call : ∀ x ∈ xs, fn.call_mut f x = ok (key x,f)) :
+    (IteratorTakeWhile it fn).Yields ⟨i,false,f⟩ (xs.takeWhile key) := by
+  induction h with
+  | @nil s t stop =>
+    refine .nil (t := ⟨t,false,f⟩) ?_
+    simp [core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next, stop]
+  | @cons s t x xs step _ ih =>
+    have head := call x (by simp)
+    have tail := ih (fun y mem => call y (List.mem_cons_of_mem _ mem))
+    cases pick : key x with
+    | false =>
+      rw [List.takeWhile_cons_of_neg (by simp [pick])]
+      refine .nil (t := ⟨t,true,f⟩) ?_
+      simp [core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next, step, head, pick]
+    | true =>
+      rw [List.takeWhile_cons_of_pos pick]
+      refine .cons ?_ tail
+      simp [core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next, step, head, pick]
+
+/-- What `filter_map` yields if its callback changes its state. -/
+@[expose] def picks {U : Type} (step : F → T → Option U × F) : F → List T → List U
+  | _, [] => []
+  | f, x :: xs =>
+    match step f x with
+    | (none, f) => picks step f xs
+    | (some y, f) => y :: picks step f xs
+
+/-- As `filterMap`, for a callback which changes its state. -/
+theorem filterMapState {U : Type} (h : it.Yields i xs) (fn : core.ops.function.FnMut F T (Option U))
+    (next : F → T → Option U × F) (call : ∀ f, ∀ x ∈ xs, fn.call_mut f x = ok (next f x)) (f : F) :
+    (IteratorFilterMap it fn).Yields ⟨i,f⟩ (picks next f xs) := by
+  induction h generalizing f with
+  | @nil s t stop =>
+    refine .nil (t := ⟨t,f⟩) ?_
+    simp only [core.iter.adapters.filter_map.FilterMap.next]
+    rw [loop.eq_1]
+    simp [stop]
+  | @cons s t x xs step _ ih =>
+    have head := call f x (by simp)
+    have tail := ih (fun f y mem => call f y (List.mem_cons_of_mem _ mem)) (next f x).2
+    rw [picks]
+    split <;> rename_i f' pick <;> rw [pick] at head tail
+    · apply tail.same
+      simp only [core.iter.adapters.filter_map.FilterMap.next]
+      rw [loop.eq_1]
+      simp [step, head]
+    · refine .cons ?_ tail
+      simp only [core.iter.adapters.filter_map.FilterMap.next]
+      rw [loop.eq_1]
+      simp [step, head]
 
 /-- Searching a finite run consumes through its first matching item.
 On failure the iterator has returned None, but it need not be fused. -/

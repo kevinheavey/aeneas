@@ -102,8 +102,9 @@ For `sort_unstable` on slices of unsigned integers with Rust's built-in
 order, the Lean backend uses an [executable model](backends/lean/Aeneas/Std/SliceSort.lean).
 Lean proves that its result is a sorted permutation and that every sorted
 permutation gives the same values, including duplicates. We trust Rust's
-standard library to meet that contract. Generic calls remain opaque because
-a custom order may compare distinct values as equal.
+standard library to meet that contract. For any other element type the model is
+also a sorted permutation, if `lt` always returns and is a strict weak order.
+Distinct elements which the order calls equal come in an unknown order.
 
 After building Aeneas and the pinned Charon as described below, run these
 checks from the repository root with [elan](https://github.com/leanprover/elan)
