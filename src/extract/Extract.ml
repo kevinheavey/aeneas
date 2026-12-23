@@ -1250,7 +1250,6 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        "core.option.Option.ok_or";
                        "core.option.Option.ok_or_else";
                        "core.option.Option.filter";
-                       "core.option.FromResidual.from_residual";
                        "core.iter.traits.iterator.Iterator.enumerate.trait_default";
                        "core.option.Option.and_then";
                      ]
@@ -1532,13 +1531,23 @@ and extract_Lambda (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
   F.pp_print_string fmt "fun";
   let with_type =
     match backend () with
-    | Coq -> true
-    | _ -> false
+    | Coq -> fun _ -> true
+    | Lean -> (
+        (* If the body doesn't use the variable, Lean may have nothing to infer
+           its type (or its universe) from, for instance in a branch which gives
+           back nothing: [(none, fun (o : Option U32) => x)] *)
+        let used = texpr_get_fvars e in
+        fun (x : tpat) ->
+          match x.pat with
+          | POpen (v, _) -> not (FVarId.Set.mem v.id used)
+          | _ -> false)
+    | _ -> fun _ -> false
   in
   let ctx =
     List.fold_left
       (fun ctx x ->
         F.pp_print_space fmt ();
+        let with_type = with_type x in
         extract_tpat span ctx fmt ~is_let:true ~inside:true ~with_type x)
       ctx xl
   in

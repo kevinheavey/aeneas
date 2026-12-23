@@ -102,9 +102,10 @@ def slot
         get_mut_back o5
     ok (o2, back)
   | core.ops.control_flow.ControlFlow.Break residual =>
-    let (o1, _) ← core.option.FromResidual.from_residual_mut Std.U32 residual
-    let back := fun o2 => let o3 := branch_back cf
-                          get_mut_back o3
+    let o1 ← core.option.FromResidual.from_residual Std.U32 residual
+    let back :=
+      fun (o2 : Option Std.U32) => let o3 := branch_back cf
+                                   get_mut_back o3
     ok (o1, back)
 
 /-- [filter_mut::adjust]:

@@ -1820,7 +1820,7 @@ and translate_forward_end (return_value : (C.eval_ctx * V.tvalue) option)
        backward functions which are not associated to region abstractions.
 
      Also note that we don't translate the backward functions which are
-     filtered (because they have no inputs and no outputs, see
+     filtered (because they have no outputs, see
      {!compute_back_tys}): this is not only an optimization, as the
      translation of those can fail. For instance, the backward function for
      the static region often has no inputs and no outputs (because the static
