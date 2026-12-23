@@ -1677,13 +1677,31 @@ let resolve_local_labels ~(new_charge : unit -> unit -> unit) (body : block) :
       true
     with Found -> false
   in
+  (* We can not remove a label if an actual loop jumps to it: see
+     {!lower_outer_jumps} *)
+  let loops_are_closed (body : block) =
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Loop () b =
+          if (not (is_label b)) && not (is_closed b) then raise Found;
+          super#visit_Loop () b
+      end
+    in
+    try
+      visitor#visit_block () body;
+      true
+    with Found -> false
+  in
   let rec visit_block (b : block) : block =
     { b with statements = List.concat_map visit_statement b.statements }
   and visit_statement (st : statement) : statement list =
     (* Start with the inner statements: in particular, resolving a label leaves
        the actual loops inside of it unchanged *)
     match st.kind with
-    | Loop body when is_label body && is_closed body -> (
+    | Loop body when is_label body && is_closed body && loops_are_closed body
+      -> (
         let body = visit_block body in
         let st = { st with kind = Loop body } in
         try

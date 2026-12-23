@@ -67,3 +67,44 @@ pub fn nested(xs: &[u32], n: usize) -> Option<usize> {
     }
     None
 }
+
+/// The loop jumps to a label which is not otherwise needed
+pub fn sum_checked(xs: Vec<Result<u32, u8>>, n: usize, h: Option<u32>) -> Result<u32, u8> {
+    if n != xs.len() {
+        return Err(1);
+    }
+    if n != if h.is_some() { 3 } else { 0 } {
+        return Err(2);
+    }
+    let mut s = 0u32;
+    for x in xs {
+        let x = x?;
+        s ^= x;
+    }
+    Ok(s)
+}
+
+/// Same, in another loop: the inner loop must not leave the outer one
+pub fn count_blocks(xs: &[u32], n: u32) -> u32 {
+    let mut count = 0;
+    let mut i = 0;
+    while i < n {
+        i += 1;
+        'block: {
+            let Some(m) = xs.get(i as usize) else {
+                break 'block;
+            };
+            for x in xs {
+                if *x == *m {
+                    break 'block;
+                }
+                if *x > 7 {
+                    count |= 1;
+                }
+            }
+            count ^= 2;
+        }
+        count ^= 4;
+    }
+    count
+}

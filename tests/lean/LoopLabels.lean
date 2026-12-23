@@ -302,4 +302,147 @@ def nested
   (xs : Slice Std.U32) (n : Std.Usize) : Result (Option Std.Usize) := do
   nested_loop0 xs n 0#usize
 
+/-- [loop_labels::sum_checked]: loop body 0:
+    Source: 'tests/src/loop_labels.rs', lines 1:0-85:1
+    Visibility: public -/
+@[rust_loop_body]
+def sum_checked_loop.body
+  (iter : alloc.vec.into_iter.IntoIter (core.result.Result Std.U32 Std.U8))
+  (s : Std.U32) :
+  Result (ControlFlow ((alloc.vec.into_iter.IntoIter (core.result.Result
+    Std.U32 Std.U8)) × Std.U32) (Std.U32 × (Option (core.result.Result
+    Std.U32 Std.U8))))
+  := do
+  let (o, iter1) ← alloc.vec.into_iter.IteratorIntoIter.next iter
+  match o with
+  | none => ok (done (s, none))
+  | some x =>
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch x
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let s1 ← lift (s ^^^ val)
+      ok (cont (iter1, s1))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Std.U32 (core.convert.FromSame Std.U8) residual
+      ok (done (s, some r))
+
+/-- [loop_labels::sum_checked]: loop 0:
+    Source: 'tests/src/loop_labels.rs', lines 1:0-85:1
+    Visibility: public -/
+@[rust_loop]
+def sum_checked_loop
+  (iter : alloc.vec.into_iter.IntoIter (core.result.Result Std.U32 Std.U8))
+  (s : Std.U32) :
+  Result (Std.U32 × (Option (core.result.Result Std.U32 Std.U8)))
+  := do
+  loop
+    (fun (iter1, s1) => sum_checked_loop.body iter1 s1)
+    (iter, s)
+
+/-- [loop_labels::sum_checked]:
+    Source: 'tests/src/loop_labels.rs', lines 72:0-85:1
+    Visibility: public -/
+def sum_checked
+  (xs : alloc.vec.Vec (core.result.Result Std.U32 Std.U8)) (n : Std.Usize)
+  (h : Option Std.U32) :
+  Result (core.result.Result Std.U32 Std.U8)
+  := do
+  let i := alloc.vec.Vec.len xs
+  if n != i
+  then ok (core.result.Result.Err 1#u8)
+  else
+    let b := core.option.Option.is_some h
+    let i1 ← if b
+               then ok 3#usize
+               else ok 0#usize
+    if n != i1
+    then ok (core.result.Result.Err 2#u8)
+    else
+      let iter ← alloc.vec.IntoIteratorVec.into_iter xs
+      let (s, o) ← sum_checked_loop iter 0#u32
+      match o with
+      | none => ok (core.result.Result.Ok s)
+      | some r => ok r
+
+/-- [loop_labels::count_blocks]: loop body 1:
+    Source: 'tests/src/loop_labels.rs', lines 93:8-106:9
+    Visibility: public -/
+@[rust_loop_body]
+def count_blocks_loop0_loop0.body
+  (m : Std.U32) (iter : core.slice.iter.Iter Std.U32) (count : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32) Std.U32)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => let count1 ← lift (count ^^^ 2#u32)
+            ok (done count1)
+  | some x =>
+    if x = m
+    then ok (done count)
+    else
+      if x > 7#u32
+      then let count1 ← lift (count ||| 1#u32)
+           ok (cont (iter1, count1))
+      else ok (cont (iter1, count))
+
+/-- [loop_labels::count_blocks]: loop 1:
+    Source: 'tests/src/loop_labels.rs', lines 93:8-106:9
+    Visibility: public -/
+@[rust_loop]
+def count_blocks_loop0_loop0
+  (iter : core.slice.iter.Iter Std.U32) (count : Std.U32) (m : Std.U32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (iter1, count1) => count_blocks_loop0_loop0.body m iter1 count1)
+    (iter, count)
+
+/-- [loop_labels::count_blocks]: loop body 0:
+    Source: 'tests/src/loop_labels.rs', lines 88:0-110:1
+    Visibility: public -/
+@[rust_loop_body]
+def count_blocks_loop0.body
+  (xs : Slice Std.U32) (n : Std.U32) (count : Std.U32) (i : Std.U32) :
+  Result (ControlFlow (Std.U32 × Std.U32) Std.U32)
+  := do
+  if i < n
+  then
+    let i1 ← i + 1#u32
+    let i2 ← lift (UScalar.cast .Usize i1)
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) xs
+        i2
+    match o with
+    | none => let count1 ← lift (count ^^^ 4#u32)
+              ok (cont (count1, i1))
+    | some m =>
+      let iter ←
+        SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+          xs
+      let count1 ← count_blocks_loop0_loop0 iter count m
+      let count2 ← lift (count1 ^^^ 4#u32)
+      ok (cont (count2, i1))
+  else ok (done count)
+
+/-- [loop_labels::count_blocks]: loop 0:
+    Source: 'tests/src/loop_labels.rs', lines 88:0-110:1
+    Visibility: public -/
+@[rust_loop]
+def count_blocks_loop0
+  (xs : Slice Std.U32) (n : Std.U32) (count : Std.U32) (i : Std.U32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (count1, i1) => count_blocks_loop0.body xs n count1 i1)
+    (count, i)
+
+/-- [loop_labels::count_blocks]:
+    Source: 'tests/src/loop_labels.rs', lines 88:0-110:1
+    Visibility: public -/
+@[reducible]
+def count_blocks (xs : Slice Std.U32) (n : Std.U32) : Result Std.U32 := do
+  count_blocks_loop0 xs n 0#u32 0#u32
+
 end loop_labels
