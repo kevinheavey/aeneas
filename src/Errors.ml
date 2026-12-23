@@ -101,9 +101,13 @@ let push_error (file : string) (line : int) (span : Meta.span option)
     log#serror (format_error_message_with_file_line file line span msg)
   else log#serror (format_error_message span msg)
 
+(** If [true], all the errors are recoverable: see {!with_recoverable_errors} *)
+let all_recoverable = ref false
+
 (** Register an error, and throw an exception if [throw] is true *)
 let save_error_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) =
+  if !all_recoverable then raise RFailure;
   push_error file line span msg;
   if !Config.fail_hard then (
     let msg = format_error_message_with_file_line file line span msg in
@@ -118,7 +122,8 @@ let add_loc (file : string) (line : int) (x : string -> int -> 'a) : 'a =
 
 let craise_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) =
-  if !Config.fail_hard then (
+  if !all_recoverable then raise RFailure
+  else if !Config.fail_hard then (
     let msg = format_error_message_with_file_line file line span msg in
     log#serror (msg ^ "\n");
     raise (Failure msg))
@@ -132,7 +137,8 @@ let craise (file : string) (line : int) (span : Meta.span) (msg : string) =
 (** Throw an exception, but do not register an error *)
 let craise_opt_span_silent (file : string) (line : int)
     (span : Meta.span option) (msg : string) =
-  if !Config.fail_hard then
+  if !all_recoverable then raise RFailure
+  else if !Config.fail_hard then
     let msg = format_error_message_with_file_line file line span msg in
     raise (Failure msg)
   else raise (CFailure { span; file; line; msg })
@@ -140,6 +146,13 @@ let craise_opt_span_silent (file : string) (line : int)
 let craise_silent (file : string) (line : int) (span : Meta.span) (msg : string)
     =
   craise_opt_span_silent file line (Some span) msg
+
+(** Evaluate a function whose result we can do without: all the errors that it
+    raises are recoverable, and we do not register them. *)
+let with_recoverable_errors (f : unit -> 'a) : 'a =
+  let saved = !all_recoverable in
+  all_recoverable := true;
+  Fun.protect ~finally:(fun () -> all_recoverable := saved) f
 
 (** Lazy assert *)
 let classert_opt_span (file : string) (line : int) (span : Meta.span option)
@@ -239,7 +252,8 @@ let silent_unwrap (file : string) (line : int) (span : Meta.span)
 
 let opt_raise_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) : unit =
-  if !Config.fail_hard then (
+  if !Config.fail_hard && !all_recoverable then raise RFailure
+  else if !Config.fail_hard then (
     let msg = format_error_message_with_file_line file line span msg in
     log#serror (msg ^ "\n");
     raise (Failure msg))

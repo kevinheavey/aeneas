@@ -1113,6 +1113,15 @@ and eval_switch_with_join (config : config) (span : Meta.span)
     (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)
     (ctx_resl : (eval_ctx * statement_eval_res) list) :
     (eval_ctx * statement_eval_res) list * (SA.expr list -> SA.expr) =
+  let join () = eval_switch_with_join_aux config span cf ctx0 ctx_resl in
+  (* If we can do without the join, no error is fatal: we then drop the join, and
+     translate the code after the switch once for every branch *)
+  if !Config.recover_joins then Errors.with_recoverable_errors join else join ()
+
+and eval_switch_with_join_aux (config : config) (span : Meta.span)
+    (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)
+    (ctx_resl : (eval_ctx * statement_eval_res) list) :
+    (eval_ctx * statement_eval_res) list * (SA.expr list -> SA.expr) =
   (* Count the number of contexts to join.
 
      Note that all evaluation results should be [Unit]: break, continue and
