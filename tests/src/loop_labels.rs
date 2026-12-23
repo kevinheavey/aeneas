@@ -132,3 +132,13 @@ pub fn select_pair(known: Option<(bool, bool)>, xs: &[u32], i: usize) -> bool {
     };
     zero && !one
 }
+
+pub struct Table<'l> {
+    pub values: &'l [u64],
+}
+
+/// Without a loop, those borrows must not end in only one of the branches
+pub fn same_value(files: &[&Table<'_>], file: usize, i: usize, value: u64, strict: bool) -> bool {
+    let previous = &files[file].values[i];
+    *previous != 1 && *previous == value && !(strict && value == 0)
+}

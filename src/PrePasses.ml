@@ -1833,7 +1833,10 @@ let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
     a loop, we have to join them with those of the previous iterations. This is
     not possible for the references to values which contain borrows (for
     instance, with [x[i]] if [x] has type [&[&T]]): end their lifetimes after
-    their last use. *)
+    their last use.
+
+    We leave the temporaries which are not used in a loop: if only some of the
+    branches of an [if then else] end them, we may not be able to join. *)
 let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
   match f.body with
   | StructuredBody body ->
@@ -1866,12 +1869,25 @@ let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
           false
         with Found -> true
       in
+      let in_loop = ref LocalId.Set.empty in
+      let visitor =
+        object
+          inherit [_] iter_statement
+
+          method! visit_Loop () body =
+            LocalId.Map.iter
+              (fun id _ -> in_loop := LocalId.Set.add id !in_loop)
+              (count_uses body)
+        end
+      in
+      visitor#visit_block () body.body;
       let temporaries =
         List.filter_map
           (fun (var : local) ->
             match var.local_ty with
             | TRef (_, ty, RShared)
               when var.name = None && has_borrows ty
+                   && LocalId.Set.mem var.index !in_loop
                    && LocalId.to_int var.index > body.locals.arg_count
                    && not (LocalId.Set.mem var.index !borrowed) ->
                 Some var.index

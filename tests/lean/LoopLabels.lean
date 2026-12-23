@@ -507,4 +507,31 @@ def select_pair
   then ok (¬ one)
   else ok false
 
+/-- [loop_labels::Table]
+    Source: 'tests/src/loop_labels.rs', lines 136:0-138:1
+    Visibility: public -/
+structure Table where
+  values : Slice Std.U64
+
+/-- [loop_labels::same_value]:
+    Source: 'tests/src/loop_labels.rs', lines 141:0-144:1
+    Visibility: public -/
+def same_value
+  (files : Slice Table) (file : Std.Usize) (i : Std.Usize) (value : Std.U64)
+  (strict : Bool) :
+  Result Bool
+  := do
+  let t ← Slice.index_usize files file
+  let previous ← Slice.index_usize t.values i
+  if previous != 1#u64
+  then
+    if previous = value
+    then
+      let b : Bool ← if strict
+                       then ok (value = 0#u64)
+                       else ok false
+      ok (¬ b)
+    else ok false
+  else ok false
+
 end loop_labels
