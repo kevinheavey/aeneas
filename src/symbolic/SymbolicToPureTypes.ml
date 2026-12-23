@@ -202,8 +202,8 @@ let rec translate_sty (span : Meta.span option) (ty : T.ty) : ty =
   | TTraitType (trait_ref, type_name, generics) ->
       let trait_ref = translate_strait_ref span trait_ref in
       [%cassert_opt_span] span
-        (generics = TypesUtils.empty_generic_args)
-        "Unimplemented";
+        (TypesUtils.generic_args_only_regions generics)
+        "Associated types with type or const parameters are not supported";
       TTraitType (trait_ref, type_name)
   | TFnPtr binder -> translate_fn_ptr_ty span (translate span) binder
   | TFnDef _ -> [%craise_opt_span] span "Arrow types are not supported yet"
@@ -412,8 +412,8 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
       TAdt (TBuiltin (TRawPtr mut), generics)
   | TTraitType (trait_ref, type_name, generics) ->
       [%cassert_opt_span] span
-        (generics = TypesUtils.empty_generic_args)
-        "Unimplemented";
+        (TypesUtils.generic_args_only_regions generics)
+        "Associated types with type or const parameters are not supported";
       let trait_ref = translate_fwd_trait_ref span decls_ctx trait_ref in
       TTraitType (trait_ref, type_name)
   | TFnDef { binder_value = { kind; generics }; _ } -> (
@@ -556,7 +556,7 @@ and compute_back_ty_num_levels (span : Meta.span option)
         [%sanity_check_opt_span] span
           (TypesUtils.trait_ref_kind_is_local_clause_or_builtin trait_ref.kind);
         [%cassert_opt_span] span
-          (generics = TypesUtils.empty_generic_args)
+          (TypesUtils.generic_args_only_regions generics)
           "Unimplemented";
         save_count outer_regions
     | TFnDef _ | TFnPtr _ -> save_count outer_regions
@@ -688,7 +688,7 @@ and translate_back_ty_aux (span : Meta.span option) (decls_ctx : C.decls_ctx)
         [%sanity_check_opt_span] span
           (TypesUtils.trait_ref_kind_is_local_clause_or_builtin trait_ref.kind);
         [%cassert_opt_span] span
-          (generics = TypesUtils.empty_generic_args)
+          (TypesUtils.generic_args_only_regions generics)
           "Unimplemented";
         stop outer_regions ty
     | TFnDef _ | TFnPtr _ | TDynTrait _ -> stop outer_regions ty
@@ -1139,7 +1139,10 @@ and translate_trait_method_sig (decls_ctx : C.decls_ctx)
       (generic_args_of_params trait_generics)
       (bound_generic_args_of_params method_generics)
   in
-  let subst = make_subst_from_generics flat_sig.generics generics in
+  (* The signature may mention the associated types of the trait *)
+  let subst =
+    make_subst_from_generics_for_trait flat_sig.generics Self generics
+  in
   let inputs = List.map (ty_substitute subst) flat_sig.inputs in
   let output = ty_substitute subst flat_sig.output in
 

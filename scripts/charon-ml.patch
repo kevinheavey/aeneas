@@ -19,3 +19,33 @@
 -
 -(** Union Find *)
 -module UF = UnionFind.Make (UnionFind.StoreMap)
+--- a/charon-ml/src/Substitute.ml
++++ b/charon-ml/src/Substitute.ml
+@@ -171,10 +171,15 @@
+     tr_self = subst.tr_self;
+   }
+ 
++(** What the substitutions apply to the associated types (once we substituted
++    inside). Aeneas uses it to resolve the associated types which Charon does
++    not turn into parameters. *)
++let resolve_trait_type : (ty -> ty) ref = ref (fun ty -> ty)
++
+ (** Visitor that applies the given substitution *)
+ let st_substitute_visitor =
+   object (self)
+-    inherit [_] map_statement
++    inherit [_] map_statement as super
+ 
+     method! visit_binder visit_value (subst : subst) x =
+       (* Note that we don't visit the bound variables. *)
+@@ -210,6 +215,10 @@
+       subst.tr_subst var regions
+ 
+     method! visit_Self (subst : subst) = subst.tr_self
++
++    method! visit_TTraitType (subst : subst) trait_ref type_id generics =
++      !resolve_trait_type
++        (super#visit_TTraitType subst trait_ref type_id generics)
+   end
+ 
+ (** Substitute types variables and regions in a type. *)

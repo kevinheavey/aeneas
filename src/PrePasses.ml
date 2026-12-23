@@ -7412,6 +7412,90 @@ let resolve_scalar_sizes (crate : crate) : crate =
         Option.map (filter#visit_declaration_groups ()) crate.declarations;
     }
 
+(** Handle the associated types which have lifetime parameters, such as
+    [type Item<'a>].
+
+    Charon turns the other associated types into parameters of their traits. We
+    keep these ones as associated types.
+    - If we know the implementation (it happens when we instantiate the
+      signature of a generic function, or the fields of a generic type) we
+      replace the associated type with its value.
+    - Otherwise it behaves as a type variable. We drop the lifetimes, which
+      would let the interpreter look for borrows in values of this type.
+
+    We need to do so whenever we apply a substitution. We leave the lifetimes in
+    the signatures, because the first case needs them. *)
+let resolve_lifetime_assoc_types (crate : crate) : crate =
+  let resolve (ty : ty) : ty =
+    match ty with
+    | TTraitType (_, _, generics)
+      when not (TypesUtils.generic_args_only_regions generics) -> ty
+    | TTraitType ({ kind = TraitImpl impl_ref; _ }, type_id, generics) -> (
+        match TraitImpls.find_opt impl_ref.id crate.trait_impls with
+        | None -> ty
+        | Some impl -> (
+            match AssocTypeId.Map.find_opt type_id impl.types with
+            | Some { binder_params; binder_value }
+              when List.length binder_params.regions
+                   = List.length generics.regions ->
+                let subst =
+                  Charon.Substitute.make_subst_from_generics impl.generics
+                    impl_ref.generics (TraitImpl impl_ref)
+                in
+                let visitor = Substitute.st_substitute_visitor in
+                let binder =
+                  visitor#visit_binder visitor#visit_ty subst
+                    { binder_params; binder_value = binder_value.value }
+                in
+                Substitute.apply_args_to_binder generics
+                  Substitute.ty_substitute binder
+            | _ -> ty))
+    | TTraitType (trait_ref, type_id, _) ->
+        TTraitType (trait_ref, type_id, TypesUtils.empty_generic_args)
+    | _ -> ty
+  in
+  let is_lifetime_type (t : trait_assoc_ty binder) =
+    t.binder_params.regions <> []
+  in
+  if
+    List.exists
+      (fun (d : trait_decl) ->
+        AssocTypeId.Map.exists (fun _ t -> is_lifetime_type t) d.types)
+      (TraitDecls.values crate.trait_decls)
+  then (
+    Charon.Substitute.resolve_trait_type := resolve;
+    let visitor =
+      object
+        inherit [_] map_statement as super
+
+        method! visit_TTraitType env trait_ref type_id generics =
+          resolve (super#visit_TTraitType env trait_ref type_id generics)
+      end
+    in
+    let update (f : fun_decl) : fun_decl =
+      match f.body with
+      | StructuredBody body ->
+          let locals =
+            List.map
+              (fun (l : local) ->
+                { l with local_ty = visitor#visit_ty () l.local_ty })
+              body.locals.locals
+          in
+          {
+            f with
+            body =
+              StructuredBody
+                {
+                  body with
+                  locals = { body.locals with locals };
+                  body = visitor#visit_block () body.body;
+                };
+          }
+      | _ -> f
+    in
+    { crate with fun_decls = FunDecls.map update crate.fun_decls })
+  else crate
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate =
@@ -7505,5 +7589,6 @@ let apply_passes (crate : crate) : crate =
   in
   let crate = rename_type_vars crate in
   let crate = simplify_trait_calls crate in
+  let crate = resolve_lifetime_assoc_types crate in
   [%ltrace "After pre-passes:\n" ^ Print.crate_to_string crate ^ "\n"];
   crate

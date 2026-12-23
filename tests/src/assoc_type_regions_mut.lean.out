@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/assoc_type_regions_mut.llbc
+[[91mError[39m] Trait associated types with mutable borrows are not supported when they can not be lifted to parameters of the trait
+Source: 'tests/src/assoc_type_regions_mut.rs', lines 17:0-22:1
+Compiler source: symbolic/SymbolicToPure.ml, line 365
+

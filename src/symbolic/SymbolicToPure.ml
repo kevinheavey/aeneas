@@ -243,7 +243,15 @@ let translate_trait_decl (ctx : Contexts.decls_ctx) (trait_decl : A.trait_decl)
     match_name_find_opt ctx trait_decl.item_meta.name
       (ExtractBuiltin.builtin_trait_decls_map ())
   in
-  if (not (T.AssocTypeId.Map.is_empty types)) && builtin_info = None then
+  (* We know how to handle the types whose parameters are all lifetimes *)
+  let is_lifetime_type (t : A.trait_assoc_ty T.binder) =
+    t.binder_params.regions <> []
+    && TypesUtils.generic_params_only_regions t.binder_params
+  in
+  if
+    (not (T.AssocTypeId.Map.for_all (fun _ t -> is_lifetime_type t) types))
+    && builtin_info = None
+  then
     (* Most associated types are removed by Charon's `--remove-associated-types`. *)
     [%warn] span
       ("Found an associated type in a trait declaration; trait associated \
@@ -257,9 +265,11 @@ let translate_trait_decl (ctx : Contexts.decls_ctx) (trait_decl : A.trait_decl)
   let types =
     List.map
       (fun ((type_id, t) : T.AssocTypeId.id * A.trait_assoc_ty T.binder) ->
+        (* The lifetime parameters disappear in the pure translation: for
+           instance, [type Item<'a>] becomes a type without parameters *)
         [%cassert] span
-          (t.binder_params = TypesUtils.empty_generic_params)
-          "Can not extract trait associated types with parameters";
+          (TypesUtils.generic_params_only_regions t.binder_params)
+          "Can not extract trait associated types with type or const parameters";
         let t = t.binder_value in
         [%cassert] span (t.implied_clauses = [])
           "Can not extract trait associated types with implied trait clauses";
@@ -311,7 +321,7 @@ let translate_trait_impl (ctx : Contexts.decls_ctx) (trait_impl : A.trait_impl)
     generics = llbc_generics;
     implied_trait_refs;
     consts;
-    types = _;
+    types;
     methods;
     is_unsafe = _;
     is_negative = _;
@@ -346,8 +356,23 @@ let translate_trait_impl (ctx : Contexts.decls_ctx) (trait_impl : A.trait_impl)
         (const_id, name, translate_global_decl_ref span translate_ty gref))
       (T.AssocConstId.Map.to_list consts)
   in
-  (* We checked that there were no types in the trait declaration already. *)
-  let types = [] in
+  let types =
+    List.map
+      (fun ((type_id, t) : T.AssocTypeId.id * T.trait_assoc_ty_impl T.binder) ->
+        let ty = t.binder_value.value in
+        (* The functions which are generic over the trait see the type as a
+           variable: they can not give back the borrows it contains. *)
+        [%cassert_opt_span] span
+          (not (TypesUtils.ty_has_mut_borrows ctx.type_ctx.type_infos ty))
+          "Trait associated types with mutable borrows are not supported when \
+           they can not be lifted to parameters of the trait";
+        let name =
+          Charon.GAstUtils.get_assoc_type_name ctx.crate
+            trait_impl.impl_trait.id type_id
+        in
+        (type_id, name, translate_ty ty))
+      (T.AssocTypeId.Map.to_list types)
+  in
   let methods =
     List.map
       (fun ((method_id, m) : TraitMethodId.id * T.fun_decl_ref T.binder) ->

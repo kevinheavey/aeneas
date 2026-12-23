@@ -17,6 +17,7 @@ package «tests» {}
 @[default_target] lean_lib AsMut
 @[default_target] lean_lib AsRef
 @[default_target] lean_lib AssertCfg
+@[default_target] lean_lib AssocTypeRegions
 @[default_target] lean_lib Avl
 @[default_target] lean_lib BaseTutorial
 @[default_target] lean_lib Bitwise

@@ -770,3 +770,12 @@ let check_non_normalizable_trait_ref_kind (trait_id : trait_ref_kind) : bool =
   match trait_id with
   | BuiltinOrAuto _ -> true
   | _ -> false
+
+(** Return [true] if all the arguments are lifetimes *)
+let generic_args_only_regions (args : generic_args) : bool =
+  { args with regions = [] } = empty_generic_args
+
+(** Return [true] if all the parameters are lifetimes. We ignore the constraints
+    between the lifetimes. *)
+let generic_params_only_regions (params : generic_params) : bool =
+  { params with regions = []; outlives = [] } = empty_generic_params
