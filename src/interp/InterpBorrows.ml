@@ -2106,7 +2106,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             push { value; ty }
         | AIgnoredMutLoan (opt_bid, child_av) ->
             (* We don't support nested borrows for now *)
-            [%cassert] span
+            [%cassert_recover] recoverable span
               (not
                  (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
               "Nested borrows are not supported yet";
@@ -2115,7 +2115,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             list_avalues 0 push_fail child_av
         | AEndedSharedLoan (sv, child_av) ->
             (* We don't support nested borrows for now *)
-            [%cassert] span
+            [%cassert_recover] recoverable span
               (not
                  (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
               "Nested borrows are not supported yet";
@@ -2260,7 +2260,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             let avl, sv = list_values sv in
             if destructure_shared_values then (
               (* Rem.: the shared value can't contain loans nor borrows *)
-              [%cassert] span (ty_no_regions ty)
+              [%cassert_recover] recoverable span (ty_no_regions ty)
                 "Nested borrows are not supported yet";
               let av : tavalue =
                 [%sanity_check] span
