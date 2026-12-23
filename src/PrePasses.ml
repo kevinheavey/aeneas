@@ -101,12 +101,11 @@ let remove_unreachable (crate : crate) (f : fun_decl) : fun_decl =
         match call.func with
         | FnOpRegular { kind; _ } -> (
             match kind with
-            | Fun fid ->
-                let fun_decl =
-                  [%silent_unwrap_opt_span] (Some st.span)
-                    (FunDecls.find_opt fid crate.fun_decls)
-                in
-                match_name impl_pat fun_decl.item_meta.name
+            | Fun fid -> (
+                (* The declaration is missing if the user excluded it *)
+                match FunDecls.find_opt fid crate.fun_decls with
+                | Some fun_decl -> match_name impl_pat fun_decl.item_meta.name
+                | None -> false)
             | _ -> false)
         | FnOpDynamic _ -> false)
     | _ -> false
@@ -500,12 +499,33 @@ let factor_range_guards (body : expr_body) =
     let locals = { locals with locals = locals.locals @ List.rev !extra } in
     Some { body with body = rewritten; locals }
 
+exception Unresolved_label
+exception Too_large
+
+(** Return [true] if a [loop] is only used as a label: nothing [continue]s it *)
+let is_label (body : block) : bool =
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+      method! visit_Loop depth b = super#visit_Loop (depth + 1) b
+      method! visit_Continue depth i = if i = depth then raise Found
+    end
+  in
+  try
+    visitor#visit_block 0 body;
+    true
+  with Found -> false
+
 (** Charon's [--no-code-duplication] uses nested [loop]s as labels, even in
     completely acyclic functions. Resolve forward edges from the inside out. A
     switch whose live arms all leave through the same label can join *before*
     that label. Otherwise only append a continuation to arms which actually
     reach it. Never turn an implicit loop backedge or a [continue] into a
     forward jump.
+
+    We do this for the body of a function or of an actual loop. The jumps which
+    leave this body end their path. The actual loops in it must have a single
+    exit already.
 
     [Next 0] falls through the current block, [Next d] breaks out of the loop at
     absolute depth d. [Stop] ends this path. *)
@@ -514,14 +534,8 @@ type forward =
   | Stop
   | Fork of statement * switch_data * (block * forward) list
 
-let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
-  let exception Backedge in
-  let exception Too_large in
-  let budget = ref 50000 in
-  let charge () =
-    decr budget;
-    if !budget < 0 then raise Too_large
-  in
+let resolve_labels ~(charge : unit -> unit) ~(is_loop_body : bool)
+    (block : block) : block =
   let prepend (ss : statement list) ((b, exit) : block * forward) =
     ({ b with statements = ss @ b.statements }, exit)
   in
@@ -557,27 +571,6 @@ let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
     | Next l -> l = 0
     | Fork (_, _, bs) -> List.exists can_fall_through bs
   in
-  (* Leave other inputs alone, including code in cleanup blocks. Count
-     the expanded statements as well as the work to compute the flow:
-     several branches can share an OCaml continuation. *)
-  let rec contains_loop (b : block) =
-    List.exists
-      (fun (st : statement) ->
-        match st.kind with
-        | Loop _ -> true
-        | Switch (_, bs) -> List.exists contains_loop bs
-        | _ -> false)
-      b.statements
-  in
-  let rec check_size (b : block) =
-    List.iter
-      (fun (st : statement) ->
-        charge ();
-        match st.kind with
-        | Switch (_, bs) -> List.iter check_size bs
-        | _ -> ())
-      b.statements
-  in
   (* Inline a terminating epilogue at non-local early exits, so these
      paths can finish before a join. In particular, a return through
      shared drops must not duplicate the rest of the function. *)
@@ -604,15 +597,20 @@ let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
           in
           let keep kind = prepend [ { st with kind } ] (go rest) in
           match st.kind with
-          | Continue _ | InlineAsm _ -> raise Backedge
+          | InlineAsm _ -> raise Unresolved_label
+          | Continue i ->
+              if i < depth then raise Unresolved_label;
+              build [ { st with kind = Continue (i - depth) } ] Stop
+          | Break i when i >= depth ->
+              build [ { st with kind = Break (i - depth) } ] Stop
           | Break i ->
-              if i < 0 || i >= depth then raise Backedge;
               let k = List.nth targets i in
               if epilogue k then k else build [] (Next (depth - i))
+          | Loop body when not (is_label body) -> keep (Loop body)
           | Loop body ->
               let k = go rest in
               let flow = lower (k :: targets) (depth + 1) body in
-              if can_fall_through flow then raise Backedge;
+              if can_fall_through flow then raise Unresolved_label;
               plug (depth + 1) k flow
           | Switch (data, bs) ->
               let ss, exit = join st data (List.map (lower targets depth) bs) in
@@ -635,25 +633,24 @@ let resolve_forward_breaks (_crate : crate) (f : fun_decl) : fun_decl =
     in
     go b.statements
   in
-  match f.body with
-  | StructuredBody body when contains_loop body.body -> (
-      let run (body : expr_body) =
-        match lower [] 0 body.body with
-        | b, Stop ->
-            check_size b;
-            { f with body = StructuredBody { body with body = b } }
-        | _ -> f
+  let flow = lower [] 0 block in
+  let flow =
+    if is_loop_body then
+      (* Make the backedge explicit *)
+      let continue : statement =
+        {
+          span = block.span;
+          statement_id = StatementId.zero;
+          kind = Continue 0;
+          comments_before = [];
+        }
       in
-      try
-        try run body
-        with Too_large -> (
-          match factor_range_guards body with
-          | None -> f
-          | Some smaller ->
-              budget := 50000;
-              run smaller)
-      with Backedge | Too_large -> f)
-  | _ -> f
+      plug 0 ({ block with statements = [ continue ] }, Stop) flow
+    else flow
+  in
+  match flow with
+  | b, Stop -> b
+  | _ -> raise Unresolved_label
 
 exception FoundStatement of statement
 
@@ -762,9 +759,15 @@ let normalize_tail_breaks (outer : block) (after : statement list) =
       avoid introducing the option above (e.g., if we return a constant).
 
     We work from the inside out. We only transform the outermost loops if
-    [outermost] is true. *)
-let lower_outer_jumps ~(outermost : bool) (crate : crate) (f : fun_decl) :
-    fun_decl =
+    [outermost] is true.
+
+    If [resolve] is provided, some of the [loop]s are only labels (see
+    [resolve_labels]): we use it to resolve them, and we only lower the jumps
+    which cross an actual loop to reach another [loop]. We do both at the same
+    time because the jumps to lower can be nested in a label, while the ones we
+    introduce after a loop can target a label. *)
+let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
+    ~(outermost : bool) (crate : crate) (f : fun_decl) : fun_decl =
   let lower_body (body : expr_body) : expr_body =
     let extra = ref [] in
     let _, fresh_id =
@@ -1372,7 +1375,49 @@ let lower_outer_jumps ~(outermost : bool) (crate : crate) (f : fun_decl) :
       in
       { b with statements = go b.statements }
     in
-    let body_block = lower_block ~inside:false body_block in
+    let jumps_out (b : block) : bool =
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+          method! visit_Loop depth b = super#visit_Loop (depth + 1) b
+          method! visit_Break depth i = if i > depth then raise Found
+          method! visit_Continue depth i = if i > depth then raise Found
+        end
+      in
+      try
+        visitor#visit_block 0 b;
+        false
+      with Found -> true
+    in
+    (* Lower the actual loops which are not nested in other actual loops *)
+    let rec lower_loops resolve (b : block) : block =
+      let rec go (ss : statement list) =
+        match ss with
+        | [] -> []
+        | ({ kind = Loop loop; _ } as st) :: ss ->
+            let ss = go ss in
+            if is_label loop then
+              { st with kind = Loop (lower_loops resolve loop) } :: ss
+            else
+              let original = loop in
+              let loop =
+                resolve ~is_loop_body:true (lower_loops resolve loop)
+              in
+              if jumps_out loop then lower_loop ~original st loop ss
+              else { st with kind = Loop loop } :: ss
+        | ({ kind = Switch (data, bs); _ } as st) :: ss ->
+            let bs = List.map (lower_loops resolve) bs in
+            { st with kind = Switch (data, bs) } :: go ss
+        | st :: ss -> st :: go ss
+      in
+      { b with statements = go b.statements }
+    in
+    let body_block =
+      match resolve with
+      | None -> lower_block ~inside:false body_block
+      | Some resolve ->
+          resolve ~is_loop_body:false (lower_loops resolve body_block)
+    in
     let locals =
       { body.locals with locals = body.locals.locals @ List.rev !extra }
     in
@@ -1380,6 +1425,59 @@ let lower_outer_jumps ~(outermost : bool) (crate : crate) (f : fun_decl) :
   in
   match f.body with
   | StructuredBody body -> { f with body = StructuredBody (lower_body body) }
+  | _ -> f
+
+(** Resolve the [loop]s which Charon uses as labels with
+    [--no-code-duplication]: see [resolve_labels].
+
+    We leave the body unchanged if it becomes too large. *)
+let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
+  (* Leave other inputs alone, including code in cleanup blocks. Count
+     the expanded statements as well as the work to compute the flow:
+     several branches can share an OCaml continuation. *)
+  let rec contains_label (b : block) =
+    List.exists
+      (fun (st : statement) ->
+        match st.kind with
+        | Loop b -> is_label b || contains_label b
+        | Switch (_, bs) -> List.exists contains_label bs
+        | _ -> false)
+      b.statements
+  in
+  let run (body : expr_body) =
+    let budget = ref 50000 in
+    let charge () =
+      decr budget;
+      if !budget < 0 then raise Too_large
+    in
+    let rec check_size (b : block) =
+      List.iter
+        (fun (st : statement) ->
+          charge ();
+          match st.kind with
+          | Switch (_, bs) -> List.iter check_size bs
+          | Loop b -> check_size b
+          | _ -> ())
+        b.statements
+    in
+    let f =
+      lower_outer_jumps ~resolve:(resolve_labels ~charge) ~outermost:true crate
+        { f with body = StructuredBody body }
+    in
+    (match f.body with
+    | StructuredBody body -> check_size body.body
+    | _ -> ());
+    f
+  in
+  match f.body with
+  | StructuredBody body when contains_label body.body -> (
+      try
+        try run body
+        with Too_large -> (
+          match factor_range_guards body with
+          | None -> f
+          | Some smaller -> run smaller)
+      with Unresolved_label | Too_large -> f)
   | _ -> f
 
 (** Raised by {!update_loops} if a loop has an unsupported shape *)
@@ -3634,7 +3732,7 @@ let remove_unused_closures (closures : TypeDeclId.TreeSet.t) (crate : crate) :
     We only move those functions, together with what they depend on. The
     declaration groups omit the items which were not used before: add them if
     necessary. *)
-let reorder_new_callees (callers : FunDeclId.TreeSet.t FunDeclId.TreeMap.t)
+let reorder_new_callees (callers : item_id list FunDeclId.TreeMap.t)
     (crate : crate) : crate =
   let items (g : declaration_group) : item_id list =
     let ids mk = function
@@ -3746,8 +3844,7 @@ let reorder_new_callees (callers : FunDeclId.TreeSet.t FunDeclId.TreeMap.t)
             (function
               | IdFun id ->
                   FunDeclId.TreeMap.find_opt id callers
-                  |> Option.iter
-                       (FunDeclId.TreeSet.iter (fun id -> emit_item (IdFun id)))
+                  |> Option.iter (List.iter emit_item)
               | _ -> ())
             (items g);
           sorted := g :: !sorted))
@@ -3755,6 +3852,387 @@ let reorder_new_callees (callers : FunDeclId.TreeSet.t FunDeclId.TreeMap.t)
     List.rev !sorted
   in
   { crate with declarations = Option.map reorder crate.declarations }
+
+(** Charon can erase lifetimes in the type arguments it adds for the associated
+    types of the trait clauses. For instance, in:
+    {[
+      pub struct Chunks<'l>(SmallVec<[Chunk<'l>; 8]>);
+    ]}
+    the type of the field becomes [SmallVec<[Chunk<'l>; 8], Chunk<'_>>], where
+    the second argument stands for [<[Chunk<'l>; 8] as Array>::Item]. If all the
+    types which occur in the other arguments and are equal to the erased one, up
+    to the lifetimes, are the same, the associated type can only be this one. *)
+let recover_lifted_regions (crate : crate) : crate =
+  let ty_has_erased_regions (ty : ty) : bool =
+    let exception Found in
+    let visitor =
+      object
+        inherit [_] iter_ty
+        method! visit_RErased _ = raise Found
+      end
+    in
+    try
+      visitor#visit_ty () ty;
+      false
+    with Found -> true
+  in
+  let candidates (erased : ty) (args : ty list) : ty list =
+    let found = ref [] in
+    let visitor =
+      object
+        inherit [_] iter_ty as super
+
+        method! visit_ty env ty =
+          if
+            ty_erase_regions ty = erased
+            && ty_is_rty ty
+            && not (List.mem ty !found)
+          then found := ty :: !found;
+          super#visit_ty env ty
+      end
+    in
+    List.iter (visitor#visit_ty ()) args;
+    !found
+  in
+  let visitor =
+    object
+      inherit [_] map_ty as super
+
+      method! visit_TAdt env tref =
+        match super#visit_TAdt env tref with
+        | TAdt ({ generics = { types = _ :: _ :: _ as types; _ }; _ } as tref)
+          when List.exists ty_has_erased_regions types ->
+            (* Recover the types from the outside in *)
+            let recover =
+              object
+                inherit [_] map_ty as super
+
+                method! visit_ty env ty =
+                  if not (ty_has_erased_regions ty) then ty
+                  else
+                    match candidates (ty_erase_regions ty) types with
+                    | [ ty ] -> ty
+                    | _ -> super#visit_ty env ty
+              end
+            in
+            let types = List.map (recover#visit_ty ()) types in
+            TAdt { tref with generics = { tref.generics with types } }
+        | ty -> ty
+    end
+  in
+  let update_ty ty =
+    if ty_has_erased_regions ty then visitor#visit_ty () ty else ty
+  in
+  let update_field (f : field) = { f with field_ty = update_ty f.field_ty } in
+  let update_type_decl (d : type_decl) =
+    let kind =
+      match d.kind with
+      | Struct fields -> Struct (List.map update_field fields)
+      | Enum variants ->
+          Enum
+            (List.map
+               (fun (v : variant) ->
+                 { v with fields = List.map update_field v.fields })
+               variants)
+      | kind -> kind
+    in
+    { d with kind }
+  in
+  let update_fun_decl (f : fun_decl) =
+    let inputs = List.map update_ty f.signature.inputs in
+    let output = update_ty f.signature.output in
+    { f with signature = { f.signature with inputs; output } }
+  in
+  {
+    crate with
+    type_decls = TypeDecls.map update_type_decl crate.type_decls;
+    fun_decls = FunDecls.map update_fun_decl crate.fun_decls;
+  }
+
+(** Charon turns [array[i]] into a call to [Index::index] or
+    [IndexMut::index_mut]. It finds the implementations for slices, on which the
+    ones for arrays rely, by the type they are for, and gives up if there are
+    several. This is the case as soon as a crate implements [Index<Id>] for
+    [[T]], for its own type [Id]. Look for the implementation of the standard
+    library and introduce the call here. *)
+let desugar_array_indexing (crate : crate) : crate =
+  let callees = ref FunDeclId.TreeMap.empty in
+  let exception Found in
+  let has_index =
+    object
+      inherit [_] iter_statement
+      method! visit_ProjIndex _ _ _ = raise Found
+    end
+  in
+  let std_fun name =
+    let pat = NameMatcher.parse_pattern name in
+    FunDecls.fold
+      (fun _ (d : fun_decl) acc ->
+        if
+          acc = None && (not d.item_meta.is_local)
+          && ExtractName.match_name crate pat d.item_meta.name
+        then Some d
+        else acc)
+      crate.fun_decls None
+  in
+  let std_impl name =
+    Option.bind (std_fun name) (fun (d : fun_decl) ->
+        match d.src with
+        | TraitImplFun (impl, _, _, _) -> Some impl.id
+        | _ -> None)
+  in
+  (* The method for arrays, then the implementations it relies on *)
+  let items mut =
+    let tr, meth =
+      if mut then ("IndexMut", "index_mut") else ("Index", "index")
+    in
+    let ( let* ) = Option.bind in
+    let* array =
+      std_fun
+        ("core::array::{core::ops::index::" ^ tr ^ "<[@T; @N], @I, @O>}::"
+       ^ meth)
+    in
+    let* slice =
+      std_impl
+        ("core::slice::index::{core::ops::index::" ^ tr ^ "<[@T], @I, @O>}::"
+       ^ meth)
+    in
+    let* usize =
+      std_impl
+        ("core::slice::index::{core::slice::index::SliceIndex<usize, [@T], \
+          @O>}::" ^ meth)
+    in
+    let trait id =
+      Option.map
+        (fun (d : trait_impl) -> d.impl_trait.id)
+        (TraitImpls.find_opt id crate.trait_impls)
+    in
+    let* slice_trait = trait slice in
+    let* usize_trait = trait usize in
+    Some (array.def_id, (slice, slice_trait), (usize, usize_trait))
+  in
+  let shared_items = lazy (items false) in
+  let mut_items = lazy (items true) in
+  let lazy_items mut = Lazy.force (if mut then mut_items else shared_items) in
+  let update (f : fun_decl) : fun_decl =
+    match f.body with
+    | StructuredBody body
+      when try
+             has_index#visit_block () body.body;
+             false
+           with Found -> true ->
+        let new_locals = ref [] in
+        let _, gen =
+          LocalId.mk_stateful_generator_starting_at_id
+            (LocalId.of_int (List.length body.locals.locals))
+        in
+        let transform (st : statement) : statement list =
+          let new_statements = ref [] in
+          let push kind =
+            new_statements :=
+              {
+                span = st.span;
+                statement_id = StatementId.zero;
+                kind;
+                comments_before = [];
+              }
+              :: !new_statements
+          in
+          let fresh ty : place =
+            let index = gen () in
+            let local_ty = ty_erase_regions ty in
+            new_locals :=
+              {
+                index;
+                local_ty;
+                name = None;
+                span = st.span;
+                is_mutable = true;
+                borrowck_constraints = [];
+                drop_flag_for = None;
+              }
+              :: !new_locals;
+            push (StorageLive index);
+            { kind = PlaceLocal index; ty = local_ty }
+          in
+          (* The environment tells whether we access the place mutably *)
+          let visitor =
+            object (self)
+              inherit [_] map_statement as super
+
+              method! visit_place mut p =
+                let items = lazy_items mut in
+                match (p.kind, items) with
+                | ( PlaceProjection
+                      ( ({ ty = TArray (elem, len, _); _ } as base),
+                        ProjIndex (index, false) ),
+                    Some (array, slice, usize) ) ->
+                    callees :=
+                      FunDeclId.TreeMap.update f.def_id
+                        (fun ids ->
+                          Some
+                            (IdFun array
+                            :: IdTraitImpl (fst slice)
+                            :: IdTraitImpl (fst usize)
+                            :: Option.value ids ~default:[]))
+                        !callees;
+                    let base = self#visit_place mut base in
+                    let elem = ty_erase_regions elem in
+                    let usize_ty = mk_usize_ty in
+                    let slice_ty = TSlice (elem, None) in
+                    let bind binder_value : trait_ref region_binder =
+                      { binder_regions = []; outlives = []; binder_value }
+                    in
+                    let trait_ref (id, trait) args trait_refs types : trait_ref
+                        =
+                      {
+                        kind =
+                          TraitImpl
+                            {
+                              id;
+                              generics =
+                                {
+                                  empty_generic_args with
+                                  types = args;
+                                  trait_refs;
+                                };
+                            };
+                        trait_decl_ref =
+                          {
+                            id = trait;
+                            generics = { empty_generic_args with types };
+                          };
+                      }
+                    in
+                    let usize =
+                      trait_ref usize [ elem ] [] [ usize_ty; slice_ty; elem ]
+                    in
+                    let slice =
+                      trait_ref slice [ elem; usize_ty; elem ]
+                        [ bind usize ]
+                        [ slice_ty; usize_ty; elem ]
+                    in
+                    let generics =
+                      {
+                        regions = [ RErased ];
+                        types = [ elem; usize_ty; elem ];
+                        const_generics = [ len ];
+                        trait_refs = [ bind slice ];
+                      }
+                    in
+                    let kind = if mut then RMut else RShared in
+                    let bkind = if mut then BMut else BShared in
+                    let input = fresh (TRef (RErased, base.ty, kind)) in
+                    push
+                      (Assign
+                         (input, RvRef (base, bkind, Constant mk_unit_const)));
+                    let output = fresh (TRef (RErased, elem, kind)) in
+                    let call =
+                      {
+                        func = FnOpRegular { kind = Fun array; generics };
+                        args = [ Move input; index ];
+                        safety = Inherit;
+                      }
+                    in
+                    let unwind : block =
+                      {
+                        span = st.span;
+                        block_id = BlockId.zero;
+                        statements =
+                          [
+                            {
+                              span = st.span;
+                              statement_id = StatementId.zero;
+                              kind = UndefinedBehavior;
+                              comments_before = [];
+                            };
+                          ];
+                      }
+                    in
+                    push (Call (call, output, unwind));
+                    { p with kind = PlaceProjection (output, Deref) }
+                | _ -> super#visit_place mut p
+
+              method! visit_operand _ op =
+                super#visit_operand
+                  (match op with
+                  | Move _ -> true
+                  | _ -> false)
+                  op
+
+              method! visit_RvRef _ p kind meta =
+                let mut =
+                  match kind with
+                  | BMut | BTwoPhaseMut | BUniqueImmutable -> true
+                  | BShared | BShallow -> false
+                in
+                let p = self#visit_place mut p in
+                RvRef (p, kind, self#visit_operand false meta)
+
+              method! visit_RawPtr _ p kind meta =
+                let p = self#visit_place (kind = RMut) p in
+                RawPtr (p, kind, self#visit_operand false meta)
+            end
+          in
+          (* The sub-statements were already updated *)
+          let kind =
+            match st.kind with
+            | Assign (p, rv) ->
+                let rv = visitor#visit_rvalue false rv in
+                Assign (visitor#visit_place true p, rv)
+            | Call (call, dest, unwind) ->
+                let func = visitor#visit_fn_operand false call.func in
+                let args = List.map (visitor#visit_operand false) call.args in
+                let dest = visitor#visit_place true dest in
+                Call ({ call with func; args }, dest, unwind)
+            | SetDiscriminant (p, v) ->
+                SetDiscriminant (visitor#visit_place true p, v)
+            | Drop (p, fn, kind, unwind) ->
+                Drop (visitor#visit_place true p, fn, kind, unwind)
+            | Assert (a, abort, unwind) ->
+                Assert
+                  ( { a with cond = visitor#visit_operand false a.cond },
+                    abort,
+                    unwind )
+            | Switch (data, blocks) ->
+                Switch (visitor#visit_switch_data false data, blocks)
+            | PlaceMention p -> PlaceMention (visitor#visit_place false p)
+            | Borrowck b -> Borrowck (visitor#visit_borrowck_statement false b)
+            | kind -> kind
+          in
+          List.rev ({ st with kind } :: !new_statements)
+        in
+        (* Charon already borrowed the array when it gave up. Remove those
+         borrows: nothing uses them, and they index the array once more. *)
+        let uses = place_counts body.body in
+        let is_leftover id =
+          List.exists
+            (fun (l : local) -> l.index = id && l.name = None)
+            body.locals.locals
+          && uses id = Some 1
+        in
+        let block =
+          map_statement
+            (fun (st : statement) ->
+              match st.kind with
+              | Assign ({ kind = PlaceLocal id; _ }, RvRef _)
+                when is_leftover id -> []
+              | _ -> [ st ])
+            body.body
+        in
+        let block = map_statement transform block in
+        let locals =
+          {
+            body.locals with
+            locals = body.locals.locals @ List.rev !new_locals;
+          }
+        in
+        { f with body = StructuredBody { body with body = block; locals } }
+    | _ -> f
+  in
+  let fun_decls = FunDecls.map update crate.fun_decls in
+  if FunDeclId.TreeMap.is_empty !callees then crate
+  else reorder_new_callees !callees { crate with fun_decls }
 
 (** Replace the calls to [Iterator::for_each] with loops.
 
@@ -4586,7 +5064,11 @@ let inline_for_each (crate : crate) : crate =
         in
         { crate with fun_decls }
         |> remove_unused_closures !inlined
-        |> reorder_new_callees !callees
+        |> reorder_new_callees
+             (FunDeclId.TreeMap.map
+                (fun ids ->
+                  List.map (fun id -> IdFun id) (FunDeclId.TreeSet.elements ids))
+                !callees)
   | _ -> crate
 
 let closure_regions (fields : field list) (params : generic_params) =
@@ -6218,6 +6700,8 @@ let resolve_scalar_sizes (crate : crate) : crate =
 
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
+  let crate = recover_lifted_regions crate in
+  let crate = desugar_array_indexing crate in
   let crate = normalize_closed_function_items crate in
   let crate = fix_nested_closure_regions crate in
   let crate = recover_static_capture crate in
