@@ -30,11 +30,43 @@ let updating_fn_once (ctx : extraction_ctx) (name : string)
         (TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos output)
   | _ -> false
 
+(** The same for closures over two mutable references, such as the argument of
+    [Vec::dedup_by]. *)
+let updating_fn_pair (ctx : extraction_ctx) (name : string)
+    (tr : T.trait_decl_ref) =
+  let mut_borrows =
+    TypesUtils.ty_has_mut_borrows ctx.trans_ctx.type_ctx.type_infos
+  in
+  match (backend (), name, tr.generics.types) with
+  | ( Lean,
+      ("core.ops.function.FnOnce" | "core.ops.function.FnMut"),
+      [
+        _;
+        TAdt
+          {
+            builtin = Some TTuple;
+            generics =
+              { types = [ TRef (_, ty0, RMut); TRef (_, ty1, RMut) ]; _ };
+            _;
+          };
+        output;
+      ] ) -> not (List.exists mut_borrows [ ty0; ty1; output ])
+  | _ -> false
+
 let fn_once_generics (ctx : extraction_ctx) (name : string)
     (tr : T.trait_decl_ref) (args : generic_args) =
   match args.types with
   | [ f; arg; output ] when updating_fn_once ctx name tr ->
       { args with types = [ f; arg; mk_simpl_tuple_ty [ output; arg ] ] }
+  | [ f; arg; output ] when updating_fn_pair ctx name tr -> (
+      match arg with
+      | TAdt (TTuple, { types = [ arg0; arg1 ]; _ })
+        when not (ty_is_unit output) ->
+          {
+            args with
+            types = [ f; arg; mk_simpl_tuple_ty [ output; arg0; arg1 ] ];
+          }
+      | _ -> args)
   | _ -> args
 
 (** Lean accepts two-digit hex escapes for ASCII controls, but not OCaml's

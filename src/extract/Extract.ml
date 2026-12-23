@@ -3654,6 +3654,31 @@ let extract_trait_decl_extra_info (ctx : extraction_ctx) (fmt : F.formatter)
   | Coq -> extract_trait_decl_coq_arguments ctx fmt trait_decl
   | _ -> ()
 
+(** Check that the regions of the two references which a closure receives belong
+    to two different region groups, in order. *)
+let pair_regions_in_order (ctx : extraction_ctx) (id : fun_decl_id) : bool =
+  let decl = Charon.GAstUtils.FunDecls.find id ctx.crate.fun_decls in
+  let groups =
+    RegionsHierarchy.compute_regions_hierarchy_for_sig
+      (Some decl.item_meta.span) ctx.crate ctx.trans_ctx.type_ctx.type_infos
+      (Charon.GAstUtils.bound_fun_sig_of_decl decl)
+  in
+  let group r =
+    List.find_index (fun (g : T.region_group) -> List.mem r g.regions) groups
+  in
+  match List.rev decl.signature.inputs with
+  | TAdt
+      {
+        builtin = Some TTuple;
+        generics = { types = [ TRef (r0, _, RMut); TRef (r1, _, RMut) ]; _ };
+        _;
+      }
+    :: _ -> (
+      match (group r0, group r1) with
+      | Some g0, Some g1 -> g0 < g1
+      | _ -> false)
+  | _ -> false
+
 (** The [FnOnce] and [FnMut] records know nothing about the regions of the
     borrows a closure captures. If a closure captures mutable borrows, its
     translation returns one additional backward function per captured region: we
@@ -3706,6 +3731,23 @@ let closure_method_adapter (ctx : extraction_ctx) (impl : trait_impl)
                 Some "dropBack"
             | ty :: _ :: _ when unit && ty = state -> Some "dropBackUnit"
             | _ -> None)
+        | _ -> None)
+    | Lean, Some actual, [ state; args; output ]
+      when updating_fn_pair ctx trait_name impl.llbc_impl_trait -> (
+        (* The updates come in the order of the region groups: they are only
+           those of the first and second argument if the groups are in the same
+           order. If the references have the same type, then Lean can't notice
+           a wrong order. *)
+        [%cassert] span
+          (pair_regions_in_order ctx f.def_id)
+          "The regions of the arguments of a closure are not in order";
+        let actual = try_destruct_tuple span actual in
+        let args = try_destruct_tuple span args in
+        match trait_name with
+        | "core.ops.function.FnMut" when actual = (output :: args) @ [ state ]
+          -> Some "updatesFirst"
+        | "core.ops.function.FnMut" when actual = output :: state :: args ->
+            Some "stateFirst"
         | _ -> None)
     | _ -> None
   in

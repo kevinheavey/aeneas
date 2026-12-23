@@ -215,3 +215,4 @@ package «tests» {}
 @[default_target] lean_lib StdOrder
 @[default_target] lean_lib IteratorTryFold
 @[default_target] lean_lib TotalItems
+@[default_target] lean_lib ClosurePairs

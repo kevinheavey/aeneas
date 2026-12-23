@@ -89,6 +89,11 @@ passed as values, as in `x.map(u64::from)`. Pass
 `--include=core::convert::num::_::_::call_once` to Charon so that the `call_once`
 of a conversion has a body. See the [examples](tests/src/total_items.rs).
 
+A closure over two mutable references, such as the argument of `Vec::dedup_by`,
+returns their new values with its output, and the Lean model of `dedup_by` uses
+them. As with `retain`, the final state of the closure is not returned. See the
+[examples](tests/src/closure_pairs.rs).
+
 The Lean model of `Vec::truncate` keeps the requested prefix, including
 the whole vector when the requested length exceeds its current length.
 It ignores allocation capacity and destructor effects.

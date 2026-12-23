@@ -89,6 +89,22 @@ def core.ops.function.FnMut.restoreUnit {F A : Type _}
   let f ← call f a
   ok ((), f)
 
+/-- A closure over two mutable references returns their new values with its
+    output. In the trait its own state comes last; the translation can also have
+    it there, after the updates. -/
+@[expose]
+def core.ops.function.FnMut.updatesFirst {F A O X Y : Type _}
+    (call : F → A → Result (O × X × Y × F)) (f : F) (a : A) : Result ((O × X × Y) × F) := do
+  let (o, x, y, f) ← call f a
+  ok ((o, x, y), f)
+
+/-- The same when the translation returns the state before the updates. -/
+@[expose]
+def core.ops.function.FnMut.stateFirst {F A O X Y : Type _}
+    (call : F → A → Result (O × F × X × Y)) (f : F) (a : A) : Result ((O × X × Y) × F) := do
+  let (o, f, x, y) ← call f a
+  ok ((o, x, y), f)
+
 @[rust_trait "core::ops::function::Fn" (parentClauses := ["FnMutInst"])]
 structure core.ops.function.Fn (Self : Type u) (Args : Type v) (Output : Type w) where
   FnMutInst : core.ops.function.FnMut Self Args Output

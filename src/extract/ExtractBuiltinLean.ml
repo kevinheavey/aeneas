@@ -134,7 +134,7 @@ let lean_builtin_types =
     mk_type "core::num::error::TryFromIntError" "core.num.error.TryFromIntError";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 34 *)
     mk_type "core::num::nonzero::NonZero" "core.num.nonzero.NonZero";
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 117 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 133 *)
     mk_type "core::ops::control_flow::ControlFlow"
       "core.ops.control_flow.ControlFlow"
       ~kind:(KEnum [ ("Continue", Some "Continue"); ("Break", Some "Break") ]);
@@ -560,9 +560,13 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 193 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::clear" "alloc.vec.Vec.clear"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/VecDedup.lean", line: 22 *)
+    (* file: "Aeneas/Std/VecDedup.lean", line: 23 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::dedup" "alloc.vec.Vec.dedup"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/VecDedup.lean", line: 87 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::dedup_by"
+      "alloc.vec.Vec.dedup_by"
+      ~keep_params:(Some [ true; false; true ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 443 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::extend_from_slice"
       "alloc.vec.Vec.extend_from_slice"
@@ -3929,7 +3933,7 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/Core/Ops.lean", line: 35 *)
     mk_trait_decl "core::ops::drop::Drop" "core.ops.drop.Drop"
       ~methods:[ ("drop", "drop") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 92 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 108 *)
     mk_trait_decl "core::ops::function::Fn" "core.ops.function.Fn"
       ~parent_clauses:[ "FnMutInst" ]
       ~methods:[ ("call", "call") ];
@@ -3950,14 +3954,14 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/RangeBounds.lean", line: 19 *)
     mk_trait_decl "core::ops::range::RangeBounds" "core.ops.range.RangeBounds"
       ~methods:[ ("start_bound", "start_bound"); ("end_bound", "end_bound") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 113 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 129 *)
     mk_trait_decl "core::ops::try_trait::FromResidual"
       "core.ops.try_trait.FromResidual"
       ~methods:[ ("from_residual", "from_residual") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 128 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 144 *)
     mk_trait_decl "core::ops::try_trait::Residual" "core.ops.try_trait.Residual"
       ~parent_clauses:[ "TryInst" ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 122 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 138 *)
     mk_trait_decl "core::ops::try_trait::Try" "core.ops.try_trait.Try"
       ~parent_clauses:[ "FromResidualInst" ]
       ~methods:[ ("from_output", "from_output"); ("branch", "branch") ];
