@@ -2183,7 +2183,10 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             (* A switch join can still translate the two continuations
                separately. Never discard a nested shared projection. *)
             [%cassert_recover] recoverable span (asb = [])
-              "Cannot destructure a projected shared borrow"
+              ("Cannot destructure a projected shared borrow (a loop or a join \
+                keeps a value borrowed from inside another shared borrow: \
+                consider keeping an index instead):\n"
+              ^ tavalue_to_string ~span:(Some span) ctx av)
         | AEndedMutBorrow _ | AEndedSharedBorrow ->
             (* If we get there it means the abstraction ended: it should not
                be in the context anymore (if we end *one* borrow in an abstraction,

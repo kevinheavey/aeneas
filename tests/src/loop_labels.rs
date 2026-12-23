@@ -108,3 +108,14 @@ pub fn count_blocks(xs: &[u32], n: u32) -> u32 {
     }
     count
 }
+
+/// Indexing introduces temporaries, whose borrows must end in the iteration
+pub fn total_len<'a, 'l>(files: &'a [&'l [u32]], n: usize) -> usize {
+    let mut total = 0;
+    let mut i = 0;
+    while i < n {
+        total ^= files[i].len();
+        i += 1;
+    }
+    total
+}

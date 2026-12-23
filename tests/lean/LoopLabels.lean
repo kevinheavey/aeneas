@@ -445,4 +445,43 @@ def count_blocks_loop0
 def count_blocks (xs : Slice Std.U32) (n : Std.U32) : Result Std.U32 := do
   count_blocks_loop0 xs n 0#u32 0#u32
 
+/-- [loop_labels::total_len]: loop body 0:
+    Source: 'tests/src/loop_labels.rs', lines 116:4-119:5
+    Visibility: public -/
+@[rust_loop_body]
+def total_len_loop.body
+  (files : Slice (Slice Std.U32)) (n : Std.Usize) (total : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if i < n
+  then
+    let s ← Slice.index_usize files i
+    let i1 := Slice.len s
+    let total1 ← lift (total ^^^ i1)
+    let i2 ← i + 1#usize
+    ok (cont (total1, i2))
+  else ok (done total)
+
+/-- [loop_labels::total_len]: loop 0:
+    Source: 'tests/src/loop_labels.rs', lines 116:4-119:5
+    Visibility: public -/
+@[rust_loop]
+def total_len_loop
+  (files : Slice (Slice Std.U32)) (n : Std.Usize) (total : Std.Usize)
+  (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (total1, i1) => total_len_loop.body files n total1 i1)
+    (total, i)
+
+/-- [loop_labels::total_len]:
+    Source: 'tests/src/loop_labels.rs', lines 113:0-121:1
+    Visibility: public -/
+@[reducible]
+def total_len
+  (files : Slice (Slice Std.U32)) (n : Std.Usize) : Result Std.Usize := do
+  total_len_loop files n 0#usize 0#usize
+
 end loop_labels

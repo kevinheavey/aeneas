@@ -1721,6 +1721,169 @@ let resolve_local_labels ~(new_charge : unit -> unit -> unit) (body : block) :
   in
   visit_block body
 
+(** Count the uses of the locals in a block (we ignore the storage statements)
+*)
+let count_uses (b : block) : int LocalId.Map.t =
+  let counts = ref LocalId.Map.empty in
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+
+      method! visit_place env p =
+        (match p.kind with
+        | PlaceLocal id ->
+            counts :=
+              LocalId.Map.update id
+                (fun n -> Some (Option.value n ~default:0 + 1))
+                !counts
+        | _ -> ());
+        super#visit_place env p
+    end
+  in
+  visitor#visit_block () b;
+  !counts
+
+(** Return [true] if a block assigns a local before all its other uses *)
+let rec assigned_first (id : local_id) (b : block) : bool =
+  let is_local (p : place) = p.kind = PlaceLocal id in
+  let uses (st : statement) =
+    LocalId.Map.mem id (count_uses { b with statements = [ st ] })
+  in
+  match List.find_opt uses b.statements with
+  | None -> true
+  | Some st -> (
+      match st.kind with
+      | Assign (p, _) | Call (_, p, _) ->
+          is_local p
+          && LocalId.Map.find_opt id (count_uses { b with statements = [ st ] })
+             = Some 1
+      | Switch (_, bs) ->
+          (* All the uses must be in the branches *)
+          let count b =
+            Option.value (LocalId.Map.find_opt id (count_uses b)) ~default:0
+          in
+          count b = List.fold_left (fun n b -> n + count b) 0 bs
+          && List.for_all (assigned_first id) bs
+      | Loop body -> assigned_first id body
+      | _ -> false)
+
+(** End the lifetimes of some variables after the last statement which uses
+    them, in the innermost block which contains all their uses. All the paths
+    which join after this block then agree on those variables.
+
+    We only enter a loop if every iteration assigns the variable before reading
+    it. *)
+let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
+  if LocalId.Set.is_empty dead then b
+  else
+    let rec go dead ended (ss : statement list) : statement list =
+      (* We explore the statements starting from the end *)
+      match ss with
+      | [] -> []
+      | ({ kind = StorageDead id; _ } as st) :: before ->
+          go dead (LocalId.Set.add id ended) before @ [ st ]
+      | st :: before ->
+          let uses = count_uses { b with statements = [ st ] } in
+          let here =
+            LocalId.Set.filter (fun id -> LocalId.Map.mem id uses) dead
+          in
+          let others = lazy (count_uses { b with statements = before }) in
+          let st, after =
+            match st.kind with
+            | Switch (data, bs) ->
+                let visit_branch (after, bs) (b : block) =
+                  let uses_b = count_uses b in
+                  let inside =
+                    LocalId.Set.filter
+                      (fun id ->
+                        (not (LocalId.Map.mem id (Lazy.force others)))
+                        && LocalId.Map.find_opt id uses_b
+                           = LocalId.Map.find_opt id uses)
+                      here
+                  in
+                  ( LocalId.Set.diff after inside,
+                    end_after_last_use inside b :: bs )
+                in
+                let after, bs = List.fold_left visit_branch (here, []) bs in
+                ({ st with kind = Switch (data, List.rev bs) }, after)
+            | Loop body ->
+                let inside =
+                  LocalId.Set.filter
+                    (fun id ->
+                      (not (LocalId.Map.mem id (Lazy.force others)))
+                      && assigned_first id body)
+                    here
+                in
+                let body = end_after_last_use inside body in
+                ({ st with kind = Loop body }, LocalId.Set.diff here inside)
+            | Return | Break _ | Continue _ | Panic _ -> (st, LocalId.Set.empty)
+            | _ -> (st, here)
+          in
+          let ends =
+            List.map
+              (fun id -> { st with kind = StorageDead id })
+              (LocalId.Set.elements (LocalId.Set.diff after ended))
+          in
+          go (LocalId.Set.diff dead here) ended before @ (st :: ends)
+    in
+    { b with statements = go dead LocalId.Set.empty (List.rev b.statements) }
+
+(** Charon introduces temporaries, for instance to turn indexing operations into
+    function calls, and only ends their lifetimes at the end of the function. In
+    a loop, we have to join them with those of the previous iterations. This is
+    not possible for the references to values which contain borrows (for
+    instance, with [x[i]] if [x] has type [&[&T]]): end their lifetimes after
+    their last use. *)
+let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      (* The uses of a borrowed variable are not all visible. This is the case
+         in the promoted constants. *)
+      let borrowed = ref LocalId.Set.empty in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_rvalue () rv =
+            (match rv with
+            | RvRef ({ kind = PlaceLocal id; _ }, _, _)
+            | RawPtr ({ kind = PlaceLocal id; _ }, _, _) ->
+                borrowed := LocalId.Set.add id !borrowed
+            | _ -> ());
+            super#visit_rvalue () rv
+        end
+      in
+      visitor#visit_block () body.body;
+      let has_borrows (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_statement
+            method! visit_region _ _ = raise Found
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
+      in
+      let temporaries =
+        List.filter_map
+          (fun (var : local) ->
+            match var.local_ty with
+            | TRef (_, ty, RShared)
+              when var.name = None && has_borrows ty
+                   && LocalId.to_int var.index > body.locals.arg_count
+                   && not (LocalId.Set.mem var.index !borrowed) ->
+                Some var.index
+            | _ -> None)
+          body.locals.locals
+      in
+      let block =
+        end_after_last_use (LocalId.Set.of_list temporaries) body.body
+      in
+      { f with body = StructuredBody { body with body = block } }
+  | _ -> f
+
 (** How a path of the body of a label ends: see {!guard_label_exits} *)
 type label_exit =
   | Falls  (** Reaches the end of the block *)
@@ -1802,27 +1965,6 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
     visitor#visit_block () b;
     !counts
   in
-  (* Count the uses of the locals in a block *)
-  let count_uses (b : block) : int LocalId.Map.t =
-    let counts = ref LocalId.Map.empty in
-    let visitor =
-      object
-        inherit [_] iter_statement as super
-
-        method! visit_place env p =
-          (match p.kind with
-          | PlaceLocal id ->
-              counts :=
-                LocalId.Map.update id
-                  (fun n -> Some (Option.value n ~default:0 + 1))
-                  !counts
-          | _ -> ());
-          super#visit_place env p
-      end
-    in
-    visitor#visit_block () b;
-    !counts
-  in
   (* We update those when we introduce new assignments *)
   let total_assigned = ref (count_assigned body.body) in
   let total_uses = ref (count_uses body.body) in
@@ -1873,53 +2015,6 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
     in
     let b = visitor#visit_block () b in
     (b, !dead)
-  in
-  (* End the lifetimes of some variables after the last statement which uses
-     them, in the innermost block which contains all their uses. All the paths
-     which join after this block then agree on those variables. *)
-  let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
-    if LocalId.Set.is_empty dead then b
-    else
-      let rec go dead (ss : statement list) : statement list =
-        (* We explore the statements starting from the end *)
-        match ss with
-        | [] -> []
-        | st :: before ->
-            let uses = count_uses { b with statements = [ st ] } in
-            let here =
-              LocalId.Set.filter (fun id -> LocalId.Map.mem id uses) dead
-            in
-            let others = count_uses { b with statements = before } in
-            let st, after =
-              match st.kind with
-              | Switch (data, bs) ->
-                  let visit_branch (after, bs) (b : block) =
-                    let uses_b = count_uses b in
-                    let inside =
-                      LocalId.Set.filter
-                        (fun id ->
-                          (not (LocalId.Map.mem id others))
-                          && LocalId.Map.find_opt id uses_b
-                             = LocalId.Map.find_opt id uses)
-                        here
-                    in
-                    ( LocalId.Set.diff after inside,
-                      end_after_last_use inside b :: bs )
-                  in
-                  let after, bs = List.fold_left visit_branch (here, []) bs in
-                  ({ st with kind = Switch (data, List.rev bs) }, after)
-              | Return | Break _ | Continue _ | Panic _ ->
-                  (st, LocalId.Set.empty)
-              | _ -> (st, here)
-            in
-            let ends =
-              List.map
-                (fun id -> { st with kind = StorageDead id })
-                (LocalId.Set.elements after)
-            in
-            go (LocalId.Set.diff dead here) before @ (st :: ends)
-      in
-      { b with statements = go dead (List.rev b.statements) }
   in
   let initialize (inner : LocalId.Set.t) (st : statement) (b : block) :
       statement list =
@@ -7411,6 +7506,7 @@ let apply_passes (crate : crate) : crate =
       ("update_loop", update_loops);
       ("distribute_loop_cleanup", distribute_loop_cleanup);
       ("remove_useless_joins", remove_useless_joins);
+      ("end_temporaries", end_temporaries);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);
