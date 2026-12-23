@@ -182,6 +182,7 @@ let concrete_borrows_in_value (v : tvalue) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _env _ = raise Found
     end
   in
@@ -197,6 +198,7 @@ let reserved_in_value (v : tvalue) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_VReservedMutBorrow _env _ = raise Found
     end
   in
@@ -212,6 +214,7 @@ let concrete_loans_in_value (v : tvalue) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _env _ = raise Found
     end
   in
@@ -226,6 +229,7 @@ let concrete_borrows_loans_in_value (v : value) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _env _ = raise Found
       method! visit_loan_content _env _ = raise Found
     end
@@ -242,6 +246,7 @@ let outer_loans_in_value (v : tvalue) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _env _ = raise Found
 
       method! visit_borrow_content _ _ =
@@ -290,6 +295,7 @@ let find_first_expandable_sv_with_borrows (span : Meta.span option)
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
 
       method! visit_VSymbolic _ sv =
         if symbolic_value_is_greedily_expandable span type_decls type_infos sv
@@ -330,6 +336,7 @@ let value_has_borrows span (infos : TypesAnalysis.type_infos) (v : value) : bool
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _env _ = raise Found
 
       method! visit_symbolic_value _ sv =
@@ -347,6 +354,7 @@ let value_has_mut_borrows span (infos : TypesAnalysis.type_infos) (v : value) :
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_VMutBorrow _env _ = raise Found
 
       method! visit_symbolic_value _ sv =
@@ -394,6 +402,7 @@ let value_has_loans (v : value) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _env _ = raise Found
     end
   in
@@ -411,6 +420,7 @@ let value_has_outer_loans (v : value) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _env _ = raise Found
 
       method! visit_borrow_content _ _ =
@@ -432,6 +442,7 @@ let value_has_mutable_loans (v : value) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_VMutLoan _ _ = raise Found
     end
   in
@@ -449,6 +460,7 @@ let value_has_shared_loans (v : value) : bool =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_VSharedLoan _ _ = raise Found
     end
   in
@@ -469,6 +481,7 @@ let value_has_loans_or_borrows span (infos : TypesAnalysis.type_infos)
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _env _ = raise Found
       method! visit_loan_content _env _ = raise Found
 
@@ -487,6 +500,7 @@ let value_remove_shared_loans (v : tvalue) : tvalue =
   let visitor =
     object (self : 'self)
       inherit [_] map_tvalue as super
+      method! visit_ty _ ty = ty
 
       method! visit_tvalue env v =
         match v.value with
@@ -530,6 +544,7 @@ let open_tepat (span : Meta.span) (fresh_fvar_id : unit -> abs_fvar_id)
   let visitor =
     object
       inherit [_] map_tavalue
+      method! visit_ty _ ty = ty
       method! visit_POpen _ _ = [%internal_error] span
       method! visit_PBound _ = POpen (fresh_fvar_id ())
     end
@@ -546,6 +561,7 @@ let close_tepat (span : Meta.span) (pat : tepat) :
   let visitor =
     object
       inherit [_] map_tavalue
+      method! visit_ty _ ty = ty
 
       method! visit_POpen _ id =
         let bid = fresh_bvar_id () in

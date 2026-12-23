@@ -452,6 +452,7 @@ let symbolic_value_id_in_ctx (sv_id : SymbolicValueId.id) (ctx : eval_ctx) :
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_VSymbolic _ sv =
         if sv.sv_id = sv_id then raise Found else ()
@@ -509,6 +510,7 @@ let abs_pick_region (span : Meta.span) (abs : abs) : region =
 let bottom_in_value_visitor (ended_regions : RegionId.Set.t) =
   object
     inherit [_] iter_tvalue
+    method! visit_ty _ _ = ()
     method! visit_VBottom _ = raise Found
 
     method! visit_symbolic_value _ s =
@@ -545,6 +547,7 @@ let value_has_ret_symbolic_value_with_borrow_under_mut span (ctx : eval_ctx)
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
 
       method! visit_symbolic_value _ s =
         if ty_has_borrow_under_mut span ctx.type_ctx.type_infos s.sv_ty then
@@ -1175,6 +1178,7 @@ let abs_is_empty (abs : abs) : bool =
   let visitor =
     object
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
 
       method! visit_ASymbolic env pm proj =
         (match proj with
@@ -1218,6 +1222,7 @@ let abs_has_markers (abs : abs) : bool =
   let visitor =
     object
       inherit [_] iter_abs
+      method! visit_ty _ _ = ()
       method! visit_proj_marker _ pm = if pm = PNone then () else raise Found
     end
   in

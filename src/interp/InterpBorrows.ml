@@ -93,6 +93,7 @@ let end_concrete_borrow_get_borrow_core (span : Meta.span)
   let visitor =
     object (self)
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       (** We reimplement {!visit_Loan} because we may have to update the outer
           borrows *)
@@ -292,6 +293,7 @@ let end_proj_loan_get_concrete_priority (_span : Meta.span)
   let visitor =
     object (self)
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
 
       method! visit_VSymbolic outer sv =
         if sv.sv_id = sid then raise_if_outer outer
@@ -381,6 +383,7 @@ let give_back_value (span : Meta.span) (bid : BorrowId.id) (nv : tvalue)
   let obj =
     object (self)
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       (** This is a bit annoying, but as we need the type of the value we are
           exploring, for sanity checks, we need to implement {!visit_tavalue}
@@ -1077,6 +1080,7 @@ and end_shared_loan_aux (config : config) (span : Meta.span) ~(snapshots : bool)
   let visitor =
     object
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
 
       method! visit_VSharedBorrow _ bid sid =
         if bid = l then raise (FoundSharedBorrowId (bid, sid)) else ()
@@ -1120,6 +1124,7 @@ and end_shared_loan_aux (config : config) (span : Meta.span) ~(snapshots : bool)
        so we only need to look at "regular" abstraction values *)
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_VLoan env lc =
         match lc with
@@ -1558,6 +1563,7 @@ and end_shared_projections (span : Meta.span) (level : int) (abs : abs) : abs =
   let visitor =
     object (self)
       inherit [_] map_abs as super
+      method! visit_ty _ ty = ty
 
       method! visit_aended_mut_loan depth l =
         {
@@ -1847,6 +1853,7 @@ let loan_id_in_value (target : BorrowId.id) (v : tvalue) : bool =
   try
     (object
        inherit [_] iter_tvalue as super
+       method! visit_ty _ _ = ()
 
        method! visit_loan_content env lc =
          (match lc with
@@ -1875,6 +1882,7 @@ let find_outer_shared_loan_containing_loan (span : Meta.span) (l : BorrowId.id)
   try
     (object
        inherit [_] iter_eval_ctx as super
+       method! visit_ty _ _ = ()
 
        method! visit_borrow_content env bc =
          match bc with
@@ -1987,6 +1995,7 @@ let concrete_symbolic_in_ctx (ctx : eval_ctx) sv_id =
   let visitor =
     object
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
       method! visit_VSymbolic _ sv = if sv.sv_id = sv_id then raise Found
     end
   in
@@ -2252,6 +2261,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                   let visitor =
                     object
                       inherit [_] map_tavalue
+                      method! visit_ty _ ty = ty
 
                       method! visit_symbolic_value_id _ _ =
                         ctx.fresh_symbolic_value_id ()
@@ -2310,6 +2320,7 @@ let abs_is_destructured (span : Meta.span) (destructure_shared_values : bool)
   let visitor =
     object
       inherit [_] map_abs
+      method! visit_ty _ ty = ty
       method! visit_AIgnored _ _ = AIgnored None
     end
   in
@@ -2330,6 +2341,7 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
   let visitor =
     object
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
 
       method! visit_aproj env proj =
         match proj with
@@ -2376,6 +2388,7 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
   let visit_proj_loans (proj : symbolic_proj) =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_abs env abs =
         [%sanity_check] span (env = None);
@@ -2399,6 +2412,7 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
   let visit_borrows =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       (* The value of an ended shared loan can still contain concrete
          borrows, e.g. when indexing a slice of shared references. Shared
@@ -2540,6 +2554,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
           let visitor =
             object (self)
               inherit [_] map_tvalue as super
+              method! visit_ty _ ty = ty
 
               method! visit_VLoan end_borrows lc =
                 (* Check if we can end the loan, but don't dive inside *)
@@ -2610,6 +2625,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         let visitor =
           object (self)
             inherit [_] map_tvalue as super
+            method! visit_ty _ ty = ty
 
             method! visit_VLoan end_borrows lc =
               (* Check if we can end the loan, but don't dive inside *)
@@ -2639,6 +2655,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         let visitor =
           object
             inherit [_] map_abs as super
+            method! visit_ty _ ty = ty
 
             method! visit_VLoan () lc =
               (* Check if we can end the loan, but don't dive inside *)

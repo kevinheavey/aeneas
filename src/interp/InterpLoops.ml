@@ -246,6 +246,7 @@ let eval_loop_symbolic_synthesize_loop_body (config : config) (span : span)
                 let visitor =
                   object
                     inherit [_] map_eval_ctx
+                    method! visit_ty _ ty = ty
 
                     method! visit_abs _ abs =
                       if AbsId.Set.mem abs.abs_id output_abs then

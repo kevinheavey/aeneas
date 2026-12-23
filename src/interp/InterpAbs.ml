@@ -733,6 +733,7 @@ let merge_abstractions_merge_loan_borrow_pairs (span : Meta.span)
     let visitor =
       object
         inherit [_] iter_abs
+        method! visit_ty _ _ = ()
         method! visit_proj_marker _ pm = [%sanity_check] span (pm = PNone)
       end
     in
@@ -2592,6 +2593,7 @@ let reorder_loans_borrows_in_fresh_abs (span : Meta.span) (allow_markers : bool)
     let visitor =
       object
         inherit [_] iter_tavalue
+        method! visit_ty _ _ = ()
         method! visit_AAdt _ _ = raise Utils.Found
       end
     in
@@ -2694,6 +2696,7 @@ let project_context (span : Meta.span) (fixed_aids : AbsId.Set.t)
   let visitor =
     object (self)
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       (* By overriding this method to raise an exception we make sure we do not
          miss any projection marker *)

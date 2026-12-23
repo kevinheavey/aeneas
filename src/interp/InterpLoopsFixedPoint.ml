@@ -25,6 +25,7 @@ let loop_abs_reorder_and_add_info (span : Meta.span) (fixed_ids : ids_sets)
     let visitor =
       object
         inherit [_] map_eval_ctx
+        method! visit_ty _ ty = ty
 
         method! visit_abs _ abs =
           match abs.kind with
@@ -350,6 +351,7 @@ let compute_loop_break_context (config : config) (span : Meta.span)
         let visitor =
           object
             inherit [_] map_eval_ctx
+            method! visit_ty _ ty = ty
 
             method! visit_abs _ abs =
               if AbsId.Set.mem abs.abs_id fixed_aids then abs

@@ -26,7 +26,14 @@ type shared_borrow_id = SharedBorrowId.id [@@deriving show, eq, ord]
 type loan_id = BorrowId.id [@@deriving show, eq, ord]
 type loan_id_set = BorrowId.Set.t [@@deriving show, eq, ord]
 
-(** Ancestor for {!tvalue} iter visitor *)
+(** Ancestor for {!tvalue} iter visitor.
+
+    The visitors over values, abstractions and contexts also dive into the types
+    (including their trait references and constants), which can take most of the
+    time spent in the symbolic interpreter. Types don't contain values, borrows
+    or loans, so visitors which only look for those should override [visit_ty]
+    to stop there. Don't do this in the shared visitor classes, or in visitors
+    which look for regions or anything else which can appear in a type. *)
 class ['self] iter_tvalue_base =
   object (self : 'self)
     inherit [_] iter_ty

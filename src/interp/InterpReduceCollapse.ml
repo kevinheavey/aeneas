@@ -28,6 +28,7 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   let update_loans =
     object (self)
       inherit [_] map_abs as super
+      method! visit_ty _ ty = ty
 
       method! visit_ASharedLoan env pm bid sv child =
         if
@@ -62,6 +63,7 @@ let get_non_marked_shared_loans span (ctx : eval_ctx) :
   let collect_loans =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_ASharedLoan env pm lid sv child =
         if pm = PNone then
@@ -157,6 +159,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
       let update_borrows =
         object
           inherit [_] map_eval_ctx as super
+          method! visit_ty _ ty = ty
 
           method! visit_ASharedBorrow env pm bid sid =
             let pm =
@@ -239,6 +242,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
       let update_borrows =
         object
           inherit [_] map_eval_ctx
+          method! visit_ty _ ty = ty
 
           method! visit_abs regions abs =
             {
@@ -260,6 +264,7 @@ let eliminate_ended_markers (_span : Meta.span) (ctx : eval_ctx) : eval_ctx =
     let visitor =
       object
         inherit [_] map_abs as super
+        method! visit_ty _ ty = ty
 
         method! visit_ESymbolic env pm proj =
           match proj with
@@ -1175,6 +1180,7 @@ let eval_ctx_has_markers (ctx : eval_ctx) : bool =
   let visitor =
     object
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
 
       method! visit_proj_marker _ pm =
         match pm with
@@ -1447,12 +1453,14 @@ let ctx_has_borrows_in_merged_shared_loans (ctx : eval_ctx) : bool =
   let has_borrows =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _ _ = raise Found
     end
   in
   let visitor =
     object
       inherit [_] iter_tavalue as super
+      method! visit_ty _ _ = ()
 
       method! visit_aloan_content env lc =
         (match lc with

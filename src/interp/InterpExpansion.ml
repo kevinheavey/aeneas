@@ -54,6 +54,7 @@ let apply_symbolic_expansion_to_target_aevalues (span : Meta.span)
   let obj =
     object (self)
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       (** When visiting an abstraction, we remember the regions it owns to be
           able to properly reduce projectors when expanding symbolic values *)
@@ -236,6 +237,7 @@ let replace_symbolic_values (span : Meta.span) (at_most_once : bool)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_VSymbolic env spc =
         if same_symbolic_id spc original_sv then replace ()
@@ -373,6 +375,7 @@ let expand_symbolic_value_shared_borrow (span : Meta.span)
   let obj =
     object (self)
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_VSymbolic env sv =
         if same_symbolic_id sv original_sv then
@@ -669,6 +672,7 @@ let greedy_expand_symbolics_with_borrows (span : Meta.span) : cm_fun =
   let obj =
     object
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
 
       method! visit_VSymbolic _ sv =
         if

@@ -952,6 +952,7 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
           let collector =
             object (self)
               inherit [_] iter_tvalue as super
+              method! visit_ty _ _ = ()
               method! visit_tvalue _ v = super#visit_tvalue v.ty v
 
               method! visit_VSymbolic ty _ =

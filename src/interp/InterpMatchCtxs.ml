@@ -179,6 +179,7 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
   let explore_abs =
     object (self : 'self)
       inherit [_] iter_tavalue as super
+      method! visit_ty _ _ = ()
 
       (** Make sure we don't register the ignored ids *)
       method! visit_aloan_content (abs, pm) lc =
@@ -380,6 +381,7 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
     let visitor =
       object
         inherit [_] iter_tvalue
+        method! visit_ty _ _ = ()
         method! visit_loan_content _ _ = raise Found
         method! visit_VMutBorrow _ _ = raise Found
         method! visit_VReservedMutBorrow _ _ = raise Found

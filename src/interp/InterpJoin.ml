@@ -236,6 +236,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   let visitor =
     object
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
 
       method! visit_VSharedLoan abs bid sv =
         loan_to_shared_value :=
@@ -323,6 +324,7 @@ let reborrow_symbolic_borrows (span : Meta.span) (loop_id : LoopId.id option)
   let visitor =
     object
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
       method! visit_tevalue _ _ = ()
 
       method! visit_AProjLoans abs proj =
@@ -622,6 +624,7 @@ let compute_ctx_fresh_ordered_symbolic_values (span : Meta.span)
     let visitor =
       object (self)
         inherit [_] iter_env
+        method! visit_ty _ _ = ()
 
         (** We lookup the shared values *)
         method! visit_VSharedBorrow env bid _ =
@@ -674,6 +677,7 @@ let refresh_non_fixed_abs_ids (_span : Meta.span) (fixed_aids : AbsId.Set.t)
   let visitor =
     object
       inherit [_] map_eval_ctx
+      method! visit_ty _ ty = ty
 
       method! visit_abs_id _ id =
         if AbsId.Set.mem id fixed_aids then id
@@ -1698,6 +1702,7 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
            let subst =
              object
                inherit [_] map_tvalue
+               method! visit_ty _ ty = ty
 
                method! visit_VSymbolic _ sv =
                  match

@@ -730,6 +730,7 @@ let ctx_get_shared_borrow_ids (ctx : eval_ctx) : BorrowId.Set.t =
   let visitor =
     object
       inherit [_] iter_env as super
+      method! visit_ty _ _ = ()
 
       method! visit_VSharedBorrow env bid sid =
         add bid;
@@ -761,6 +762,7 @@ let abs_has_borrows_or_loans (ctx : eval_ctx) (abs : abs) : bool =
   let visitor =
     object
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
 
       method! visit_ALoan env lc =
         (match lc with

@@ -115,6 +115,7 @@ let check_loans_borrows_relation_invariant (span : Meta.span) (ctx : eval_ctx) :
   let loans_visitor =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_EBinding _ binder v =
         let inside_abs = false in
@@ -231,6 +232,7 @@ let check_loans_borrows_relation_invariant (span : Meta.span) (ctx : eval_ctx) :
   let borrows_visitor =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_abstract_shared_borrow _ asb =
         match asb with
@@ -313,6 +315,7 @@ let check_borrowed_values_invariant (span : Meta.span) (ctx : eval_ctx) : unit =
   let visitor =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_VBottom info =
         (* No ⊥ inside borrowed values *)
@@ -417,6 +420,7 @@ let check_typing_invariant_visitor span ctx (lookups : bool) =
   in
   object
     inherit [_] iter_eval_ctx as super
+    method! visit_ty _ _ = ()
     method! visit_abs _ abs = super#visit_abs (Some abs) abs
 
     method! visit_EBinding info binder v =
@@ -862,6 +866,7 @@ let check_symbolic_values (span : Meta.span) (ctx : eval_ctx) : unit =
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
       method! visit_abs _ abs = super#visit_abs (Some abs) abs
       method! visit_VSymbolic _ sv = add_env_sv sv.sv_id
 

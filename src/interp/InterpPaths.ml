@@ -506,6 +506,7 @@ let rec end_loans_at_place (config : config) (span : Meta.span)
   let obj =
     object
       inherit [_] iter_tvalue as super
+      method! visit_ty _ _ = ()
 
       method! visit_borrow_content env bc =
         match bc with

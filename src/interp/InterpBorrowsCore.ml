@@ -553,6 +553,7 @@ let lookup_loan_opt (span : Meta.span) (ek : exploration_kind) (l : BorrowId.id)
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_borrow_content env bc =
         match bc with
@@ -667,6 +668,7 @@ let update_loan (span : Meta.span) (ek : exploration_kind) (l : BorrowId.id)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_borrow_content env bc =
         match bc with
@@ -729,6 +731,7 @@ let update_aloan (span : Meta.span) (ek : exploration_kind) (l : BorrowId.id)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_aloan_content env lc =
         match lc with
@@ -766,6 +769,7 @@ let lookup_borrow_opt (span : Meta.span) (ek : exploration_kind)
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_borrow_content env bc =
         match bc with
@@ -848,6 +852,7 @@ let lookup_eborrow_opt (span : Meta.span) (ek : exploration_kind)
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_eborrow_content env bc =
         match bc with
@@ -887,6 +892,7 @@ let lookup_shared_reserved_borrows (l : loan_id) (ctx : eval_ctx) :
   let obj =
     object
       inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
 
       method! visit_VSharedBorrow _ l' uid =
         (* Check the borrow id *)
@@ -927,6 +933,7 @@ let update_borrow (span : Meta.span) (ek : exploration_kind)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_borrow_content env bc =
         match bc with
@@ -994,6 +1001,7 @@ let update_aborrow (span : Meta.span) (ek : exploration_kind)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_ABorrow env bc =
         match bc with
@@ -1058,6 +1066,7 @@ let get_first_loan_in_value (v : tvalue) : loan_content option =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _ lc = raise (FoundLoanContent lc)
     end
   in
@@ -1072,6 +1081,7 @@ let get_first_loan_in_values (vs : tvalue list) : loan_content option =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_loan_content _ lc = raise (FoundLoanContent lc)
     end
   in
@@ -1086,6 +1096,7 @@ let get_first_borrow_in_value (v : tvalue) : borrow_content option =
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
       method! visit_borrow_content _ bc = raise (FoundBorrowContent bc)
     end
   in
@@ -1107,6 +1118,7 @@ let get_first_outer_loan_or_borrow_in_value (with_borrows : bool) (v : tvalue) :
   let obj =
     object
       inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
 
       method! visit_borrow_content _ bc =
         if with_borrows then raise (FoundBorrowContent bc) else ()
@@ -1319,6 +1331,7 @@ let update_intersecting_aproj_borrows (span : Meta.span)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
       method! visit_abs _ abs = super#visit_abs (Some abs) abs
 
       method! visit_abstract_shared_borrows abs asb =
@@ -1462,6 +1475,7 @@ let update_intersecting_aproj_loans (span : Meta.span)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
       method! visit_abs _ abs = super#visit_abs (Some abs) abs
 
       method! visit_aproj abs sproj =
@@ -1548,6 +1562,7 @@ let lookup_aproj_loans_opt (span : Meta.span) (abs_id : AbsId.id)
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_abs _ abs =
         if abs.abs_id = abs_id then super#visit_abs (Some abs) abs else ()
@@ -1619,6 +1634,7 @@ let update_aproj_loans (span : Meta.span) (abs_id : AbsId.id)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_abs _ abs =
         if abs.abs_id = abs_id then super#visit_abs (Some abs) abs else abs
@@ -1682,6 +1698,7 @@ let update_aproj_borrows (span : Meta.span) (abs_id : AbsId.id)
   let obj =
     object
       inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
 
       method! visit_abs _ abs =
         if abs.abs_id = abs_id then super#visit_abs (Some abs) abs else abs
@@ -1749,6 +1766,7 @@ let no_aproj_over_symbolic_in_context (span : Meta.span)
   let obj =
     object
       inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
 
       method! visit_aproj env sproj =
         (match sproj with
@@ -1784,6 +1802,7 @@ let abs_has_non_ended_eborrows_or_eloans ~(borrows : bool) (abs : abs)
   let visitor =
     object (self)
       inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
 
       method! visit_eborrow_content level bc =
         match bc with
