@@ -1114,8 +1114,16 @@ and eval_switch_with_join (config : config) (span : Meta.span)
      panic as once we reach a panic we stop the symbolic execution (we simply
      synthesize a panic node in the symbolic AST). *)
   [%sanity_check] span (List.for_all (fun (_, res) -> res = Unit) ctx_resl);
+  let num_units = List.length ctx_resl in
+  let ctx_resl =
+    if num_units <= 1 then ctx_resl
+    else
+      List.map
+        (fun (ctx, res) ->
+          (InterpJoin.undo_shared_expansions span ctx0 ctx, res))
+        ctx_resl
+  in
   let ctxl = List.map fst ctx_resl in
-  let num_units = List.length ctxl in
   if num_units = 0 then (
     ( (* We only have panics: nothing to do *)
       [],
