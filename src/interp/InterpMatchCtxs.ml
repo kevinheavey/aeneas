@@ -2732,9 +2732,30 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
       if List.length avalues0 <> List.length avalues1 then
         raise_distinct "Region abstractions with not the same number of values"
       else
-        List.map
-          (fun (v0, v1) -> match_tavalues ctx0 ctx1 v0 v1)
-          (List.combine avalues0 avalues1)
+        let maps = save_maps () in
+        try
+          List.iter
+            (fun (v0, v1) -> ignore (match_tavalues ctx0 ctx1 v0 v1))
+            (List.combine avalues0 avalues1)
+        with (Distinct _ | Errors.RFailure) when recover ->
+          (* The order of the values depends on their ids, which can differ
+             between the contexts, but has no meaning. Try to match every value
+             with the first one for which this works. *)
+          restore_maps maps;
+          let rec take (v0 : tavalue) (skipped : tavalue list) :
+              tavalue list -> tavalue list = function
+            | [] -> raise_distinct "No value matches"
+            | v1 :: avl -> (
+                let maps = save_maps () in
+                try
+                  ignore (match_tavalues ctx0 ctx1 v0 v1);
+                  List.rev_append skipped avl
+                with Distinct _ | Errors.RFailure ->
+                  restore_maps maps;
+                  take v0 (v1 :: skipped) avl)
+          in
+          ignore
+            (List.fold_left (fun avl v0 -> take v0 [] avl) avalues1 avalues0)
     in
     [%ldebug "match_abstractions: values matched OK"];
     ()
