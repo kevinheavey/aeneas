@@ -18,25 +18,7 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
-/- You can remove the following line by using the CLI option `-all-computable`: -/
-noncomputable section
-
 namespace function_value_types
-
-/-- [core::option::Option::Some]:
-    Source: '/rustc/library/core/src/option.rs', lines 606:4-606:8
-    Name pattern: [core::option::Option::Some] -/
-@[rust_fun "core::option::Option::Some"]
-axiom core.option.Option.Some.constructor
-  {T : Type _} : T → Result (Option T)
-
-/-- [core::option::Option::{impl core::ops::function::FnOnce<(T,), core::option::Option<T>> for core::option::Option::Some<T>}::call_once]:
-    Source: '/rustc/library/core/src/option.rs', lines 606:4-606:8
-    Name pattern: [core::option::Option::{core::ops::function::FnOnce<@, (@T), core::option::Option<@T>>}::call_once] -/
-@[rust_fun
-  "core::option::Option::{core::ops::function::FnOnce<@, (@T), core::option::Option<@T>>}::call_once"]
-axiom P.Insts.CoreOpsFunctionFnOnceTupleTOption.call_once
-  {T : Type _} : (T → Result (Option T)) → T → Result (Option T)
 
 /-- Trait implementation: [core::option::Option::{impl core::ops::function::FnOnce<(T,), core::option::Option<T>> for core::option::Option::Some<T>}]
     Source: '/rustc/library/core/src/option.rs', lines 606:4-606:8
@@ -45,7 +27,7 @@ axiom P.Insts.CoreOpsFunctionFnOnceTupleTOption.call_once
   "core::ops::function::FnOnce<@, (@T), core::option::Option<@T>>"]
 def P.Insts.CoreOpsFunctionFnOnceTupleTOption (T : Type _) :
   core.ops.function.FnOnce (T → Result (Option T)) T (Option T) := {
-  call_once := P.Insts.CoreOpsFunctionFnOnceTupleTOption.call_once
+  call_once := core.option.Option.Some.constructor.call_once
 }
 
 /-- [function_value_types::wrap]:

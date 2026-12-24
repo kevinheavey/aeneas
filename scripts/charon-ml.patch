@@ -49,3 +49,43 @@
    end
  
  (** Substitute types variables and regions in a type. *)
+--- a/charon-ml/src/NameMatcher.ml
++++ b/charon-ml/src/NameMatcher.ml
+@@ -509,7 +509,7 @@
+       pid = id
+       && T.Disambiguator.of_int pd = d
+       && pg = []
+-      && match_name_with_generics ctx c p n g
++      && match_name_with_generics ctx c ~m p n g
+   | PIdent (pid, pd, pg) :: p, PeBuiltin (b, d) :: n
+     when match b with
+          | PeTuple _ -> false
+@@ -517,9 +517,9 @@
+       pid = TypesUtils.builtin_path_elem_ident b
+       && T.Disambiguator.of_int pd = d
+       && pg = []
+-      && match_name_with_generics ctx c p n g
++      && match_name_with_generics ctx c ~m p n g
+   | PIdent (pid, pd, pg) :: p, PeTarget target :: n ->
+-      pid = target && pd = 0 && pg = [] && match_name_with_generics ctx c p n g
++      pid = target && pd = 0 && pg = [] && match_name_with_generics ctx c ~m p n g
+   | PImpl pty :: p, PeImpl impl :: n -> (
+       (* We have to distinguish two cases:
+          - the impl is an inherent impl (linked to a type)
+@@ -528,13 +528,13 @@
+       match impl with
+       | ImplElemTy bound_ty ->
+           match_expr_with_ty ctx c (mk_empty_maps ()) pty bound_ty.binder_value
+-          && match_name_with_generics ctx c p n g
++          && match_name_with_generics ctx c ~m p n g
+       | ImplElemTrait (_, impl_trait, _) ->
+           match_expr_with_impl_trait ctx c pty impl_trait.binder_value
+-          && match_name_with_generics ctx c p n g)
++          && match_name_with_generics ctx c ~m p n g)
+   | PWild :: p, _ :: n ->
+       (* Wildcard: skip this element in the name *)
+-      match_name_with_generics ctx c p n g
++      match_name_with_generics ctx c ~m p n g
+   | _ -> false
+ 
+ and match_name (ctx : ctx) (c : match_config) (p : pattern) (n : T.name) : bool

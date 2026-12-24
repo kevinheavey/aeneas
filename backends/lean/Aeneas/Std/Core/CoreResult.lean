@@ -110,4 +110,26 @@ theorem core.result.Result.unwrap_or_ok {T E : Type _} (value default : T) :
 theorem core.result.Result.unwrap_or_err {T E : Type _} (error : E) (default : T) :
   core.result.Result.unwrap_or (.Err error : core.result.Result T E) default = default := rfl
 
+/-! Rust can use a constructor as a function, for instance in `x.map(Ok)`. -/
+
+@[expose, rust_fun "core::result::Result::Ok"]
+def core.result.Result.Ok.constructor {T : Type _} (E : Type _) (x : T) :
+    Std.Result (core.result.Result T E)  := .ok (.Ok x)
+
+@[expose, rust_fun "core::result::Result::Err"]
+def core.result.Result.Err.constructor (T : Type _) {E : Type _} (x : E) :
+    Std.Result (core.result.Result T E)  := .ok (.Err x)
+
+@[expose, rust_fun
+  "core::result::Result::{core::ops::function::FnOnce<@, (@T), core::result::Result<@T, @E>>}::call_once"]
+def core.result.Result.Ok.constructor.call_once {T E : Type _}
+    (f : T → Std.Result (core.result.Result T E)) (x : T) :
+    Std.Result (core.result.Result T E) := f x
+
+@[expose, rust_fun
+  "core::result::Result::{core::ops::function::FnOnce<@, (@E), core::result::Result<@T, @E>>}::call_once"]
+def core.result.Result.Err.constructor.call_once {T E : Type _}
+    (f : E → Std.Result (core.result.Result T E)) (x : E) :
+    Std.Result (core.result.Result T E) := f x
+
 end Aeneas.Std

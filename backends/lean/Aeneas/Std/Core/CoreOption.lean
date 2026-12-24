@@ -157,4 +157,15 @@ theorem core.bool.Bool.then.spec {T F : Type _}
     intro value h
     simp [h]
 
+/-! Rust can use a constructor as a function, for instance in `x.map(Some)`. -/
+
+@[expose, rust_fun "core::option::Option::Some"]
+def core.option.Option.Some.constructor {T : Type _} (x : T) :
+    Result (Option T) := ok (some x)
+
+@[expose, rust_fun
+  "core::option::Option::{core::ops::function::FnOnce<@, (@T), core::option::Option<@T>>}::call_once"]
+def core.option.Option.Some.constructor.call_once {T : Type _}
+    (f : T → Result (Option T)) (x : T) : Result (Option T) := f x
+
 end Aeneas.Std

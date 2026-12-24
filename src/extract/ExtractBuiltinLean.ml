@@ -134,7 +134,7 @@ let lean_builtin_types =
     mk_type "core::num::error::TryFromIntError" "core.num.error.TryFromIntError";
     (* file: "Aeneas/Std/Scalar/NonZero.lean", line: 34 *)
     mk_type "core::num::nonzero::NonZero" "core.num.nonzero.NonZero";
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 133 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 172 *)
     mk_type "core::ops::control_flow::ControlFlow"
       "core.ops.control_flow.ControlFlow"
       ~kind:(KEnum [ ("Continue", Some "Continue"); ("Break", Some "Break") ]);
@@ -396,7 +396,7 @@ let lean_builtin_funs =
     mk_fun "alloc::boxed::{core::convert::AsRef<Box<@T>, @T>}::as_ref"
       "alloc.boxed.AsRefBox.as_ref"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/BorrowFilter.lean", line: 45 *)
+    (* file: "Aeneas/Std/BorrowFilter.lean", line: 36 *)
     mk_fun "alloc::boxed::{core::default::Default<Box<[@T]>>}::default"
       "alloc.boxed.DefaultBoxSlice.default";
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 13 *)
@@ -2939,6 +2939,13 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Iter.lean", line: 735 *)
     mk_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::new"
       "core.ops.range.RangeInclusive.new";
+    (* file: "Aeneas/Std/Core/CoreOption.lean", line: 162 *)
+    mk_fun "core::option::Option::Some" "core.option.Option.Some.constructor";
+    (* file: "Aeneas/Std/Core/CoreOption.lean", line: 166 *)
+    mk_fun
+      "core::option::Option::{core::ops::function::FnOnce<@,\
+      \ (@T), core::option::Option<@T>>}::call_once"
+      "core.option.Option.Some.constructor.call_once";
     (* file: "Aeneas/Std/ChoiceAdapters.lean", line: 30 *)
     mk_fun "core::option::{core::clone::Clone<core::option::Option<@T>>}::clone"
       "core.option.CloneOption.clone";
@@ -3123,6 +3130,20 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Panic.lean", line: 37 *)
     mk_fun "core::panicking::unreachable_default_msg"
       "core.panicking.unreachable_default_msg";
+    (* file: "Aeneas/Std/Core/CoreResult.lean", line: 119 *)
+    mk_fun "core::result::Result::Err" "core.result.Result.Err.constructor";
+    (* file: "Aeneas/Std/Core/CoreResult.lean", line: 115 *)
+    mk_fun "core::result::Result::Ok" "core.result.Result.Ok.constructor";
+    (* file: "Aeneas/Std/Core/CoreResult.lean", line: 129 *)
+    mk_fun
+      "core::result::Result::{core::ops::function::FnOnce<@,\
+      \ (@E), core::result::Result<@T, @E>>}::call_once"
+      "core.result.Result.Err.constructor.call_once";
+    (* file: "Aeneas/Std/Core/CoreResult.lean", line: 123 *)
+    mk_fun
+      "core::result::Result::{core::ops::function::FnOnce<@,\
+      \ (@T), core::result::Result<@T, @E>>}::call_once"
+      "core.result.Result.Ok.constructor.call_once";
     (* file: "Aeneas/Std/Core/Try.lean", line: 60 *)
     mk_fun
       "core::result::{core::cmp::PartialEq<core::result::Result<@T, @E>, \
@@ -3803,12 +3824,6 @@ let lean_builtin_funs =
       "std.collections.hash.set.HashSet.contains"
       ~keep_params:(Some [ true; false; false; true; false ])
       ~keep_trait_clauses:(Some [ false; false; false; true; false; true ]);
-    (* file: "Aeneas/Std/HashSet.lean", line: 39 *)
-    mk_fun
-      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
-       @S, @A>}::len"
-      "std.collections.hash.set.HashSet.len"
-      ~keep_params:(Some [ true; false; false ]);
     (* file: "Aeneas/Std/HashSet.lean", line: 53 *)
     mk_fun
       "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
@@ -3816,6 +3831,12 @@ let lean_builtin_funs =
       "std.collections.hash.set.HashSet.insert"
       ~keep_params:(Some [ true; false; false; false ])
       ~keep_trait_clauses:(Some [ true; false; false ]);
+    (* file: "Aeneas/Std/HashSet.lean", line: 39 *)
+    mk_fun
+      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
+       @S, @A>}::len"
+      "std.collections.hash.set.HashSet.len"
+      ~keep_params:(Some [ true; false; false ]);
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
@@ -4015,14 +4036,14 @@ let lean_builtin_trait_decls =
     (* file: "Aeneas/Std/RangeBounds.lean", line: 19 *)
     mk_trait_decl "core::ops::range::RangeBounds" "core.ops.range.RangeBounds"
       ~methods:[ ("start_bound", "start_bound"); ("end_bound", "end_bound") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 129 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 168 *)
     mk_trait_decl "core::ops::try_trait::FromResidual"
       "core.ops.try_trait.FromResidual"
       ~methods:[ ("from_residual", "from_residual") ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 144 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 183 *)
     mk_trait_decl "core::ops::try_trait::Residual" "core.ops.try_trait.Residual"
       ~parent_clauses:[ "TryInst" ];
-    (* file: "Aeneas/Std/Core/Ops.lean", line: 138 *)
+    (* file: "Aeneas/Std/Core/Ops.lean", line: 177 *)
     mk_trait_decl "core::ops::try_trait::Try" "core.ops.try_trait.Try"
       ~parent_clauses:[ "FromResidualInst" ]
       ~methods:[ ("from_output", "from_output"); ("branch", "branch") ];
@@ -4221,7 +4242,7 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 58 *)
     mk_trait_impl "core::convert::{core::convert::TryInto<@T, @U>}"
       "core.convert.TryIntoFrom";
-    (* file: "Aeneas/Std/BorrowFilter.lean", line: 49 *)
+    (* file: "Aeneas/Std/BorrowFilter.lean", line: 40 *)
     mk_trait_impl "core::default::Default<Box<[@T]>>"
       "alloc.boxed.DefaultBoxSlice";
     (* file: "Aeneas/Std/Array/Array.lean", line: 472 *)
