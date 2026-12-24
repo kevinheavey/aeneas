@@ -42,7 +42,22 @@
     - a caller of the function doesn't consider the borrows as owned itself, for
       instance because it created the table
 
-    When we give up on a function we leave it as it is. *)
+    When we give up on a function we leave it as it is.
+
+    The table may also be the [Self] type of a trait:
+    {[
+      impl Rows for [&mut [u32]] {
+        fn set(&mut self, i: usize, j: usize, x: u32) { self[i][j] = x; }
+      }
+
+      fn fill<R: Rows + ?Sized>(rows: &mut R) { rows.set(0, 1, 2) }
+    ]}
+    The implementation is then an implementation for [[[u32]]], if all its
+    methods are such functions, and if all its uses are calls from such
+    functions. These may give the table to generic functions like [fill]: as
+    [[&mut [u32]]] is unsized, a function which doesn't know the type can only
+    change the table with the methods of the traits that it requires, and we
+    check these methods. *)
 
 open Types
 open TypesUtils
@@ -246,16 +261,37 @@ let keeps_places (d : fun_decl) : bool =
     :: _ -> true
   | _ -> false
 
+(** Like {!has_mark} *)
+let trait_ref_has_mark (tr : trait_ref) : bool =
+  let exception Found in
+  let visitor =
+    object
+      inherit [_] iter_ty
+      method! visit_region _ r = if r = mark then raise Found
+    end
+  in
+  try
+    visitor#visit_trait_ref () tr;
+    false
+  with Found -> true
+
 type candidate = {
   inputs : ty list;  (** The input types with the marks *)
   types : TySet.t;  (** The types of the marked borrows *)
   output : ty;  (** The output type with the marks *)
 }
 
+(** The candidates among the functions and among the trait implementations. For
+    the latter we remember the marked borrows of the [Self] type. *)
+type candidates = {
+  funs : candidate FunDeclId.TreeMap.t;
+  impls : TySet.t TraitImplId.TreeMap.t;
+}
+
 (** Compute the types of the locals of a function, check its body, and return
     the body in which the function owns the values behind the marked borrows. *)
-let analyze (crate : crate) (candidates : candidate FunDeclId.TreeMap.t)
-    (c : candidate) (body : expr_body) : expr_body =
+let analyze (crate : crate) (candidates : candidates) (c : candidate)
+    (body : expr_body) : expr_body =
   let local_types =
     ref
       (LocalId.Map.of_list
@@ -331,14 +367,56 @@ let analyze (crate : crate) (candidates : candidate FunDeclId.TreeMap.t)
     bind bound (pattern, ty)
   in
 
+  (* An implementation for a table that we don't consider as owned must stay as
+     it is. *)
+  let check_no_candidate_impl (generics : generic_args) =
+    let visitor =
+      object
+        inherit [_] iter_ty
+
+        method! visit_trait_impl_id _ id =
+          if TraitImplId.TreeMap.mem id candidates.impls then
+            give_up "a trait is used for another table"
+      end
+    in
+    visitor#visit_generic_args () generics
+  in
+
+  (* Can this generic function only change the tables that it receives with the
+     methods of the traits that it requires? *)
+  let only_uses_traits (d : fun_decl) (types : ty list) (trait_refs : _ list) =
+    (match d.body with
+    | StructuredBody _ -> true
+    | _ -> false)
+    && List.for_all
+         (fun ty ->
+           (not (has_mark ty))
+           ||
+           match ty with
+           | TSlice _ -> true
+           | _ -> false)
+         types
+    && List.for_all
+         (fun (tr : poly_trait_ref) ->
+           let tr = tr.binder_value in
+           (not (trait_ref_has_mark tr))
+           ||
+           match tr.kind with
+           | TraitImpl { id; _ } -> TraitImplId.TreeMap.mem id candidates.impls
+           | _ -> false)
+         trait_refs
+  in
+
   (* The generics and the output of a call, or [None] if there is nothing to do *)
   let update_call (call : call) (dest : place) : (generic_args * ty) option =
     let args = List.map operand_ty call.args in
     match call.func with
     | FnOpRegular { kind = Fun fid; generics } -> (
         let marked_args = List.exists has_mark args in
-        let callee = FunDeclId.TreeMap.find_opt fid candidates in
-        if (not marked_args) && callee = None then None
+        let callee = FunDeclId.TreeMap.find_opt fid candidates.funs in
+        if (not marked_args) && callee = None then (
+          check_no_candidate_impl generics;
+          None)
         else
           match FunDecls.find_opt fid crate.fun_decls with
           | None -> give_up "unknown function"
@@ -385,13 +463,18 @@ let analyze (crate : crate) (candidates : candidate FunDeclId.TreeMap.t)
                   d.generics.types generics.types
               in
               let generic_marks = List.exists has_mark types in
-              if generic_marks && not (keeps_places d) then
-                give_up "a function may move the borrows of the table";
               let trait_refs =
                 if generic_marks then
                   (visitor#visit_generic_args () generics).trait_refs
-                else generics.trait_refs
+                else (
+                  check_no_candidate_impl generics;
+                  generics.trait_refs)
               in
+              if
+                generic_marks
+                && (not (keeps_places d))
+                && not (only_uses_traits d types trait_refs)
+              then give_up "a function may move the borrows of the table";
               let generics = { generics with types; trait_refs } in
               let output =
                 let subst =
@@ -407,6 +490,9 @@ let analyze (crate : crate) (candidates : candidate FunDeclId.TreeMap.t)
     | _ ->
         if List.exists has_mark args then
           give_up "a trait method or a closure may move the borrows";
+        (match call.func with
+        | FnOpRegular { generics; _ } -> check_no_candidate_impl generics
+        | _ -> ());
         None
   in
 
@@ -592,7 +678,7 @@ let own_nested_borrows (crate : crate) : crate =
   in
   let candidate (d : fun_decl) : candidate option =
     match (d.body, d.src) with
-    | StructuredBody _, NormalFun ->
+    | StructuredBody _, (NormalFun | InherentImplFun _ | TraitImplFun _) ->
         let inputs = List.map (mark_input is_vec) d.signature.inputs in
         if List.exists has_mark inputs then
           let types =
@@ -604,25 +690,78 @@ let own_nested_borrows (crate : crate) : crate =
         else None
     | _ -> None
   in
-  let candidates =
+  let funs =
     FunDecls.fold
-      (fun id d candidates ->
+      (fun id d funs ->
         match candidate d with
-        | Some c -> FunDeclId.TreeMap.add id c candidates
-        | None -> candidates)
+        | Some c -> FunDeclId.TreeMap.add id c funs
+        | None -> funs)
       crate.fun_decls FunDeclId.TreeMap.empty
   in
-  if FunDeclId.TreeMap.is_empty candidates then crate
+  (* The implementations of traits for a table *)
+  let methods_of (impl : trait_impl) : FunDeclId.id list =
+    TraitMethodId.Map.values impl.methods
+    |> List.map (fun (m : fun_decl_ref binder) -> m.binder_value.id)
+  in
+  let candidate_impl (impl : trait_impl) : TySet.t option =
+    match impl.impl_trait.generics.types with
+    | (TSlice _ as self) :: others -> (
+        match mark_input is_vec (TRef (RErased, self, RMut)) with
+        | TRef (_, self, _) when has_mark self ->
+            let types = marked_types self in
+            let mark = mark_types_visitor types in
+            let vtable =
+              match impl.vtable with
+              | VTableInstance _ -> true
+              | _ -> false
+            in
+            (* The marked borrows of a method must be those of [Self]: the
+               declaration of the trait doesn't change. *)
+            let is_ok id =
+              match FunDeclId.TreeMap.find_opt id funs with
+              | Some { inputs = TRef (_, self', _) :: inputs; _ } ->
+                  equal_ty (erase self') (erase self)
+                  && not (List.exists has_mark inputs)
+              | _ -> false
+            in
+            if
+              (not vtable)
+              && impl.implied_trait_refs = []
+              && AssocTypeId.Map.is_empty impl.types
+              && (not
+                    (List.exists
+                       (fun ty -> has_mark (mark#visit_ty () ty))
+                       others))
+              && List.for_all is_ok (methods_of impl)
+            then Some types
+            else None
+        | _ -> None)
+    | _ -> None
+  in
+  let impls =
+    TraitImpls.fold
+      (fun id impl impls ->
+        match candidate_impl impl with
+        | Some types -> TraitImplId.TreeMap.add id types impls
+        | None -> impls)
+      crate.trait_impls TraitImplId.TreeMap.empty
+  in
+  if FunDeclId.TreeMap.is_empty funs then crate
   else
     (* All the uses of the candidates must be calls from other candidates *)
-    let rec filter candidates : _ * expr_body FunDeclId.TreeMap.t =
-      let kept = ref candidates in
+    let rec filter (candidates : candidates) :
+        candidates * expr_body FunDeclId.TreeMap.t =
+      let kept = ref candidates.funs in
+      let kept_impls = ref candidates.impls in
       let discard id msg =
         if FunDeclId.TreeMap.mem id !kept then (
           [%ltrace
             "Not considering the nested borrows of function "
             ^ FunDeclId.to_string id ^ " as owned: " ^ msg];
           kept := FunDeclId.TreeMap.remove id !kept)
+      in
+      let discard_impl id =
+        kept_impls := TraitImplId.TreeMap.remove id !kept_impls
       in
       let bodies =
         FunDeclId.TreeMap.filter_map
@@ -634,7 +773,7 @@ let own_nested_borrows (crate : crate) : crate =
                   discard id msg;
                   None)
             | _ -> None)
-          candidates
+          candidates.funs
       in
       let find_uses =
         object
@@ -642,17 +781,23 @@ let own_nested_borrows (crate : crate) : crate =
 
           method! visit_fun_decl env d =
             ignore env;
-            super#visit_fun_decl
-              (FunDeclId.TreeMap.mem d.def_id !kept, Some d.def_id)
-              d
+            let is_kept = FunDeclId.TreeMap.mem d.def_id !kept in
+            (* The source of a method refers to the implementation *)
+            let d = if is_kept then { d with src = NormalFun } else d in
+            super#visit_fun_decl (is_kept, Some d.def_id) d
 
           method! visit_FnOpRegular (env : bool * FunDeclId.id option) ptr =
             match (env, ptr.kind) with
-            | (true, _), Fun _ -> super#visit_generic_args env ptr.generics
+            | (true, _), Fun _ ->
+                (* {!analyze} checked the implementations in the generics *)
+                super#visit_generic_args env
+                  { ptr.generics with trait_refs = [] }
             | _ -> super#visit_FnOpRegular env ptr
 
           method! visit_fun_decl_id (_, self) id =
             if self <> Some id then discard id "it has other uses"
+
+          method! visit_trait_impl_id _ id = discard_impl id
         end
       in
       FunDecls.iter
@@ -662,25 +807,56 @@ let own_nested_borrows (crate : crate) : crate =
         (fun _ d -> find_uses#visit_global_decl (false, None) d)
         crate.global_decls;
       TraitImpls.iter
-        (fun _ d -> find_uses#visit_trait_impl (false, None) d)
+        (fun id d ->
+          if not (TraitImplId.TreeMap.mem id !kept_impls) then
+            find_uses#visit_trait_impl (false, None) { d with def_id = id })
         crate.trait_impls;
       TraitDecls.iter
         (fun _ d -> find_uses#visit_trait_decl (false, None) d)
         crate.trait_decls;
+      (* An implementation and its methods go together *)
+      TraitImplId.TreeMap.iter
+        (fun id _ ->
+          let methods = methods_of (TraitImpls.find id crate.trait_impls) in
+          if
+            not
+              (TraitImplId.TreeMap.mem id !kept_impls
+              && List.for_all (fun id -> FunDeclId.TreeMap.mem id !kept) methods
+              )
+          then (
+            discard_impl id;
+            List.iter
+              (fun id -> discard id "its trait implementation isn't owned")
+              methods))
+        candidates.impls;
       if
-        FunDeclId.TreeMap.cardinal !kept = FunDeclId.TreeMap.cardinal candidates
+        FunDeclId.TreeMap.cardinal !kept
+        = FunDeclId.TreeMap.cardinal candidates.funs
+        && TraitImplId.TreeMap.cardinal !kept_impls
+           = TraitImplId.TreeMap.cardinal candidates.impls
       then (candidates, bodies)
-      else filter !kept
+      else filter { funs = !kept; impls = !kept_impls }
     in
-    let candidates, bodies = filter candidates in
+    let candidates, bodies = filter { funs; impls } in
     let update (d : fun_decl) : fun_decl =
       match
-        ( FunDeclId.TreeMap.find_opt d.def_id candidates,
+        ( FunDeclId.TreeMap.find_opt d.def_id candidates.funs,
           FunDeclId.TreeMap.find_opt d.def_id bodies )
       with
       | Some c, Some body ->
+          let src =
+            match d.src with
+            | TraitImplFun (impl_ref, trait_ref, id, default) ->
+                let trait_ref =
+                  (mark_types_visitor c.types)#visit_trait_decl_ref () trait_ref
+                  |> own_visitor#visit_trait_decl_ref ()
+                in
+                TraitImplFun (impl_ref, trait_ref, id, default)
+            | src -> src
+          in
           {
             d with
+            src;
             signature =
               {
                 d.signature with
@@ -691,4 +867,18 @@ let own_nested_borrows (crate : crate) : crate =
           }
       | _ -> d
     in
-    { crate with fun_decls = FunDecls.map update crate.fun_decls }
+    let update_impl (impl : trait_impl) : trait_impl =
+      match TraitImplId.TreeMap.find_opt impl.def_id candidates.impls with
+      | Some types ->
+          let impl_trait =
+            (mark_types_visitor types)#visit_trait_decl_ref () impl.impl_trait
+            |> own_visitor#visit_trait_decl_ref ()
+          in
+          { impl with impl_trait }
+      | None -> impl
+    in
+    {
+      crate with
+      fun_decls = FunDecls.map update crate.fun_decls;
+      trait_impls = TraitImpls.map update_impl crate.trait_impls;
+    }

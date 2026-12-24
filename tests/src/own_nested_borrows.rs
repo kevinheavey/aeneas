@@ -74,3 +74,46 @@ pub fn element(rows: &mut [(&mut [u32], usize)], i: usize) {
     row.0[0] = 1;
     row.1 = 2;
 }
+
+pub struct Table {
+    pub width: usize,
+}
+
+impl Table {
+    pub fn store(&self, rows: &mut [&mut [u32]], i: usize, x: u32) {
+        rows[i / self.width][i % self.width] = x;
+    }
+}
+
+/// The table is the [Self] type of a trait
+pub trait Rows {
+    fn set(&mut self, i: usize, j: usize, x: u32);
+}
+
+impl Rows for [&mut [u32]] {
+    fn set(&mut self, i: usize, j: usize, x: u32) {
+        self[i][j] = x;
+    }
+}
+
+/// Another implementation, which has no table
+impl Rows for Vec<u32> {
+    fn set(&mut self, i: usize, _j: usize, x: u32) {
+        self[i] = x;
+    }
+}
+
+pub fn fill<R: Rows + ?Sized>(rows: &mut R, cells: &[(usize, usize)]) {
+    for &(i, j) in cells {
+        rows.set(i, j, 1);
+    }
+}
+
+pub fn fill_table(rows: &mut [&mut [u32]], cells: &[(usize, usize)]) {
+    fill(rows, cells);
+    rows.set(0, 1, 2);
+}
+
+pub fn fill_vec(rows: &mut Vec<u32>, cells: &[(usize, usize)]) {
+    fill(rows, cells);
+}

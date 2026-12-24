@@ -69,3 +69,54 @@ pub fn create(row0: &mut [u32], row1: &mut [u32]) {
     let mut rows = [row0, row1];
     put(&mut rows, 0);
 }
+
+/// A trait whose methods may move the borrows
+pub trait Swap {
+    fn exchange(&mut self);
+}
+
+impl Swap for [&mut [u32]] {
+    fn exchange(&mut self) {
+        self.swap(0, 1);
+    }
+}
+
+fn generic_exchange<R: Swap + ?Sized>(rows: &mut R) {
+    rows.exchange();
+}
+
+pub fn call_generic_exchange(rows: &mut [&mut [u32]]) {
+    generic_exchange(rows);
+    rows[0][0] = 1;
+}
+
+/// The methods of this trait only write through the borrows, but one of the
+/// functions which use it created its table.
+pub trait Store {
+    fn store(&mut self);
+}
+
+impl Store for [&mut [u64]] {
+    fn store(&mut self) {
+        self[0][0] = 1;
+    }
+}
+
+fn generic_store<R: Store + ?Sized>(rows: &mut R) {
+    rows.store();
+}
+
+pub fn create_and_store(row0: &mut [u64], row1: &mut [u64]) {
+    let mut rows = [row0, row1];
+    generic_store(rows.as_mut_slice());
+}
+
+/// The function which gets the table also gets a closure for it
+fn generic_apply<R: ?Sized, F: FnMut(&mut R)>(rows: &mut R, mut f: F) {
+    f(rows);
+}
+
+pub fn call_generic_apply(rows: &mut [&mut [u8]]) {
+    generic_apply(rows, |rows| rows.swap(0, 1));
+    rows[0][0] = 1;
+}

@@ -331,4 +331,132 @@ def element
   let s1 ← Slice.update s 0#usize 1#u32
   ok (index_mut_back (s1, 2#usize))
 
+/-- [own_nested_borrows::Table]
+    Source: 'tests/src/own_nested_borrows.rs', lines 78:0-80:1
+    Visibility: public -/
+structure Table where
+  width : Std.Usize
+
+/-- [own_nested_borrows::{own_nested_borrows::Table}::store]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 83:4-85:5
+    Visibility: public -/
+def Table.store
+  (self : Table) (rows : Slice (Slice Std.U32)) (i : Std.Usize) (x : Std.U32) :
+  Result (Slice (Slice Std.U32))
+  := do
+  let i1 ← i / self.width
+  let i2 ← i % self.width
+  let (s, index_mut_back) ← Slice.index_mut_usize rows i1
+  let s1 ← Slice.update s i2 x
+  ok (index_mut_back s1)
+
+/-- Trait declaration: [own_nested_borrows::Rows]
+    Source: 'tests/src/own_nested_borrows.rs', lines 89:0-91:1
+    Visibility: public -/
+structure Rows (Self : Type _) where
+  set : Self → Std.Usize → Std.Usize → Std.U32 → Result Self
+
+/-- [own_nested_borrows::{impl own_nested_borrows::Rows for [&'_0 mut [u32]]}::set]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 94:4-96:5
+    Visibility: public -/
+def SliceSliceU32.Insts.Own_nested_borrowsRows.set
+  (self : Slice (Slice Std.U32)) (i : Std.Usize) (j : Std.Usize) (x : Std.U32)
+  :
+  Result (Slice (Slice Std.U32))
+  := do
+  let (s, index_mut_back) ← Slice.index_mut_usize self i
+  let s1 ← Slice.update s j x
+  ok (index_mut_back s1)
+
+/-- Trait implementation: [own_nested_borrows::{impl own_nested_borrows::Rows for [&'_0 mut [u32]]}]
+    Source: 'tests/src/own_nested_borrows.rs', lines 93:0-97:1 -/
+@[reducible]
+def SliceSliceU32.Insts.Own_nested_borrowsRows : Rows (Slice (Slice Std.U32))
+  := {
+  set := SliceSliceU32.Insts.Own_nested_borrowsRows.set
+}
+
+/-- [own_nested_borrows::{impl own_nested_borrows::Rows for alloc::vec::Vec<u32>}::set]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 101:4-103:5
+    Visibility: public -/
+def alloc.vec.VecU32.Insts.Own_nested_borrowsRows.set
+  (self : alloc.vec.Vec Std.U32) (i : Std.Usize) (_j : Std.Usize) (x : Std.U32)
+  :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  let (_, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+      self i
+  ok (index_mut_back x)
+
+/-- Trait implementation: [own_nested_borrows::{impl own_nested_borrows::Rows for alloc::vec::Vec<u32>}]
+    Source: 'tests/src/own_nested_borrows.rs', lines 100:0-104:1 -/
+@[reducible]
+def alloc.vec.VecU32.Insts.Own_nested_borrowsRows : Rows (alloc.vec.Vec
+  Std.U32) := {
+  set := alloc.vec.VecU32.Insts.Own_nested_borrowsRows.set
+}
+
+/-- [own_nested_borrows::fill]: loop body 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 107:4-109:5
+    Visibility: public -/
+@[rust_loop_body]
+def fill_loop.body
+  {R : Type _} (RowsInst : Rows R)
+  (iter : core.slice.iter.Iter (Std.Usize × Std.Usize)) (rows : R) :
+  Result (ControlFlow ((core.slice.iter.Iter (Std.Usize × Std.Usize)) × R) R)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done rows)
+  | some p =>
+    let (i, j) := p
+    let rows1 ← RowsInst.set rows i j 1#u32
+    ok (cont (iter1, rows1))
+
+/-- [own_nested_borrows::fill]: loop 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 107:4-109:5
+    Visibility: public -/
+@[rust_loop]
+def fill_loop
+  {R : Type _} (RowsInst : Rows R)
+  (iter : core.slice.iter.Iter (Std.Usize × Std.Usize)) (rows : R) :
+  Result R
+  := do
+  loop
+    (fun (iter1, rows1) => fill_loop.body RowsInst iter1 rows1)
+    (iter, rows)
+
+/-- [own_nested_borrows::fill]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 106:0-110:1
+    Visibility: public -/
+def fill
+  {R : Type _} (RowsInst : Rows R) (rows : R)
+  (cells : Slice (Std.Usize × Std.Usize)) :
+  Result R
+  := do
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      cells
+  fill_loop RowsInst iter rows
+
+/-- [own_nested_borrows::fill_table]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 112:0-115:1
+    Visibility: public -/
+def fill_table
+  (rows : Slice (Slice Std.U32)) (cells : Slice (Std.Usize × Std.Usize)) :
+  Result (Slice (Slice Std.U32))
+  := do
+  let rows1 ← fill SliceSliceU32.Insts.Own_nested_borrowsRows rows cells
+  SliceSliceU32.Insts.Own_nested_borrowsRows.set rows1 0#usize 1#usize 2#u32
+
+/-- [own_nested_borrows::fill_vec]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 117:0-119:1
+    Visibility: public -/
+def fill_vec
+  (rows : alloc.vec.Vec Std.U32) (cells : Slice (Std.Usize × Std.Usize)) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  fill alloc.vec.VecU32.Insts.Own_nested_borrowsRows rows cells
+
 end own_nested_borrows
