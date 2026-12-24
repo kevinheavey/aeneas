@@ -1849,6 +1849,64 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
     in
     { b with statements = go dead LocalId.Set.empty (List.rev b.statements) }
 
+(** Raised by {!split_by_block} if a block reads a variable that another block
+    assigned *)
+exception Shared_between_blocks
+
+(** Give a variable a different name in each of the blocks which use it on their
+    own, that is, which assign it before any other use. Charon and our passes
+    copy code, so several independent blocks can use the same variable.
+
+    We return the new names. We raise {!Shared_between_blocks} if a use is not
+    in such a block, or if the only one is the body of the function: there is
+    nothing to split then. *)
+let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
+    block * local_id list =
+  let names = ref [] in
+  let uses (b : block) = LocalId.Map.mem id (count_uses b) in
+  let rec visit ~(top : bool) (b : block) : block =
+    let uses_st st = uses { b with statements = [ st ] } in
+    match List.find_opt uses_st b.statements with
+    | None -> b
+    | Some { kind = Assign (p, _) | Call (_, p, _); _ }
+      when p.kind = PlaceLocal id ->
+        if top || not (assigned_first id b) then raise Shared_between_blocks;
+        let name = if !names = [] then id else fresh () in
+        names := name :: !names;
+        if name = id then b
+        else
+          let visitor =
+            object
+              inherit [_] map_statement
+              method! visit_local_id _ id' = if id' = id then name else id'
+            end
+          in
+          visitor#visit_block () b
+    | Some _ ->
+        let visit_statement (st : statement) : statement =
+          if not (uses_st st) then st
+          else
+            match st.kind with
+            | Switch (data, bs) ->
+                let count b =
+                  Option.value
+                    (LocalId.Map.find_opt id (count_uses b))
+                    ~default:0
+                in
+                (* The scrutinee must not use it *)
+                if
+                  count { b with statements = [ st ] }
+                  <> List.fold_left (fun n b -> n + count b) 0 bs
+                then raise Shared_between_blocks;
+                { st with kind = Switch (data, List.map (visit ~top:false) bs) }
+            | Loop body -> { st with kind = Loop (visit ~top:false body) }
+            | _ -> raise Shared_between_blocks
+        in
+        { b with statements = List.map visit_statement b.statements }
+  in
+  let body = visit ~top:true body in
+  (body, !names)
+
 (** Charon introduces temporaries, for instance to turn indexing operations into
     function calls, and only ends their lifetimes at the end of the function. In
     a loop, we have to join them with those of the previous iterations. This is
@@ -1856,8 +1914,10 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
     instance, with [x[i]] if [x] has type [&[&T]]): end their lifetimes after
     their last use.
 
-    We leave the temporaries which are not used in a loop: if only some of the
-    branches of an [if then else] end them, we may not be able to join.
+    We leave the other temporaries, unless each block which uses them assigns
+    them first: if only some of the branches of an [if then else] end them, we
+    may not be able to join. If there are several such blocks, their uses are
+    independent, and we split the variable (see {!split_by_block}).
 
     The same goes for a temporary such as an [Option<&&T>], on which a [match]
     branches: its variants can't be joined, so every branch ends it. *)
@@ -1905,18 +1965,62 @@ let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
         end
       in
       visitor#visit_block () body.body;
-      let temporaries =
-        List.filter_map
-          (fun (var : local) ->
+      let only_shared (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_ty () ty =
+              (match ty with
+              | TRef (_, _, RMut) -> raise Found
+              | _ -> ());
+              super#visit_ty () ty
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          true
+        with Found -> false
+      in
+      let extra = ref [] in
+      let _, fresh_id =
+        LocalId.mk_stateful_generator_starting_at_id
+          (LocalId.of_int (List.length body.locals.locals))
+      in
+      let block, temporaries =
+        List.fold_left
+          (fun (block, temporaries) (var : local) ->
             match var.local_ty with
             | TRef (_, ty, RShared)
               when var.name = None && has_borrows ty
-                   && LocalId.Set.mem var.index !in_loop
                    && LocalId.to_int var.index > body.locals.arg_count
-                   && not (LocalId.Set.mem var.index !borrowed) ->
-                Some var.index
-            | _ -> None)
-          body.locals.locals
+                   && not (LocalId.Set.mem var.index !borrowed) -> (
+                let fresh () =
+                  let index = fresh_id () in
+                  extra := { var with index } :: !extra;
+                  index
+                in
+                try
+                  (* The joins depend on the borrows of the mutable references
+                     behind this one *)
+                  if not (only_shared ty) then raise Shared_between_blocks;
+                  let block, names = split_by_block fresh var.index block in
+                  (block, names @ temporaries)
+                with Shared_between_blocks ->
+                  ( block,
+                    if LocalId.Set.mem var.index !in_loop then
+                      var.index :: temporaries
+                    else temporaries ))
+            | _ -> (block, temporaries))
+          (body.body, []) body.locals.locals
+      in
+      let body =
+        {
+          body with
+          body = block;
+          locals =
+            { body.locals with locals = body.locals.locals @ List.rev !extra };
+        }
       in
       (* A shared reference to a value with borrows, at any depth *)
       let has_nested (ty : ty) =
@@ -1935,23 +2039,6 @@ let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
           visitor#visit_ty () ty;
           false
         with Found -> true
-      in
-      let only_shared (ty : ty) =
-        let visitor =
-          object
-            inherit [_] iter_statement as super
-
-            method! visit_ty () ty =
-              (match ty with
-              | TRef (_, _, RMut) -> raise Found
-              | _ -> ());
-              super#visit_ty () ty
-          end
-        in
-        try
-          visitor#visit_ty () ty;
-          true
-        with Found -> false
       in
       let matched =
         List.filter_map

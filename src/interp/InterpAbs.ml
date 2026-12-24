@@ -243,14 +243,25 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
             let nv = ASymbolic (PNone, AProjBorrows { proj; loans = [] }) in
             let nv : tavalue = { value = nv; ty } in
             (* Abstraction expression *)
-            let output =
-              ESymbolic
-                ( PNone,
-                  EProjBorrows
-                    { proj = { sv_id = sv.sv_id; proj_ty = ty }; loans = [] } )
+            let output, input =
+              if
+                ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                  (RegionSet.singleton r) ty
+              then
+                let output =
+                  ESymbolic
+                    ( PNone,
+                      EProjBorrows
+                        {
+                          proj = { sv_id = sv.sv_id; proj_ty = ty };
+                          loans = [];
+                        } )
+                in
+                ({ value = output; ty }, { value = EValue (ctx.env, v); ty })
+              else
+                (* As for a shared borrow: there is nothing to give back *)
+                (mk_etuple ~borrow_proj:true [], mk_etuple ~borrow_proj:false [])
             in
-            let output = { value = output; ty } in
-            let input = { value = EValue (ctx.env, v); ty } in
             (* *)
             push_abs r [ nv ] (Some output) (Some input))
           regions
@@ -957,6 +968,11 @@ let merge_abstractions_merge_markers (span : Meta.span)
       when id0 = id1 ->
         [%sanity_check] span (complementary_markers pm0 pm1);
         Some (merge_funs.merge_amut_borrows id0 ty0 pm0 child0 ty1 pm1 child1)
+    | ASharedBorrow (pm0, id0, _), ASharedBorrow (pm1, id1, _)
+      when id0 = id1 && pm0 = pm1 && pm0 <> PNone ->
+        (* One context has several copies of the same shared borrow, for instance
+           in two values which we join: keep one of them *)
+        Some { value = ABorrow bc0; ty = ty0 }
     | ASharedBorrow (pm0, id0, sid0), ASharedBorrow (pm1, id1, sid1)
       when id0 = id1 ->
         [%sanity_check] span (complementary_markers pm0 pm1);
@@ -1575,8 +1591,18 @@ let project_output_at_level span (level : int) (v : tevalue) : tevalue =
     | ELet _ | EJoinMarkers _ | EBVar _ | EApp _ ->
         [%craise] span "Unimplemented"
     | EAdt { borrow_proj; variant_id; fields } ->
-        let fields = List.map (project level) fields in
-        { v with value = EAdt { borrow_proj; variant_id; fields } }
+        let projected = List.map (project level) fields in
+        let is_ignored (v : tevalue) =
+          match v.value with
+          | EIgnored _ -> true
+          | _ -> false
+        in
+        if level > 0 && fields <> [] && List.for_all is_ignored projected then
+          (* There are no nested borrows in this value *)
+          { v with value = EIgnored None }
+        else
+          let fields = projected in
+          { v with value = EAdt { borrow_proj; variant_id; fields } }
     | ELoan lc -> (
         match lc with
         | EMutLoan (pm, lid, child) ->
@@ -1584,8 +1610,16 @@ let project_output_at_level span (level : int) (v : tevalue) : tevalue =
             if level = 0 then
               { v with value = ELoan (EMutLoan (pm, lid, child)) }
             else child
-        | EEndedMutLoan { child; given_back; given_back_meta = _ } ->
-            if level = 0 then project level child
+        | EEndedMutLoan { child; given_back; given_back_meta } ->
+            if level = 0 then
+              (* The backward function needs the value that this loan consumed *)
+              let child = project level child in
+              let given_back = { given_back with value = EIgnored None } in
+              {
+                v with
+                value =
+                  ELoan (EEndedMutLoan { child; given_back; given_back_meta });
+              }
             else project (level - 1) given_back
         | EIgnoredMutLoan _ -> [%craise] span "Unimplemented"
         | EEndedIgnoredMutLoan { child; given_back; given_back_meta = _ } ->

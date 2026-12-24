@@ -235,3 +235,9 @@ package «tests» {}
 @[default_target] lean_lib ClosurePairs
 @[default_target] lean_lib FunctionValueTypes
 @[default_target] lean_lib SliceElementRegions
+@[default_target] lean_lib BranchTemporaries
+@[default_target] lean_lib VecOfBorrows
+@[default_target] lean_lib JoinReplacedBorrows
+@[default_target] lean_lib ReplacedElements
+@[default_target] lean_lib EarlyReturnBorrows
+@[default_target] lean_lib BorrowsInsideBorrows

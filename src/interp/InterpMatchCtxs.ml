@@ -304,6 +304,40 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
     loan_proj_to_abs = !loan_proj_to_abs;
   }
 
+(** Check that a shared borrow of a symbolic value has a loan in the context.
+
+    We may have forgotten where it comes from. For instance, [data] below gets a
+    new value after the assignment, and the abstraction of [index_mut] doesn't
+    have the corresponding loan (see the case [AIgnoredMutBorrow] of
+    [destructure_abs]):
+    {[
+      fn fill<'l>(f: &'l [u8], data: &mut [&'l [u8]]) {
+        for k in 0..data.len() { data[k] = f; }
+      }
+    ]}
+    Such a borrow does not constrain anything. We don't put it in the
+    abstractions of a join, because the other context can't have it. We always
+    return [true] for the other values. *)
+let shared_borrow_has_loan (ctx : eval_ctx) (av : tavalue) : bool =
+  match av.value with
+  | ASymbolic (_, AProjBorrows { proj; loans = [] })
+    when not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty) -> (
+      let visitor =
+        object
+          inherit [_] iter_abs as super
+          method! visit_ty _ _ = ()
+
+          method! visit_AProjLoans env loans =
+            if loans.proj.sv_id = proj.sv_id then raise Found;
+            super#visit_AProjLoans env loans
+        end
+      in
+      try
+        env_iter_abs (visitor#visit_abs ()) ctx.env;
+        false
+      with Found -> true)
+  | _ -> true
+
 (** Match two types during a join.
 
     TODO: probably don't need to take [match_regions] as input anymore. *)
@@ -788,6 +822,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         convert_value_to_output_avalues span ~recover:S.recover ctx1 PRight v1
           regions ty_with_regions
       in
+      let avl0 = List.filter (shared_borrow_has_loan ctx0) avl0 in
+      let avl1 = List.filter (shared_borrow_has_loan ctx1) avl1 in
       let av : tavalue =
         let proj : symbolic_proj =
           { sv_id = sv_s.sv_id; proj_ty = ty_with_regions }
@@ -1535,7 +1571,14 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         let proj_s1 = mk_aproj_borrows PRight sv1.sv_id proj_ty in
         let svj = get_symbolic_tvalue span svj in
         let proj_svj = mk_aproj_loans PNone svj.sv_id proj_ty in
-        let avalues = [ proj_s0; proj_s1; proj_svj ] in
+        let avalues =
+          List.concat
+            [
+              List.filter (shared_borrow_has_loan ctx0) [ proj_s0 ];
+              List.filter (shared_borrow_has_loan ctx1) [ proj_s1 ];
+              [ proj_svj ];
+            ]
+        in
         (* Note that the static region is not refreshed: if the type contains it
            (it may be hidden in an ADT, see {!TypesUtils.adt_has_hidden_static})
            we also need to introduce an abstraction for the static region. *)
@@ -1762,6 +1805,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
     let infos = ctx0.type_ctx.type_infos in
     if
       ety_has_nested_borrows (Some span) infos ty
+      (* The fresh abstraction below can't hold such a value *)
+      || (not (ty_no_regions ty))
       || ValuesUtils.value_has_loans_or_borrows (Some span) infos
            shared_value.value
       || ValuesUtils.value_has_borrows (Some span) infos other.value
@@ -2698,7 +2743,15 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
       raise_distinct "match_abstractions: kind";
     if check_can_end && can_end0 <> can_end1 then
       raise_distinct "match_abstractions: can_end";
-    let _ = match_aids parents0 parents1 in
+    (* The parents say in which order we have to end the abstractions. This
+       doesn't matter if both only contain shared borrows and loans, which give
+       nothing back. The merges may forget some of the parents. *)
+    let only_shared =
+      List.for_all (fun (v : tavalue) ->
+          not (ty_has_mut_borrows ctx0.type_ctx.type_infos v.ty))
+    in
+    if check_equiv || not (only_shared avalues0 && only_shared avalues1) then
+      ignore (match_aids parents0 parents1);
     if region_set_has_static regions0 <> region_set_has_static regions1 then
       raise_distinct "match_abstractions: static region";
     let _ =

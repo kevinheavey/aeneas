@@ -179,7 +179,10 @@ let shared_proj_is_covered (loans : NormSymbProj.Set.t) (proj : norm_symb_proj)
           (NormSymbProj.Set.elements loans))
        proj.norm_proj_ty
 
-type borrow_or_proj = Borrow of borrow_id | Proj of region_set * symbolic_proj
+(** The regions are those which the abstraction owns *)
+type borrow_or_proj =
+  | Borrow of region_set * borrow_id
+  | Proj of region_set * symbolic_proj
 
 (** Attempts to eliminate remaining markers over shared borrows.
 
@@ -267,7 +270,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                 in
                 let _, ty, _ = ty_get_ref av.ty in
                 shared_borrows :=
-                  (aid, i, pm', Borrow bid, ty) :: !shared_borrows;
+                  (aid, i, pm', Borrow (regions, bid), ty) :: !shared_borrows;
                 PNone)
               else pm
             in
@@ -288,8 +291,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                   | PRight -> PLeft
                 in
                 shared_borrows :=
-                  (aid, i, pm', Proj (regions, proj), av.ty)
-                  :: !shared_borrows;
+                  (aid, i, pm', Proj (regions, proj), av.ty) :: !shared_borrows;
                 PNone)
               else pm
             in
@@ -304,11 +306,13 @@ let eliminate_shared_borrow_markers (span : Meta.span)
           inherit [_] map_eval_ctx
           method! visit_ty _ ty = ty
 
-          method! visit_abs regions abs =
+          method! visit_abs _ abs =
             {
               abs with
               avalues =
-                List.mapi (update_avalue regions abs.abs_id) abs.avalues;
+                List.mapi
+                  (update_avalue abs.regions.owned abs.abs_id)
+                  abs.avalues;
             }
         end
       in
@@ -1589,14 +1593,28 @@ let add_shared_borrows (span : Meta.span)
         abs_id * int * proj_marker * borrow_or_proj * ty) : unit =
     let abs = ctx_lookup_abs !ctx abs_id in
     let r : region = abs_pick_region span abs in
+    (* Substitute the regions with the one we picked *)
+    let subst_regions (regions' : region_set) (ty : ty) : ty =
+      let visitor =
+        object
+          inherit [_] map_ty
+
+          method! visit_region _ r' =
+            match r' with
+            | (RVar (Free _) | RStatic) when RegionSet.mem r' regions' -> r
+            | _ -> r'
+        end
+      in
+      visitor#visit_ty () ty
+    in
     let rec update_avalues (i : int) (avl : tavalue list) : tavalue list =
       if i = 0 then
         let nv : tavalue =
           match borrow_or_proj with
-          | Borrow bid ->
+          | Borrow (regions', bid) ->
               [%sanity_check] span (BorrowId.Set.mem bid loans);
               (* TODO: having to insert a type here is really annoying *)
-              [%sanity_check] span (ty_no_regions ty);
+              let ty = subst_regions regions' ty in
               {
                 value =
                   ABorrow
@@ -1607,21 +1625,7 @@ let add_shared_borrows (span : Meta.span)
               [%sanity_check] span
                 (let proj = normalize_symbolic_proj abs.regions.owned proj in
                  shared_proj_is_covered loan_projs proj);
-              (* Substitute the regions with the one we picked *)
-              let proj_ty =
-                let visitor =
-                  object
-                    inherit [_] map_ty
-
-                    method! visit_region _ r' =
-                      match r' with
-                      | (RVar (Free _) | RStatic) when RegionSet.mem r' regions'
-                        -> r
-                      | _ -> r'
-                  end
-                in
-                visitor#visit_ty () proj.proj_ty
-              in
+              let proj_ty = subst_regions regions' proj.proj_ty in
               let proj = { proj with proj_ty } in
               let value = ASymbolic (pm, AProjBorrows { proj; loans = [] }) in
               let ty = proj.proj_ty in

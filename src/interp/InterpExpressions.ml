@@ -877,6 +877,98 @@ let cast_unsize_to_modified_fields (span : Meta.span) (ctx : eval_ctx)
           snd last_field ))
     else [%craise] span (mk_msg ())
 
+(** Convert a boxed array which contains shared borrows to a boxed slice.
+
+    We need this for [vec![&x[i..]]]. The new value [s1] keeps the borrows of
+    the array [s0]. We remember this in a region abstraction, as when we copy a
+    symbolic value (see {!copy_value}):
+    {[
+      abs { s0 <: Box<[&'a T; N]>, |_s1 <: Box<[&'a T]>_| }
+    ]}
+    The borrows are shared, so ending this abstraction gives nothing back. The
+    mutable borrows would need a backward function, which we don't support. *)
+let unsize_borrowed_array (span : Meta.span) (ctx : eval_ctx) (v : tvalue)
+    (ty1 : ty) : symbolic_value * eval_ctx =
+  let infos = ctx.type_ctx.type_infos in
+  let msg =
+    "Unsupported conversion to a slice of an array which contains borrows"
+  in
+  let sv =
+    match v.value with
+    | (VSymbolic sv | VAdt { fields = [ { value = VSymbolic sv; _ } ]; _ })
+      when not (ty_has_mut_borrows infos sv.sv_ty) -> sv
+    | _ -> [%craise] span (msg ^ ":\n" ^ tvalue_to_string ctx v)
+  in
+  [%cassert] span
+    (not (symbolic_value_has_ended_regions ctx.ended_regions sv))
+    "Attempted to convert an array containing ended borrows";
+  (* The static region is not refreshed: see [copy_value] *)
+  let regions, ty =
+    InterpBorrowsCore.refresh_live_regions_in_ty span ctx sv.sv_ty
+  in
+  (* The box may have been expanded *)
+  let array_ty = if ty_is_box ty then ty_as_box ty else ty in
+  let res_ty =
+    match (array_ty, ty1) with
+    | ( TArray (ty, _, _),
+        TAdt
+          ({
+             builtin = Some TBox;
+             generics = { types = [ TSlice (_, x) ]; _ };
+             _;
+           } as tref) ) ->
+        TAdt
+          {
+            tref with
+            generics = { tref.generics with types = [ TSlice (ty, x) ] };
+          }
+    | _ -> [%craise] span msg
+  in
+  let res = mk_fresh_symbolic_value span ctx res_ty in
+  let regions =
+    List.map (fun rid -> RVar (Free rid)) (RegionId.Map.values regions)
+    @
+    if ty_has_regions_in_set infos (RegionSet.singleton RStatic) ty then
+      [ RStatic ]
+    else []
+  in
+  let mk_abs (r : region) : env_elem =
+    let mk ty aproj : tavalue = { value = ASymbolic (PNone, aproj); ty } in
+    let abs =
+      {
+        abs_id = ctx.fresh_abs_id ();
+        kind = CopySymbolicValue;
+        can_end = true;
+        parents = AbsId.Set.empty;
+        regions = { owned = RegionSet.singleton r };
+        ended_subabs = AbsLevelSet.empty;
+        avalues =
+          [
+            mk ty
+              (AProjBorrows
+                 { proj = { sv_id = sv.sv_id; proj_ty = ty }; loans = [] });
+            mk res_ty
+              (AProjLoans
+                 {
+                   proj = { sv_id = res.sv_id; proj_ty = res_ty };
+                   consumed = [];
+                   borrows = [];
+                 });
+          ];
+        cont =
+          Some
+            {
+              input = Some (mk_eignored None mk_unit_ty);
+              output = Some { value = EIgnored None; ty };
+            };
+      }
+    in
+    Invariants.opt_type_check_abs span ctx abs;
+    EAbs abs
+  in
+  let abs = List.rev_map mk_abs regions in
+  (res, { ctx with env = abs @ ctx.env })
+
 let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
     (op : operand) (ctx : eval_ctx) :
     (tvalue, eval_error) result
@@ -1102,6 +1194,16 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
 
       (* Nothing to do: the cast is the identity *)
       (Ok v, ctx, cc)
+  | Cast (CastUnsize (ty1, _, _)) when tvalue_has_borrows (Some span) ctx v ->
+      let _ = cast_unsize_to_modified_fields span ctx v.ty ty1 in
+      let res_sv, ctx' = unsize_borrowed_array span ctx v ty1 in
+      let cc =
+        cc_comp cc
+          (synthesize_unary_op span ctx unop v
+             (mk_opt_place_from_op span op ctx)
+             res_sv None)
+      in
+      (Ok (mk_tvalue_from_symbolic_value res_sv), ctx', cc)
   | _ ->
       (* Regular case *)
       (* Generate a fresh symbolic value to store the result *)

@@ -104,7 +104,11 @@ val concrete_symbolic_in_ctx : eval_ctx -> symbolic_value_id -> bool
 (** Drop the projections of values that have no mutable borrow, which only delay
     the end of shared loans. *)
 val drop_shared_projections :
-  eval_ctx -> abstract_shared_borrows -> abstract_shared_borrows
+  ?recoverable:bool ->
+  Meta.span ->
+  eval_ctx ->
+  abstract_shared_borrows ->
+  abstract_shared_borrows
 
 (** The value has no loans and no borrows, except maybe shared borrows *)
 val only_shared_borrows_in_value : Meta.span -> eval_ctx -> tvalue -> bool

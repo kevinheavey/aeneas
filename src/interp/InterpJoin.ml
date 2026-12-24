@@ -1839,8 +1839,9 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
             | AEndedIgnoredMutBorrow _ -> (bc, [])
             | AProjSharedBorrow [] -> (bc, [])
             | AProjSharedBorrow asb
-              when InterpBorrows.drop_shared_projections ctx asb = [] ->
-                (AProjSharedBorrow [], [])
+              when InterpBorrows.drop_shared_projections ~recoverable span ctx
+                     asb
+                   = [] -> (AProjSharedBorrow [], [])
             | AProjSharedBorrow _ ->
                 (* The reduction does not support this: leave the branches
                    separate *)
@@ -1872,6 +1873,61 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
   in
 
   (ctx, cc)
+
+(** Forget the shared borrows of the target context which the source context
+    does not have.
+
+    [src_ctx] is the fixed point of a loop, and [tgt_ctx] the context at the end
+    of an iteration. While computing the fixed point we may forget where the
+    borrows inside a value come from (see
+    {!InterpMatchCtxs.shared_borrow_has_loan}). For instance here, [tgt_ctx] can
+    remember that [data] now borrows from [f]:
+    {[
+      fn fill<'l>(f: &'l [u8], data: &mut [&'l [u8]]) {
+        for k in 0..data.len() { data[k] = f; }
+      }
+    ]}
+    A shared borrow in an abstraction gives nothing back: it only requires that
+    we end the abstraction before the loan. The compiler checked this already.
+
+    We only do so in the fresh abstractions, for the loans which are the same in
+    both contexts, and if no fresh abstraction of [src_ctx] borrows them: we
+    could not match the contexts otherwise. *)
+let forget_unmatched_shared_borrows (fixed_aids : AbsId.Set.t)
+    (src_ctx : eval_ctx) (tgt_ctx : eval_ctx) : eval_ctx =
+  let is_fixed (abs : abs) = AbsId.Set.mem abs.abs_id fixed_aids in
+  (* The shared loans of the fixed abstractions of the source, and the borrows of
+     its fresh abstractions *)
+  let loans = ref BorrowId.Set.empty in
+  let borrows = ref BorrowId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+
+      method! visit_ASharedLoan fixed pm lid sv child =
+        if fixed then loans := BorrowId.Set.add lid !loans;
+        super#visit_ASharedLoan fixed pm lid sv child
+
+      method! visit_ASharedBorrow fixed _ bid _ =
+        if not fixed then borrows := BorrowId.Set.add bid !borrows
+    end
+  in
+  env_iter_abs (fun abs -> visitor#visit_abs (is_fixed abs) abs) src_ctx.env;
+  let forget = BorrowId.Set.diff !loans !borrows in
+  if BorrowId.Set.is_empty forget then tgt_ctx
+  else
+    let keep (av : tavalue) =
+      match av.value with
+      | ABorrow (ASharedBorrow (PNone, bid, _)) ->
+          not (BorrowId.Set.mem bid forget)
+      | _ -> true
+    in
+    let update (abs : abs) =
+      if is_fixed abs then abs
+      else { abs with avalues = List.filter keep abs.avalues }
+    in
+    { tgt_ctx with env = env_map_abs update tgt_ctx.env }
 
 (** [in_loop]: [true] if we match with a context which comes from a loop (either
     its fixed point or its exit), [false] if it comes from joining the branches
@@ -1949,6 +2005,7 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
       fresh_abs_kind fixed_aids fixed_dids tgt_ctx
   in
   [%ltrace "- tgt_ctx after reduce_ctx:\n" ^ eval_ctx_to_string tgt_ctx];
+  let tgt_ctx = forget_unmatched_shared_borrows fixed_aids src_ctx tgt_ctx in
 
   (* Join the source context with the target context *)
   let join_info =

@@ -2146,12 +2146,28 @@ let returned_shared_projections span ctx (abs : abs) =
 (** Drop the projections of values that have no mutable borrow. Such a
     projection only delays the end of shared loans. Ending one gives nothing
     back, so this changes no value of the translation, and rustc has already
-    checked that the loaned value does not change while it is borrowed. *)
-let drop_shared_projections (ctx : eval_ctx) (asb : abstract_shared_borrows) :
-    abstract_shared_borrows =
+    checked that the loaned value does not change while it is borrowed.
+
+    The same goes for the reborrow of a shared loan whose value has no mutable
+    borrow. We forget which value it comes from, so the contexts of a join may
+    not match any more: if [recoverable] is [true], the caller can translate the
+    branches separately instead, and we keep it. *)
+let drop_shared_projections ?(recoverable = true) (span : Meta.span)
+    (ctx : eval_ctx) (asb : abstract_shared_borrows) : abstract_shared_borrows =
+  let infos = ctx.type_ctx.type_infos in
   List.filter
     (function
-      | AsbBorrow _ -> true
+      | AsbBorrow (bid, _) -> (
+          recoverable
+          ||
+          match ctx_lookup_loan span ek_all bid ctx with
+          | _, Concrete (VSharedLoan (_, sv))
+          | _, Abstract (ASharedLoan (_, _, sv, _)) ->
+              (* The analysis needs types whose regions are not erased *)
+              let _, fresh_region = RegionId.fresh_stateful_generator () in
+              let _, ty = ty_refresh_regions (Some span) fresh_region sv.ty in
+              ty_has_mut_borrows infos ty
+          | _ -> true)
       | AsbProjReborrows { proj_ty; _ } ->
           ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty)
     asb
@@ -2345,7 +2361,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         | AProjSharedBorrow asb ->
             (* A switch join can still translate the two continuations
                separately. Never discard a nested shared projection. *)
-            let asb = drop_shared_projections ctx asb in
+            let asb = drop_shared_projections ~recoverable span ctx asb in
             [%cassert_recover] recoverable span (asb = [])
               ("Cannot destructure a projected shared borrow (a loop or a join \
                 keeps a value borrowed from inside another shared borrow: \
@@ -2471,7 +2487,9 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         ([], v)
     | VBorrow _ ->
         [%craise_recover] recoverable span
-          "Cannot destructure a nested concrete borrow"
+          ("Cannot destructure a nested concrete borrow: "
+         ^ tvalue_to_string ctx v ^ " in:\n"
+          ^ abs_to_string span ctx abs0)
     | VLoan lc -> (
         match lc with
         | VSharedLoan (bids, sv) ->

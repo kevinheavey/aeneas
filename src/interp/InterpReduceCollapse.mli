@@ -66,7 +66,9 @@ val reduce_ctx :
   eval_ctx ->
   eval_ctx
 
-type borrow_or_proj = Borrow of borrow_id | Proj of region_set * symbolic_proj
+type borrow_or_proj =
+  | Borrow of region_set * borrow_id
+  | Proj of region_set * symbolic_proj
 
 (** Collapse an environment, merging the duplicated borrows/loans.
 

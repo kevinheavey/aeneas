@@ -41,6 +41,25 @@ let loop_abs_reorder_and_add_info (span : Meta.span) (fixed_ids : ids_sets)
   (* Return *)
   fp
 
+(** Remove the fresh abstractions which don't contain anything, from the fixed
+    point of a loop. They give nothing back. The merges remove them from the
+    context after an iteration, and we could not match the two contexts. *)
+let remove_empty_abs (fixed_aids : AbsId.Set.t) (ctx : eval_ctx) : eval_ctx =
+  let removed = ref AbsId.Set.empty in
+  let keep (e : env_elem) =
+    match e with
+    | EAbs abs
+      when abs.avalues = [] && not (AbsId.Set.mem abs.abs_id fixed_aids) ->
+        removed := AbsId.Set.add abs.abs_id !removed;
+        false
+    | _ -> true
+  in
+  let env = List.filter keep ctx.env in
+  let update (abs : abs) =
+    { abs with parents = AbsId.Set.diff abs.parents !removed }
+  in
+  { ctx with env = env_map_abs update env }
+
 (* TODO: remove the output ids_sets *)
 let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
     (loop_id : LoopId.id) (eval_loop_body : stl_cm_fun) (ctx0 : eval_ctx) :
@@ -229,6 +248,7 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
 
   (* Update the region abstractions to introduce continuation expressions, etc. *)
   update_fixed_ids [ fp ];
+  let fp = remove_empty_abs !fixed_ids.aids fp in
   let fp = loop_abs_reorder_and_add_info span !fixed_ids fp in
 
   [%ltrace
