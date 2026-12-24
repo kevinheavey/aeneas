@@ -767,6 +767,16 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       let ctx, borrow = push_value_to_static_shared_loan st.span ctx v v.ty in
       let ctx, cc = comp cc (assign_to_place config st.span borrow dest ctx) in
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
+  | Assign (dest, RvRef (({ kind = PlaceLocal id; ty } as src), BMut, _))
+    when config.mode = SymbolicMode
+         && LocalId.Set.mem id ctx.promoted_locals
+         && ty_is_empty_array ty ->
+      let v, ctx, cc = eval_operand config st.span (Read src) ctx in
+      let ctx, borrow =
+        push_empty_array_to_static_mut_loan st.span ctx v v.ty
+      in
+      let ctx, cc = comp cc (assign_to_place config st.span borrow dest ctx) in
+      ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
   | Assign (p, rvalue) ->
       if
         (* We handle global assignments separately as a specific case. *)

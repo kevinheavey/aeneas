@@ -6528,6 +6528,18 @@ let anon_consts_to_calls (crate : crate) : crate =
               (* The nested statements are handled by [map_statement] *)
               method! visit_block _ b = b
 
+              (* A mutable reference can't be copied, but we call the
+                 initializer for every read: move what it returns. This
+                 happens for [&mut \[\]]. *)
+              method! visit_operand env (op : operand) =
+                match op with
+                | Read { kind = PlaceGlobal gref; ty = TRef (_, _, RMut) as ty }
+                  -> (
+                    match call_initializer gref ty with
+                    | Some dest -> Move dest
+                    | None -> super#visit_operand env op)
+                | _ -> super#visit_operand env op
+
               method! visit_Constant env (cv : constant_expr) =
                 match cv.kind with
                 | CGlobal gref -> (

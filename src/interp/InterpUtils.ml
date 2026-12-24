@@ -252,6 +252,57 @@ let push_value_to_static_shared_loan (span : Meta.span) (ctx : eval_ctx)
   in
   (ctx, borrow)
 
+(** Mutably borrow an array without elements from the static region.
+
+    This is what [&mut \[\]] stands for: Rust makes it a constant, and gives a
+    reference which can live forever. Nothing can change an array without
+    elements, so the value which is given back when the borrow ends carries no
+    information, and the abstraction has no computational content. *)
+let push_empty_array_to_static_mut_loan (span : Meta.span) (ctx : eval_ctx)
+    (v : tvalue) (rty : rty) : eval_ctx * tvalue =
+  [%sanity_check] span (Substitute.erase_regions rty = v.ty);
+  let bid = ctx.fresh_borrow_id () in
+  let loan : tavalue =
+    let child = mk_aignored span rty None in
+    {
+      value = ALoan (AMutLoan (PNone, bid, child));
+      ty = TRef (RStatic, rty, RMut);
+    }
+  in
+  let cont : abs_cont =
+    {
+      output = Some (mk_etuple ~borrow_proj:true []);
+      input = Some (mk_etuple ~borrow_proj:false []);
+    }
+  in
+  let abs : abs =
+    {
+      abs_id = ctx.fresh_abs_id ();
+      kind = Static;
+      can_end = true;
+      parents = AbsId.Set.empty;
+      regions = { owned = RegionSet.singleton RStatic };
+      ended_subabs = AbsLevelSet.empty;
+      avalues = [ loan ];
+      cont = Some cont;
+    }
+  in
+  let ctx = { ctx with env = EAbs abs :: ctx.env } in
+  let borrow : tvalue =
+    {
+      value = VBorrow (VMutBorrow (bid, v));
+      ty = TRef (RErased, v.ty, RMut);
+    }
+  in
+  (ctx, borrow)
+
+(** Whether this is the type of an array without elements. *)
+let ty_is_empty_array (ty : ty) : bool =
+  match ty with
+  | TArray (_, { kind = CInteger (UnsignedInteger (Usize, n)); _ }, _) ->
+      Z.equal n Z.zero
+  | _ -> false
+
 (** Compute the locals which stand for promoted constant arrays which the
     function may return a reference to. Ex.:
 
@@ -276,18 +327,20 @@ let push_value_to_static_shared_loan (span : Meta.span) (ctx : eval_ctx)
     to them can flow into the return value: static borrows can't be ended, so we
     do not want to introduce them for temporaries. The analysis of the flow is
     syntactic, and ignores the projections and the lifetimes: it may select too
-    many locals. *)
+    many locals.
+
+    For an array without elements we also follow the mutable references. *)
 let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
   match f.body with
   | StructuredBody body ->
       let exception Found in
-      let has_ref (ty : ty) =
+      let has_ref ~(any : bool) (ty : ty) =
         let visitor =
           object
             inherit [_] iter_ty as super
 
             method! visit_TRef env r ty kind =
-              if kind = RShared then raise Found
+              if any || kind = RShared then raise Found
               else super#visit_TRef env r ty kind
           end
         in
@@ -367,7 +420,7 @@ let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
       let arrays = LocalId.Set.diff !arrays !others in
       if LocalId.Set.is_empty arrays then arrays
       else
-        let rec reach seen =
+        let rec reach ~any seen =
           let step =
             List.fold_left
               (fun seen (dest, sources) ->
@@ -378,21 +431,29 @@ let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
                          LocalId.Set.mem id arrays
                          ||
                          match find id with
-                         | Some l -> has_ref l.local_ty
+                         | Some l -> has_ref ~any l.local_ty
                          | None -> false)
                        sources)
                 else seen)
               seen !flow
           in
-          if LocalId.Set.equal step seen then seen else reach step
+          if LocalId.Set.equal step seen then seen else reach ~any step
         in
-        let from_return =
+        let from_return ~any arrays =
           match find LocalId.zero with
-          | Some l when has_ref l.local_ty ->
-              reach (LocalId.Set.singleton l.index)
+          | Some l when has_ref ~any l.local_ty ->
+              LocalId.Set.inter arrays
+                (reach ~any (LocalId.Set.singleton l.index))
           | _ -> LocalId.Set.empty
         in
-        LocalId.Set.inter arrays from_return
+        let is_empty id =
+          match find id with
+          | Some l -> ty_is_empty_array l.local_ty
+          | None -> false
+        in
+        LocalId.Set.union
+          (from_return ~any:false arrays)
+          (from_return ~any:true (LocalId.Set.filter is_empty arrays))
   | _ -> LocalId.Set.empty
 
 (** Create a loans projector value from a symbolic value.
