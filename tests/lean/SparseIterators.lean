@@ -128,23 +128,6 @@ def nested_iterators.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1UsizeBool
     nested_iterators.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1UsizeBool.call_mut
 }
 
-/-- [sparse_iterators::nested_iterators::{closure}]
-    Source: 'tests/src/sparse_iterators.rs', lines 10:18-10:63 -/
-@[reducible]
-def nested_iterators.closure := alloc.vec.Vec (Std.Usize × Std.Usize)
-
-/-- [sparse_iterators::nested_iterators::{impl core::ops::function::FnMut<(usize, usize), ()> for sparse_iterators::nested_iterators::{closure}<'_0>}::call_mut]:
-    Source: 'tests/src/sparse_iterators.rs', lines 10:18-10:63 -/
-def
-  nested_iterators.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsizeTuple.call_mut
-  (c : nested_iterators.closure) (tupled_args : (Std.Usize × Std.Usize)) :
-  Result (nested_iterators.closure × (nested_iterators.closure →
-    nested_iterators.closure))
-  := do
-  let v ← alloc.vec.Vec.push c tupled_args
-  let back := fun c1 => c1
-  ok (v, back)
-
 /-- [sparse_iterators::nested_iterators]: loop body 0:
     Source: 'tests/src/sparse_iterators.rs', lines 11:4-13:5
     Visibility: public -/
@@ -152,27 +135,19 @@ def
 def nested_iterators_loop0.body
   (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.Usize)
   (core.slice.iter.Iter Std.Usize))
-  (back : alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize
-  × Std.Usize)) (out : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  (out : alloc.vec.Vec (Std.Usize × Std.Usize)) :
   Result (ControlFlow ((core.iter.adapters.zip.Zip (core.slice.iter.Iter
     Std.Usize) (core.slice.iter.Iter Std.Usize)) × (alloc.vec.Vec (Std.Usize
-    × Std.Usize) → alloc.vec.Vec (Std.Usize × Std.Usize)) × (alloc.vec.Vec
-    (Std.Usize × Std.Usize))) ((alloc.vec.Vec (Std.Usize × Std.Usize)) ×
-    (alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize ×
-    Std.Usize))))
+    × Std.Usize))) (alloc.vec.Vec (Std.Usize × Std.Usize)))
   := do
   let (o, iter1) ←
     core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
       (core.iter.traits.iterator.IteratorSliceIter Std.Usize)
       (core.iter.traits.iterator.IteratorSliceIter Std.Usize) iter
   match o with
-  | none => ok (done (out, back))
-  | some p =>
-    let (put, call_mut_back) ←
-      nested_iterators.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsizeTuple.call_mut
-        out p
-    ok (cont (iter1, fun v => let v1 := call_mut_back v
-                              back v1, put))
+  | none => ok (done out)
+  | some p => let out1 ← alloc.vec.Vec.push out p
+              ok (cont (iter1, out1))
 
 /-- [sparse_iterators::nested_iterators]: loop 0:
     Source: 'tests/src/sparse_iterators.rs', lines 11:4-13:5
@@ -181,14 +156,12 @@ def nested_iterators_loop0.body
 def nested_iterators_loop0
   (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.Usize)
   (core.slice.iter.Iter Std.Usize))
-  (back : alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize
-  × Std.Usize)) (out : alloc.vec.Vec (Std.Usize × Std.Usize)) :
-  Result ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (alloc.vec.Vec (Std.Usize
-    × Std.Usize) → alloc.vec.Vec (Std.Usize × Std.Usize)))
+  (out : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
   := do
   loop
-    (fun (iter1, back1, out1) => nested_iterators_loop0.body iter1 back1 out1)
-    (iter, back, out)
+    (fun (iter1, out1) => nested_iterators_loop0.body iter1 out1)
+    (iter, out)
 
 /-- [sparse_iterators::nested_iterators]: loop body 1:
     Source: 'tests/src/sparse_iterators.rs', lines 15:4-17:5
@@ -196,21 +169,16 @@ def nested_iterators_loop0
 @[rust_loop_body]
 def nested_iterators_loop1.body
   (iter : core.iter.adapters.filter.Filter (core.slice.iter.Iter Std.Usize)
-  nested_iterators.closure_2)
-  (back : alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize
-  × Std.Usize)) (v : alloc.vec.Vec (Std.Usize × Std.Usize))
+  nested_iterators.closure_2) (out : alloc.vec.Vec (Std.Usize × Std.Usize))
   (donors : core.iter.adapters.filter.Filter (core.iter.adapters.rev.Rev
   (core.ops.range.Range Std.Usize)) nested_iterators.closure_1) :
   Result (ControlFlow ((core.iter.adapters.filter.Filter (core.slice.iter.Iter
     Std.Usize) nested_iterators.closure_2) × (alloc.vec.Vec (Std.Usize ×
-    Std.Usize) → alloc.vec.Vec (Std.Usize × Std.Usize)) × (alloc.vec.Vec
-    (Std.Usize × Std.Usize)) × (core.iter.adapters.filter.Filter
+    Std.Usize)) × (core.iter.adapters.filter.Filter
     (core.iter.adapters.rev.Rev (core.ops.range.Range Std.Usize))
     nested_iterators.closure_1)) ((alloc.vec.Vec (Std.Usize × Std.Usize)) ×
     (core.iter.adapters.filter.Filter (core.iter.adapters.rev.Rev
-    (core.ops.range.Range Std.Usize)) nested_iterators.closure_1) ×
-    (alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize ×
-    Std.Usize))))
+    (core.ops.range.Range Std.Usize)) nested_iterators.closure_1)))
   := do
   let (o, iter1) ←
     core.iter.adapters.filter.Filter.next
@@ -218,7 +186,7 @@ def nested_iterators_loop1.body
       nested_iterators.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1Shared0UsizeBool
       iter
   match o with
-  | none => ok (done (v, donors, back))
+  | none => ok (done (out, donors))
   | some i =>
     let (o1, donors1) ←
       core.iter.adapters.filter.Filter.next
@@ -227,12 +195,9 @@ def nested_iterators_loop1.body
         core.iter.range.StepUsize))
         nested_iterators.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1UsizeBool
         donors
-    let i1 ← core.option.Option.unwrap o1
-    let (put, call_mut_back) ←
-      nested_iterators.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsizeTuple.call_mut
-        v (i, i1)
-    ok (cont (iter1, fun v1 => let v2 := call_mut_back v1
-                               back v2, put, donors1))
+    let value ← core.option.Option.unwrap o1
+    let out1 ← alloc.vec.Vec.push out (i, value)
+    ok (cont (iter1, out1, donors1))
 
 /-- [sparse_iterators::nested_iterators]: loop 1:
     Source: 'tests/src/sparse_iterators.rs', lines 15:4-17:5
@@ -240,21 +205,17 @@ def nested_iterators_loop1.body
 @[rust_loop]
 def nested_iterators_loop1
   (iter : core.iter.adapters.filter.Filter (core.slice.iter.Iter Std.Usize)
-  nested_iterators.closure_2)
-  (back : alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize
-  × Std.Usize)) (v : alloc.vec.Vec (Std.Usize × Std.Usize))
+  nested_iterators.closure_2) (out : alloc.vec.Vec (Std.Usize × Std.Usize))
   (donors : core.iter.adapters.filter.Filter (core.iter.adapters.rev.Rev
   (core.ops.range.Range Std.Usize)) nested_iterators.closure_1) :
   Result ((alloc.vec.Vec (Std.Usize × Std.Usize)) ×
     (core.iter.adapters.filter.Filter (core.iter.adapters.rev.Rev
-    (core.ops.range.Range Std.Usize)) nested_iterators.closure_1) ×
-    (alloc.vec.Vec (Std.Usize × Std.Usize) → alloc.vec.Vec (Std.Usize ×
-    Std.Usize)))
+    (core.ops.range.Range Std.Usize)) nested_iterators.closure_1))
   := do
   loop
-    (fun (iter1, back1, v1, donors1) => nested_iterators_loop1.body iter1 back1
-      v1 donors1)
-    (iter, back, v, donors)
+    (fun (iter1, out1, donors1) => nested_iterators_loop1.body iter1 out1
+      donors1)
+    (iter, out, donors)
 
 /-- [sparse_iterators::nested_iterators]:
     Source: 'tests/src/sparse_iterators.rs', lines 6:0-23:1
@@ -274,9 +235,8 @@ def nested_iterators : Result Unit := do
     core.iter.traits.iterator.Iterator.zip.trait_default
       (core.iter.traits.iterator.IteratorSliceIter Std.Usize)
       (core.iter.traits.collect.IntoIteratorSharedVec Std.Usize) i ret1
-  let (v, back) ←
-    nested_iterators_loop0 iter (fun v1 => v1) (alloc.vec.Vec.new (Std.Usize ×
-      Std.Usize))
+  let out ←
+    nested_iterators_loop0 iter (alloc.vec.Vec.new (Std.Usize × Std.Usize))
   let r ←
     core.iter.traits.iterator.Iterator.rev.trait_default
       (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
@@ -298,22 +258,19 @@ def nested_iterators : Result Unit := do
       (core.iter.traits.iterator.IteratorSliceIter Std.Usize)
       nested_iterators.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1Shared0UsizeBool
       i1 ()
-  let (v1, donors1, back1) ←
-    nested_iterators_loop1 iter1 (fun v2 => v2) v donors
-  let v2 := back1 v1
-  let out := back v2
-  let i2 := alloc.vec.Vec.len out
+  let (out1, donors1) ← nested_iterators_loop1 iter1 out donors
+  let i2 := alloc.vec.Vec.len out1
   massert (i2 = 2#usize)
   let p ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-      Std.Usize)) out 0#usize
+      Std.Usize)) out1 0#usize
   let b ←
     core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize core.cmp.PartialEqUsize
       p (1#usize, 7#usize)
   massert b
   let p1 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-      Std.Usize)) out 1#usize
+      Std.Usize)) out1 1#usize
   let b1 ←
     core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize core.cmp.PartialEqUsize
       p1 (2#usize, 4#usize)

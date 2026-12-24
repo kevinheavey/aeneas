@@ -132,91 +132,61 @@ def extend
   let i ← core.slice.Slice.iter xs
   extend_loop i out mask
 
-/-- [iterator_for_each::nested::{closure}]
-    Source: 'tests/src/iterator_for_each.rs', lines 30:18-30:59 -/
-def nested.closure := Log × Std.U64
-
-/-- [iterator_for_each::nested::{impl core::ops::function::FnMut<(u64, &'_5 u64), ()> for iterator_for_each::nested::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_mut]:
-    Source: 'tests/src/iterator_for_each.rs', lines 30:18-30:59 -/
-def nested.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-  (c : nested.closure) (tupled_args : (Std.U64 × Std.U64)) :
-  Result (nested.closure × (nested.closure → nested.closure))
-  := do
-  let (l, i) := c
-  let («at», x) := tupled_args
-  let i1 ← lift (i ^^^ «at»)
-  let l1 ← Log.put l i1 x
-  let back := fun c1 => let (l2, _) := c1
-                        (l2, i)
-  ok ((l1, i), back)
-
 /-- [iterator_for_each::nested]: loop body 0:
     Source: 'tests/src/iterator_for_each.rs', lines 31:4-31:37
     Visibility: public -/
 @[rust_loop_body]
 def nested_loop0.body
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (Log → Log) × Log
-    × Std.U64) (Log × Std.U64 × (Log → Log)))
+  (base : Std.U64) (i : core.slice.iter.Iter Std.U64) (log : Log) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Log) Log)
   := do
   let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
   match o with
-  | none => ok (done (log, base, back))
+  | none => ok (done log)
   | some tupled_args =>
-    let (put, call_mut_back) ←
-      nested.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-        (log, base) (0#u64, tupled_args)
-    let (l, i2) := put
-    ok (cont (i1, fun l1 => let (l2, _) := call_mut_back (l1, i2)
-                            back l2, l, i2))
+    let i2 ← lift (base ^^^ 0#u64)
+    let log1 ← Log.put log i2 tupled_args
+    ok (cont (i1, log1))
 
 /-- [iterator_for_each::nested]: loop 0:
     Source: 'tests/src/iterator_for_each.rs', lines 31:4-31:37
     Visibility: public -/
 @[rust_loop]
 def nested_loop0
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
-  Result (Log × Std.U64 × (Log → Log))
+  (i : core.slice.iter.Iter Std.U64) (log : Log) (base : Std.U64) :
+  Result Log
   := do
   loop
-    (fun (i1, back1, log1, base1) => nested_loop0.body i1 back1 log1 base1)
-    (i, back, log, base)
+    (fun (i1, log1) => nested_loop0.body base i1 log1)
+    (i, log)
 
 /-- [iterator_for_each::nested]: loop body 1:
     Source: 'tests/src/iterator_for_each.rs', lines 32:4-32:37
     Visibility: public -/
 @[rust_loop_body]
 def nested_loop1.body
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (l : Log)
-  (i1 : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (Log → Log) × Log
-    × Std.U64) (Log × (Log → Log)))
+  (base : Std.U64) (i : core.slice.iter.Iter Std.U64) (log : Log) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Log) Log)
   := do
-  let (o, i2) ← core.slice.iter.IteratorSliceIter.next i
+  let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
   match o with
-  | none => ok (done (l, back))
+  | none => ok (done log)
   | some tupled_args =>
-    let (put, call_mut_back) ←
-      nested.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-        (l, i1) (1#u64, tupled_args)
-    let (l1, i3) := put
-    ok (cont (i2, fun l2 => let (l3, _) := call_mut_back (l2, i3)
-                            back l3, l1, i3))
+    let i2 ← lift (base ^^^ 1#u64)
+    let log1 ← Log.put log i2 tupled_args
+    ok (cont (i1, log1))
 
 /-- [iterator_for_each::nested]: loop 1:
     Source: 'tests/src/iterator_for_each.rs', lines 32:4-32:37
     Visibility: public -/
 @[rust_loop]
 def nested_loop1
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (l : Log)
-  (i1 : Std.U64) :
-  Result (Log × (Log → Log))
+  (i : core.slice.iter.Iter Std.U64) (log : Log) (base : Std.U64) :
+  Result Log
   := do
   loop
-    (fun (i2, back1, l1, i3) => nested_loop1.body i2 back1 l1 i3)
-    (i, back, l, i1)
+    (fun (i1, log1) => nested_loop1.body base i1 log1)
+    (i, log)
 
 /-- [iterator_for_each::nested]:
     Source: 'tests/src/iterator_for_each.rs', lines 29:0-33:1
@@ -226,99 +196,65 @@ def nested
   Result Log
   := do
   let i ← core.slice.Slice.iter xs
-  let (l, i1, back) ← nested_loop0 i (fun l1 => l1) log base
-  let i2 ← core.slice.Slice.iter ys
-  let (l1, back1) ← nested_loop1 i2 (fun l2 => l2) l i1
-  let l2 := back1 l1
-  ok (back l2)
-
-/-- [iterator_for_each::nested_loop::{closure}]
-    Source: 'tests/src/iterator_for_each.rs', lines 37:18-37:59 -/
-def nested_loop.closure := Log × Std.U64
-
-/-- [iterator_for_each::nested_loop::{impl core::ops::function::FnMut<(u64, &'_5 u64), ()> for iterator_for_each::nested_loop::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_mut]:
-    Source: 'tests/src/iterator_for_each.rs', lines 37:18-37:59 -/
-def
-  nested_loop.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-  (c : nested_loop.closure) (tupled_args : (Std.U64 × Std.U64)) :
-  Result (nested_loop.closure × (nested_loop.closure → nested_loop.closure))
-  := do
-  let (l, i) := c
-  let («at», x) := tupled_args
-  let i1 ← lift (i ^^^ «at»)
-  let l1 ← Log.put l i1 x
-  let back := fun c1 => let (l2, _) := c1
-                        (l2, i)
-  ok ((l1, i), back)
+  let log1 ← nested_loop0 i log base
+  let i1 ← core.slice.Slice.iter ys
+  nested_loop1 i1 log1 base
 
 /-- [iterator_for_each::nested_loop]: loop body 0:
     Source: 'tests/src/iterator_for_each.rs', lines 38:4-40:5
     Visibility: public -/
 @[rust_loop_body]
 def nested_loop_loop0.body
-  (iter : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (Log → Log) × Log
-    × Std.U64) (Log × Std.U64 × (Log → Log)))
+  (base : Std.U64) (iter : core.slice.iter.Iter Std.U64) (log : Log) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Log) Log)
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (log, base, back))
+  | none => ok (done log)
   | some x =>
-    let (put, call_mut_back) ←
-      nested_loop.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-        (log, base) (0#u64, x)
-    let (l, i) := put
-    ok (cont (iter1, fun l1 => let (l2, _) := call_mut_back (l1, i)
-                               back l2, l, i))
+    let i ← lift (base ^^^ 0#u64)
+    let log1 ← Log.put log i x
+    ok (cont (iter1, log1))
 
 /-- [iterator_for_each::nested_loop]: loop 0:
     Source: 'tests/src/iterator_for_each.rs', lines 38:4-40:5
     Visibility: public -/
 @[rust_loop]
 def nested_loop_loop0
-  (iter : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
-  Result (Log × Std.U64 × (Log → Log))
+  (iter : core.slice.iter.Iter Std.U64) (log : Log) (base : Std.U64) :
+  Result Log
   := do
   loop
-    (fun (iter1, back1, log1, base1) => nested_loop_loop0.body iter1 back1 log1
-      base1)
-    (iter, back, log, base)
+    (fun (iter1, log1) => nested_loop_loop0.body base iter1 log1)
+    (iter, log)
 
 /-- [iterator_for_each::nested_loop]: loop body 1:
     Source: 'tests/src/iterator_for_each.rs', lines 41:4-43:5
     Visibility: public -/
 @[rust_loop_body]
 def nested_loop_loop1.body
-  (iter : core.slice.iter.Iter Std.U64) (back : Log → Log) (l : Log)
-  (i : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (Log → Log) × Log
-    × Std.U64) (Log × (Log → Log)))
+  (base : Std.U64) (iter : core.slice.iter.Iter Std.U64) (log : Log) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Log) Log)
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (l, back))
+  | none => ok (done log)
   | some x =>
-    let (put, call_mut_back) ←
-      nested_loop.closure.Insts.CoreOpsFunctionFnMutPairU64Shared5U64Tuple.call_mut
-        (l, i) (1#u64, x)
-    let (l1, i1) := put
-    ok (cont (iter1, fun l2 => let (l3, _) := call_mut_back (l2, i1)
-                               back l3, l1, i1))
+    let i ← lift (base ^^^ 1#u64)
+    let log1 ← Log.put log i x
+    ok (cont (iter1, log1))
 
 /-- [iterator_for_each::nested_loop]: loop 1:
     Source: 'tests/src/iterator_for_each.rs', lines 41:4-43:5
     Visibility: public -/
 @[rust_loop]
 def nested_loop_loop1
-  (iter : core.slice.iter.Iter Std.U64) (back : Log → Log) (l : Log)
-  (i : Std.U64) :
-  Result (Log × (Log → Log))
+  (iter : core.slice.iter.Iter Std.U64) (log : Log) (base : Std.U64) :
+  Result Log
   := do
   loop
-    (fun (iter1, back1, l1, i1) => nested_loop_loop1.body iter1 back1 l1 i1)
-    (iter, back, l, i)
+    (fun (iter1, log1) => nested_loop_loop1.body base iter1 log1)
+    (iter, log)
 
 /-- [iterator_for_each::nested_loop]:
     Source: 'tests/src/iterator_for_each.rs', lines 36:0-44:1
@@ -328,28 +264,9 @@ def nested_loop
   Result Log
   := do
   let iter ← core.slice.Slice.iter xs
-  let (l, i, back) ← nested_loop_loop0 iter (fun l1 => l1) log base
+  let log1 ← nested_loop_loop0 iter log base
   let iter1 ← core.slice.Slice.iter ys
-  let (l1, back1) ← nested_loop_loop1 iter1 (fun l2 => l2) l i
-  let l2 := back1 l1
-  ok (back l2)
-
-/-- [iterator_for_each::adapters::{closure}]
-    Source: 'tests/src/iterator_for_each.rs', lines 48:18-48:59 -/
-@[reducible]
-def adapters.closure := Log
-
-/-- [iterator_for_each::adapters::{impl core::ops::function::FnMut<(usize, u64), ()> for iterator_for_each::adapters::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'tests/src/iterator_for_each.rs', lines 48:18-48:59 -/
-def adapters.closure.Insts.CoreOpsFunctionFnMutPairUsizeU64Tuple.call_mut
-  (c : adapters.closure) (tupled_args : (Std.Usize × Std.U64)) :
-  Result (adapters.closure × (adapters.closure → adapters.closure))
-  := do
-  let («at», x) := tupled_args
-  let i ← lift (UScalar.cast .U64 «at»)
-  let l ← Log.put c i x
-  let back := fun c1 => c1
-  ok (l, back)
+  nested_loop_loop1 iter1 log1 base
 
 /-- [iterator_for_each::adapters]: loop body 0:
     Source: 'tests/src/iterator_for_each.rs', lines 49:4-49:55
@@ -357,22 +274,20 @@ def adapters.closure.Insts.CoreOpsFunctionFnMutPairUsizeU64Tuple.call_mut
 @[rust_loop_body]
 def adapters_loop0.body
   (e : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U64))
-  (back : Log → Log) (log : Log) :
+  (log : Log) :
   Result (ControlFlow ((core.iter.adapters.enumerate.Enumerate
-    (core.slice.iter.Iter Std.U64)) × (Log → Log) × Log) (Log × (Log →
-    Log)))
+    (core.slice.iter.Iter Std.U64)) × Log) Log)
   := do
   let (o, e1) ←
     core.iter.adapters.enumerate.IteratorEnumerate.next
       (core.iter.traits.iterator.IteratorSliceIter Std.U64) e
   match o with
-  | none => ok (done (log, back))
+  | none => ok (done log)
   | some p =>
-    let (put, call_mut_back) ←
-      adapters.closure.Insts.CoreOpsFunctionFnMutPairUsizeU64Tuple.call_mut log
-        p
-    ok (cont (e1, fun l => let l1 := call_mut_back l
-                           back l1, put))
+    let (i, x) := p
+    let i1 ← lift (UScalar.cast .U64 i)
+    let log1 ← Log.put log i1 x
+    ok (cont (e1, log1))
 
 /-- [iterator_for_each::adapters]: loop 0:
     Source: 'tests/src/iterator_for_each.rs', lines 49:4-49:55
@@ -380,12 +295,12 @@ def adapters_loop0.body
 @[rust_loop]
 def adapters_loop0
   (e : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U64))
-  (back : Log → Log) (log : Log) :
-  Result (Log × (Log → Log))
+  (log : Log) :
+  Result Log
   := do
   loop
-    (fun (e1, back1, log1) => adapters_loop0.body e1 back1 log1)
-    (e, back, log)
+    (fun (e1, log1) => adapters_loop0.body e1 log1)
+    (e, log)
 
 /-- [iterator_for_each::adapters]: loop body 1:
     Source: 'tests/src/iterator_for_each.rs', lines 50:4-50:63
@@ -393,25 +308,22 @@ def adapters_loop0
 @[rust_loop_body]
 def adapters_loop1.body
   (z : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U64)
-  (core.slice.iter.Iter Std.U64)) (back : Log → Log) (l : Log) :
+  (core.slice.iter.Iter Std.U64)) (log : Log) :
   Result (ControlFlow ((core.iter.adapters.zip.Zip (core.slice.iter.Iter
-    Std.U64) (core.slice.iter.Iter Std.U64)) × (Log → Log) × Log) (Log ×
-    (Log → Log)))
+    Std.U64) (core.slice.iter.Iter Std.U64)) × Log) Log)
   := do
   let (o, z1) ←
     core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
       (core.iter.traits.iterator.IteratorSliceIter Std.U64)
       (core.iter.traits.iterator.IteratorSliceIter Std.U64) z
   match o with
-  | none => ok (done (l, back))
+  | none => ok (done log)
   | some p =>
     let (x, y) := p
-    let i ← lift (x ^^^ y)
-    let (put, call_mut_back) ←
-      adapters.closure.Insts.CoreOpsFunctionFnMutPairUsizeU64Tuple.call_mut l
-        (9#usize, i)
-    ok (cont (z1, fun l1 => let l2 := call_mut_back l1
-                            back l2, put))
+    let x1 ← lift (x ^^^ y)
+    let i ← lift (UScalar.cast .U64 9#usize)
+    let log1 ← Log.put log i x1
+    ok (cont (z1, log1))
 
 /-- [iterator_for_each::adapters]: loop 1:
     Source: 'tests/src/iterator_for_each.rs', lines 50:4-50:63
@@ -419,12 +331,12 @@ def adapters_loop1.body
 @[rust_loop]
 def adapters_loop1
   (z : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U64)
-  (core.slice.iter.Iter Std.U64)) (back : Log → Log) (l : Log) :
-  Result (Log × (Log → Log))
+  (core.slice.iter.Iter Std.U64)) (log : Log) :
+  Result Log
   := do
   loop
-    (fun (z1, back1, l1) => adapters_loop1.body z1 back1 l1)
-    (z, back, l)
+    (fun (z1, log1) => adapters_loop1.body z1 log1)
+    (z, log)
 
 /-- [iterator_for_each::adapters]:
     Source: 'tests/src/iterator_for_each.rs', lines 47:0-51:1
@@ -435,7 +347,7 @@ def adapters
   let e ←
     core.iter.traits.iterator.Iterator.enumerate.trait_default
       (core.iter.traits.iterator.IteratorSliceIter Std.U64) i
-  let (l, back) ← adapters_loop0 e (fun l1 => l1) log
+  let log1 ← adapters_loop0 e log
   let i1 ← core.slice.Slice.iter xs
   let i2 ← core.slice.Slice.iter ys
   let z ←
@@ -443,9 +355,7 @@ def adapters
       (core.iter.traits.iterator.IteratorSliceIter Std.U64)
       (core.iter.traits.collect.IntoIterator.Blanket
       (core.iter.traits.iterator.IteratorSliceIter Std.U64)) i1 i2
-  let (l1, back1) ← adapters_loop1 z (fun l2 => l2) l
-  let l2 := back1 l1
-  ok (back l2)
+  adapters_loop1 z log1
 
 /-- [iterator_for_each::early_return]: loop body 1:
     Source: 'tests/src/iterator_for_each.rs', lines 60:8-67:5

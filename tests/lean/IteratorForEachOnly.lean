@@ -48,64 +48,40 @@ def Log.put (self : Log) («at» : Std.U64) (x : Std.U64) : Result Log := do
   let v ← alloc.vec.Vec.push self.rows («at», x)
   ok { rows := v }
 
-/-- [iterator_for_each_only::nested::{closure}]
-    Source: 'tests/src/iterator_for_each_only.rs', lines 18:18-18:59 -/
-def nested.closure := Log × Std.U64
-
-/-- [iterator_for_each_only::nested::{impl core::ops::function::FnMut<(u64, &'_4 u64), ()> for iterator_for_each_only::nested::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'tests/src/iterator_for_each_only.rs', lines 18:18-18:59 -/
-def nested.closure.Insts.CoreOpsFunctionFnMutPairU64Shared4U64Tuple.call_mut
-  (c : nested.closure) (tupled_args : (Std.U64 × Std.U64)) :
-  Result (nested.closure × (nested.closure → nested.closure))
-  := do
-  let (l, i) := c
-  let («at», x) := tupled_args
-  let i1 ← lift (i ^^^ «at»)
-  let l1 ← Log.put l i1 x
-  let back := fun c1 => let (l2, _) := c1
-                        (l2, i)
-  ok ((l1, i), back)
-
 /-- [iterator_for_each_only::nested]: loop body 0:
     Source: 'tests/src/iterator_for_each_only.rs', lines 19:4-19:37
     Visibility: public -/
 @[rust_loop_body]
 def nested_loop.body
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (Log → Log) × Log
-    × Std.U64) Log)
+  (base : Std.U64) (i : core.slice.iter.Iter Std.U64) (log : Log) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Log) Log)
   := do
   let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
   match o with
-  | none => ok (done (back log))
+  | none => ok (done log)
   | some tupled_args =>
-    let (put, call_mut_back) ←
-      nested.closure.Insts.CoreOpsFunctionFnMutPairU64Shared4U64Tuple.call_mut
-        (log, base) (1#u64, tupled_args)
-    let (l, i2) := put
-    ok (cont (i1, fun l1 => let (l2, _) := call_mut_back (l1, i2)
-                            back l2, l, i2))
+    let i2 ← lift (base ^^^ 1#u64)
+    let log1 ← Log.put log i2 tupled_args
+    ok (cont (i1, log1))
 
 /-- [iterator_for_each_only::nested]: loop 0:
     Source: 'tests/src/iterator_for_each_only.rs', lines 19:4-19:37
     Visibility: public -/
 @[rust_loop]
 def nested_loop
-  (i : core.slice.iter.Iter Std.U64) (back : Log → Log) (log : Log)
-  (base : Std.U64) :
+  (i : core.slice.iter.Iter Std.U64) (log : Log) (base : Std.U64) :
   Result Log
   := do
   loop
-    (fun (i1, back1, log1, base1) => nested_loop.body i1 back1 log1 base1)
-    (i, back, log, base)
+    (fun (i1, log1) => nested_loop.body base i1 log1)
+    (i, log)
 
 /-- [iterator_for_each_only::nested]:
     Source: 'tests/src/iterator_for_each_only.rs', lines 17:0-20:1
     Visibility: public -/
 def nested (log : Log) (base : Std.U64) (xs : Slice Std.U64) : Result Log := do
   let i ← core.slice.Slice.iter xs
-  nested_loop i (fun l => l) log base
+  nested_loop i log base
 
 /-- [iterator_for_each_only::clear]: loop body 0:
     Source: 'tests/src/iterator_for_each_only.rs', lines 23:4-23:38
