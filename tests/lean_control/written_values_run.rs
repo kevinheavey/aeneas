@@ -1,0 +1,39 @@
+//! Run the functions of `written_values.rs` and print what they leave.
+mod written_values;
+use written_values::{flat, table};
+
+fn run_table(name: &str, f: fn(&mut [&mut [u64]])) {
+    let mut rows = vec![vec![1, 2, 3], vec![4, 5, 6], vec![6, 7, 8, 9]];
+    let mut table: Vec<&mut [u64]> = rows.iter_mut().map(|row| row.as_mut_slice()).collect();
+    f(&mut table);
+    println!("table.{name} {rows:?}");
+}
+
+fn run_flat(name: &str, f: fn(&mut Vec<u64>)) {
+    let mut values = vec![1, 2, 3, 4, 5];
+    f(&mut values);
+    println!("flat.{name} {values:?}");
+}
+
+fn main() {
+    run_table("index", table::index);
+    run_table("index_loop", table::index_loop);
+    run_table("nested_loops", table::nested_loops);
+    run_table("early_exit", table::early_exit);
+    run_table("enumerate", table::enumerate);
+    run_table("zip", table::zip);
+    run_table("zip_short", table::zip_short);
+    run_table("returned_row", table::returned_row);
+    run_table("get_mut", table::get_mut);
+    run_table("through_trait", table::through_trait);
+    run_table("method", table::method);
+    run_flat("zip", flat::zip);
+    run_flat("loops_in_a_row", flat::loops_in_a_row);
+    run_flat("struct_loops", flat::struct_loops);
+    run_flat("matched", flat::matched);
+    run_flat("slice_pattern", flat::slice_pattern);
+    run_flat("constructors", flat::constructors);
+    run_flat("closure_early_return", flat::closure_early_return);
+    run_flat("closure_by_value", flat::closure_by_value);
+    run_flat("nested_closures", flat::nested_closures);
+}
