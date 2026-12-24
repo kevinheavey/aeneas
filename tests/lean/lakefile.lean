@@ -38,6 +38,7 @@ package «tests» {}
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
 @[default_target] lean_lib ClosureBorrows
+@[default_target] lean_lib ClosureMutCaptures
 @[default_target] lean_lib Closures
 @[default_target] lean_lib Constants
 @[default_target] lean_lib ConstantsLean
@@ -227,3 +228,4 @@ package «tests» {}
 @[default_target] lean_lib IteratorTryFold
 @[default_target] lean_lib TotalItems
 @[default_target] lean_lib ClosurePairs
+@[default_target] lean_lib FunctionValueTypes
