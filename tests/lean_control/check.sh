@@ -191,6 +191,25 @@ fi
 cp SumProofs.lean "$tmp/out/"
 cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
 cd "$root/backends/lean"
+# Functions which move the borrows in a table: all of them have to be rejected.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/moved.llbc" -- \
+    --crate-name moved_borrows --crate-type lib --edition 2024 moved_borrows.rs
+if "$aeneas" -backend lean -strict-joins -no-progress-bar -dest "$tmp/moved" "$tmp/moved.llbc" \
+    >"$tmp/log" 2>&1; then
+    echo "Expected rejection of moved_borrows.rs" >&2
+    exit 1
+fi
+grep -A1 -F Error "$tmp/log" | sed -nE "s/^Source: '[^']*', lines ([0-9]+):.*/\1/p" >"$tmp/lines"
+awk -v errors="$tmp/lines" '
+    /^(pub )?fn / { if (name) end[name] = FNR; name = ""; }
+    /^pub fn / { name = $0; start[name] = FNR }
+    END {
+        if (name) end[name] = FNR + 1
+        while ((getline line < errors) > 0)
+            for (f in start) if (line + 0 >= start[f] && line + 0 < end[f]) found[f] = 1
+        for (f in start) if (!(f in found)) { print "Not rejected: " f; bad = 1 }
+        exit bad
+    }' moved_borrows.rs >&2
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"

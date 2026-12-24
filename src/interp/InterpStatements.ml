@@ -696,6 +696,51 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
       in
       (ctx, mk_tvalue_from_symbolic_value sval, ty, cc)
 
+(** A function which considers the borrows in a table as owned (see
+    {!OwnNestedBorrows}) can lend this table to a function which only reads it:
+    the value has type [&[T]] where the callee expects [&[&mut T]]. Adapt the
+    signature of the callee.
+
+    This is sound because the callee can only read the values behind its shared
+    borrow. In particular it can't get a borrow whose lifetime is the one of the
+    mutable borrows, only shorter ones. *)
+let own_borrows_of_shared_args (info : symbolic_fun_call_inst) (call : call)
+    (dest : place) : symbolic_fun_call_inst =
+  let sg = info.call_sig.item_binder_value in
+  let inst_sg = info.call_inst_sig in
+  let update_ty (actual : ty) (inst_ty : ty) (ty : ty) : ty * ty =
+    let actual = Subst.erase_regions actual in
+    let inst_ty' = ty_own_shared_nested_mut inst_ty in
+    if
+      actual <> Subst.erase_regions inst_ty
+      && actual = Subst.erase_regions inst_ty'
+    then (inst_ty', ty_own_shared_nested_mut ty)
+    else (inst_ty, ty)
+  in
+  let arg_ty = function
+    | Copy (p, _) | Move p | Read p -> p.ty
+    | Constant cv -> cv.ty
+  in
+  if List.length call.args <> List.length sg.inputs then info
+  else
+    let inst_inputs, inputs =
+      List.combine inst_sg.inputs sg.inputs
+      |> List.map2
+           (fun arg (inst_ty, ty) -> update_ty (arg_ty arg) inst_ty ty)
+           call.args
+      |> List.split
+    in
+    if inst_inputs = inst_sg.inputs then info
+    else
+      let inst_output, output = update_ty dest.ty inst_sg.output sg.output in
+      {
+        info with
+        call_sig =
+          { info.call_sig with item_binder_value = { sg with inputs; output } };
+        call_inst_sig =
+          { inst_sg with inputs = inst_inputs; output = inst_output };
+      }
+
 (** Evaluate a statement. *)
 let rec eval_statement (config : config) (st : statement) : stl_cm_fun =
  fun ctx ->
@@ -1363,6 +1408,7 @@ and eval_function_call_symbolic (config : config) (span : Meta.span)
         "function call:\n- call: " ^ call_to_string ctx call ^ "\n- fn_ptr : "
         ^ fn_ptr_to_string ctx func];
       let call_info = eval_function_call_symbolic_inst span func ctx in
+      let call_info = own_borrows_of_shared_args call_info call dest in
       [%ltrace
         "- call: " ^ call_to_string ctx call ^ "\n- call.generics:\n"
         ^ generic_args_to_string ctx call_info.call_generics

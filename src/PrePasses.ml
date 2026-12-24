@@ -3514,6 +3514,107 @@ let inline_mutable_dereferences (_ : crate) (f : fun_decl) : fun_decl =
   | StructuredBody b -> { f with body = StructuredBody (recover b) }
   | _ -> f
 
+(** Charon computes the metadata of a borrow like [&mut *x[i]] by indexing [x] a
+    second time:
+    {[
+      a = &mut ( *x );
+      b = index_mut(i, move a);
+      c = &( *x );
+      d = index(i, move c);
+      y = &mut ( ** b) with_metadata(read ( *d).metadata)
+    ]}
+    The shared borrow [c] would end the mutable borrow [b]. The interpreter
+    doesn't use the metadata of borrows, so remove it with the second call. The
+    first call already checks the index. *)
+let remove_metadata_calls (_ : crate) (f : fun_decl) : fun_decl =
+  let remove (body : _ gexpr_body) =
+    let uses = place_counts body.body in
+    let is_storage (st : statement) =
+      match st.kind with
+      | StorageLive _ | StorageDead _ | Nop -> true
+      | _ -> false
+    in
+    let rec next storage = function
+      | st :: rest when is_storage st -> next (st :: storage) rest
+      | st :: rest -> Some (List.rev storage, st, rest)
+      | [] -> None
+    in
+    let rec base_local (p : place) =
+      match p.kind with
+      | PlaceLocal id -> Some id
+      | PlaceProjection (p, _) -> base_local p
+      | PlaceGlobal _ -> None
+    in
+    let used n id = uses id = Some n in
+    (* [previous] is the last call and the borrow that it consumed *)
+    let rec walk (previous : (place * operand * local_id) option)
+        (ss : statement list) =
+      match ss with
+      | [] -> []
+      | ({ kind = Assign ({ kind = PlaceLocal c; _ }, RvRef (x, kind, _)); _ }
+         as st)
+        :: rest -> (
+          let default () = st :: walk None rest in
+          match next [] rest with
+          | Some
+              ( live,
+                ({ kind = Call (call, { kind = PlaceLocal d; _ }, _); _ } as cst),
+                rest' ) -> (
+              match (call.args, kind, previous) with
+              | ( [ index; Move { kind = PlaceLocal c'; _ } ],
+                  BShared,
+                  Some (x', index', b) )
+                when c = c' && x.kind = x'.kind && index = index' && used 2 c
+                     && used 2 d -> (
+                  match next [] rest' with
+                  | Some
+                      ( live',
+                        ({
+                           kind =
+                             Assign
+                               ( y,
+                                 RvRef
+                                   ( z,
+                                     ((BMut | BTwoPhaseMut) as kind),
+                                     Read
+                                       ({
+                                          kind = PlaceProjection (_, PtrMetadata);
+                                          _;
+                                        } as meta) ) );
+                           _;
+                         } as user),
+                        rest'' )
+                    when base_local meta = Some d && base_local z = Some b ->
+                      let kind =
+                        Assign (y, RvRef (z, kind, Constant mk_unit_const))
+                      in
+                      live @ live' @ ({ user with kind } :: walk None rest'')
+                  | _ -> default ())
+              | ( [ index; Move { kind = PlaceLocal c'; _ } ],
+                  (BMut | BTwoPhaseMut),
+                  _ )
+                when c = c' ->
+                  st :: (live @ (cst :: walk (Some (x, index, d)) rest'))
+              | _ -> default ())
+          | _ -> default ())
+      | st :: rest when is_storage st -> st :: walk previous rest
+      | st :: rest -> st :: walk None rest
+    in
+    let visitor =
+      object
+        inherit [_] map_statement as super
+
+        method! visit_block env block =
+          let block = super#visit_block env block in
+          { block with statements = walk None block.statements }
+      end
+    in
+    { body with body = visitor#visit_block () body.body }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (remove b) }
+  | _ -> f
+
 (** With [--consts values], Charon can expose a string literal as a reference to
     a promoted static byte array, via a pair of temporary raw pointers. Recover
     the original string only for this closed expression. Require known immutable
@@ -7697,6 +7798,7 @@ let apply_passes (crate : crate) : crate =
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);
       ("inline_mutable_dereferences", inline_mutable_dereferences);
+      ("remove_metadata_calls", remove_metadata_calls);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);
@@ -7755,5 +7857,6 @@ let apply_passes (crate : crate) : crate =
   let crate = rename_type_vars crate in
   let crate = simplify_trait_calls crate in
   let crate = resolve_lifetime_assoc_types crate in
+  let crate = OwnNestedBorrows.own_nested_borrows crate in
   [%ltrace "After pre-passes:\n" ^ Print.crate_to_string crate ^ "\n"];
   crate

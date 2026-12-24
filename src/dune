@@ -93,6 +93,7 @@
   EmitJson
   Meta
   NameMatcher
+  OwnNestedBorrows
   Parallel
   PrePasses
   Print

@@ -779,3 +779,29 @@ let generic_args_only_regions (args : generic_args) : bool =
     between the lifetimes. *)
 let generic_params_only_regions (params : generic_params) : bool =
   { params with regions = []; outlives = [] } = empty_generic_params
+
+(** Replace the mutable borrows behind a shared borrow by the values they point
+    to: [&[&mut T]] becomes [&[T]]. One can only read the value behind a shared
+    borrow, so there is no difference. We use this to call functions with values
+    that {!OwnNestedBorrows} considers as owned. *)
+let ty_map_shared_nested_mut (update : ty -> ty) (ty : ty) : ty =
+  let visitor =
+    object (self)
+      inherit [_] map_ty as super
+
+      method! visit_ty shared ty =
+        match ty with
+        | TRef (r, ty, RShared) -> TRef (r, self#visit_ty true ty, RShared)
+        | TRef (r, ty, RMut) when shared ->
+            update (TRef (r, self#visit_ty shared ty, RMut))
+        | _ -> super#visit_ty shared ty
+    end
+  in
+  visitor#visit_ty false ty
+
+let ty_own_shared_nested_mut (ty : ty) : ty =
+  ty_map_shared_nested_mut
+    (function
+      | TRef (_, ty, _) -> ty
+      | ty -> ty)
+    ty
