@@ -320,11 +320,27 @@ let lean_builtin_types =
     mk_type "fearless_simd::generated::simd_types::u8x32" "FearlessSimd.Bytes32";
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 15 *)
     mk_type "fearless_simd::generated::sse2::Sse2" "FearlessSimd.Sse2";
+    (* file: "Aeneas/Std/HashMap.lean", line: 102 *)
+    mk_type "std::collections::hash::map::Entry" "std.collections.hash.map.Entry"
+      ~keep_params:(Some [ true; true; false ])
+      ~mut_regions:[ 0 ]
+      ~kind:
+        (KEnum [ ("Occupied", Some "Occupied"); ("Vacant", Some "Vacant") ]);
     (* file: "Aeneas/Std/HashMap.lean", line: 15 *)
     mk_type "std::collections::hash::map::HashMap"
       "std.collections.hash.map.HashMap"
       ~keep_params:(Some [ true; true; false; false ])
       ~kind:(KStruct [ ("entries", Some "entries") ]);
+    (* file: "Aeneas/Std/HashMap.lean", line: 89 *)
+    mk_type "std::collections::hash::map::OccupiedEntry"
+      "std.collections.hash.map.OccupiedEntry"
+      ~keep_params:(Some [ true; true; false ])
+      ~mut_regions:[ 0 ];
+    (* file: "Aeneas/Std/HashMap.lean", line: 96 *)
+    mk_type "std::collections::hash::map::VacantEntry"
+      "std.collections.hash.map.VacantEntry"
+      ~keep_params:(Some [ true; true; false ])
+      ~mut_regions:[ 0 ];
     (* file: "Aeneas/Std/HashSet.lean", line: 15 *)
     mk_type "std::collections::hash::set::HashSet"
       "std.collections.hash.set.HashSet"
@@ -3748,6 +3764,19 @@ let lean_builtin_funs =
       ~can_fail:false;
     (* file: "Aeneas/Std/FearlessSimd.lean", line: 58 *)
     mk_fun "fearless_simd::aeneas::words" "FearlessSimd.words";
+    (* file: "Aeneas/Std/HashMap.lean", line: 124 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::Entry<'a, @K, \
+       @V, @A>}::or_insert"
+      "std.collections.hash.map.Entry.or_insert"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/HashMap.lean", line: 112 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>}::entry"
+      "std.collections.hash.map.HashMap.entry"
+      ~keep_params:(Some [ true; true; false; false; false ])
+      ~keep_trait_clauses:(Some [ true; false; false ]);
     (* file: "Aeneas/Std/HashMap.lean", line: 45 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \

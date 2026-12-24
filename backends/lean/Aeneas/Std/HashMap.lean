@@ -76,4 +76,125 @@ theorem HashMap.get.spec [DecidableEq Q] (borrow : core.borrow.Borrow K Q)
       simp [search, get.1, same]
     · simp [search, get.1, compare, h, ih get.2]
 
+/-- The place of the first entry for a key. -/
+@[expose] def place (eq : core.cmp.Eq K) (q : K) : List (K × V) → Result (Option Nat)
+  | [] => ok none
+  | (k, _) :: entries => do
+    let found ← eq.partialEqInst.eq q k
+    if found then ok (some 0) else do
+      let n ← place eq q entries
+      ok (n.map (· + 1))
+
+/-- The entries of a map, and the place of the one for the key. -/
+@[rust_type "std::collections::hash::map::OccupiedEntry" (keepParams := [true, true, false])
+  (mutRegions := #[0]) (body := .opaque)]
+structure OccupiedEntry (K V : Type _) where
+  entries : List (K × V)
+  place : Nat
+
+/-- The entries of a map, and a key which has none. -/
+@[rust_type "std::collections::hash::map::VacantEntry" (keepParams := [true, true, false])
+  (mutRegions := #[0]) (body := .opaque)]
+structure VacantEntry (K V : Type _) where
+  entries : List (K × V)
+  key : K
+
+@[rust_type "std::collections::hash::map::Entry" (keepParams := [true, true, false])
+  (mutRegions := #[0])]
+inductive Entry (K V : Type _) where
+  | Occupied : OccupiedEntry K V → Entry K V
+  | Vacant : VacantEntry K V → Entry K V
+
+@[expose] def Entry.entries : Entry K V → List (K × V)
+  | .Occupied e => e.entries
+  | .Vacant e => e.entries
+
+@[expose, rust_fun
+  "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, @V, @S, @A>}::entry"
+  (keepParams := [true,true,false,false,false])
+  (keepTraitClauses := [true,false,false])]
+def HashMap.entry (eq : core.cmp.Eq K) (m : HashMap K V) (k : K) :
+    Result (Entry K V × (Entry K V → HashMap K V)) := do
+  let n ← place eq k m.entries
+  let e := match n with
+    | none => .Vacant ⟨m.entries, k⟩
+    | some n => .Occupied ⟨m.entries, n⟩
+  ok (e, fun e => ⟨e.entries⟩)
+
+@[expose, rust_fun
+  "std::collections::hash::map::{std::collections::hash::map::Entry<'a, @K, @V, @A>}::or_insert"
+  (keepParams := [true,true,false])]
+def Entry.or_insert (e : Entry K V) (v : V) : Result (V × (V → Entry K V)) :=
+  match e with
+  | .Vacant e => ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩)
+  | .Occupied e => match e.entries[e.place]? with
+    | none => fail .panic
+    | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)
+
+theorem place.spec [DecidableEq K] (eq : core.cmp.Eq K) (q : K) (entries : List (K × V))
+    (compare : ∀ x, eq.partialEqInst.eq q x = ok (decide (q = x))) :
+    place eq q entries = ok (entries.findIdx? (fun e => decide (q = e.1))) := by
+  induction entries with
+  | nil => simp [place]
+  | cons e entries ih =>
+    obtain ⟨k, v⟩ := e
+    have same := compare k
+    by_cases h : q = k
+    · subst h
+      simp only [decide_true] at same
+      simp [place, same, List.findIdx?_cons]
+    · simp [place, same, h, ih, List.findIdx?_cons]
+
+private theorem find_set [DecidableEq K] (q : K) (w : V) (k : K) :
+    ∀ (entries : List (K × V)) (n : Nat), entries.findIdx? (fun e => decide (q = e.1)) = some n →
+      ((entries.set n (q, w)).find? (fun e => decide (k = e.1))).map Prod.snd =
+        if k = q then some w else (entries.find? (fun e => decide (k = e.1))).map Prod.snd := by
+  intro entries
+  induction entries with
+  | nil => intro n h; simp at h
+  | cons e entries ih =>
+    intro n found
+    rw [List.findIdx?_cons] at found
+    by_cases h : q = e.1
+    · simp only [h, decide_true, ite_true, Option.some.injEq] at found
+      subst found
+      by_cases c : k = q
+      · simp [c]
+      · have c' : ¬k = e.1 := h ▸ c
+        simp [c, c']
+    · simp only [h, decide_false, Bool.false_eq_true, ite_false, Option.map_eq_some_iff] at found
+      obtain ⟨m, hm, rfl⟩ := found
+      simp only [List.set_cons_succ, List.find?_cons]
+      by_cases c : k = e.1
+      · have : ¬k = q := fun x => h (x ▸ c)
+        simp [c, show ¬e.1 = q from fun x => h x.symm]
+      · simp only [c, decide_false]
+        exact ih m hm
+
+/-- `entry` and then `or_insert`: the value that is already there, or the new
+one. What is written there is the value of the key from then on. -/
+theorem HashMap.entry_or_insert.spec [DecidableEq K] (eq : core.cmp.Eq K) (m : HashMap K V) (q : K) (v : V)
+    (compare : ∀ x, eq.partialEqInst.eq q x = ok (decide (q = x))) :
+    ∃ e put, m.entry eq q = ok (e, fun e => ⟨e.entries⟩) ∧
+      e.or_insert v = ok (((m.entries.find? (fun e => decide (q = e.1))).map Prod.snd).getD v, put) ∧
+      ∀ w k, ((put w).entries.find? (fun e => decide (k = e.1))).map Prod.snd =
+        if k = q then some w else (m.entries.find? (fun e => decide (k = e.1))).map Prod.snd := by
+  obtain ⟨entries⟩ := m
+  cases found : entries.findIdx? (fun e => decide (q = e.1)) with
+  | none =>
+    refine ⟨.Vacant ⟨entries, q⟩, fun v => .Occupied ⟨(q, v) :: entries, 0⟩, ?_, ?_, fun w k => ?_⟩
+    · simp [HashMap.entry, place.spec eq q entries compare, found]
+    · have none_ : entries.find? (fun e => decide (q = e.1)) = none := by simpa using found
+      simp [Entry.or_insert, none_]
+    · by_cases h : k = q <;> simp [Entry.entries, h]
+  | some n =>
+    obtain ⟨lt, here, before⟩ := List.findIdx?_eq_some_iff_getElem.1 found
+    have key : q = entries[n].1 := by simpa using here
+    have first : entries.find? (fun e => decide (q = e.1)) = some entries[n] :=
+      List.find?_eq_some_iff_getElem.2 ⟨here, n, lt, rfl, fun j hj => by simpa using before j hj⟩
+    refine ⟨.Occupied ⟨entries, n⟩, fun v => .Occupied ⟨entries.set n (q, v), n⟩, ?_, ?_, fun w k => ?_⟩
+    · simp [HashMap.entry, place.spec eq q entries compare, found]
+    · simp [Entry.or_insert, first, List.getElem?_eq_getElem lt, ← key]
+    · exact find_set q w k entries n found
+
 end Aeneas.Std.std.collections.hash.map
