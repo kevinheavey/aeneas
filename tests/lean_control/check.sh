@@ -190,6 +190,16 @@ if grep -nE '^axiom |^opaque |sorry' "$tmp/out"/Sum{Checked,Wrapping}.lean; then
 fi
 cp SumProofs.lean "$tmp/out/"
 cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
+# The MIR of a dependency has at most one dereference in a place.
+rustc --crate-type rlib --edition 2024 -Zalways-encode-mir -Zmir-opt-level=0 \
+    split_places.rs -o "$tmp/libsplit_places.rlib"
+"$charon" rustc --preset=aeneas --sysroot default --include 'split_places::_' \
+    --dest-file "$tmp/split_places_user.llbc" -- --crate-name split_places_user \
+    --crate-type lib --edition 2024 \
+    --extern "split_places=$tmp/libsplit_places.rlib" split_places_user.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
+    -dest "$tmp/out" "$tmp/split_places_user.llbc"
+cp SplitPlacesProofs.lean "$tmp/out/"
 # Functions which move the borrows in a table: all of them have to be rejected.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/moved.llbc" -- \
     --crate-name moved_borrows --crate-type lib --edition 2024 moved_borrows.rs
@@ -240,3 +250,5 @@ done
 "$lean" -DwarningAsError=true -o SumChecked.olean SumChecked.lean
 "$lean" -DwarningAsError=true -o SumWrapping.olean SumWrapping.lean
 "$lean" -DwarningAsError=true SumProofs.lean
+"$lean" -DwarningAsError=true -o SplitPlacesUser.olean SplitPlacesUser.lean
+"$lean" -DwarningAsError=true SplitPlacesProofs.lean
