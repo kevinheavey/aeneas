@@ -270,7 +270,10 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
         | Some (TTuple | TBox | TStr) -> (* No clauses for those *) ());
         (* Explore the generics *)
         explore_generics outer generics
-    | TArray _ | TSlice _ -> (* No clauses for those *) ()
+    | TArray (ty, _, _) | TSlice (ty, _) ->
+        (* No clauses for those, but the regions of the elements outlive the
+           ones of the borrows around the array or slice *)
+        explore_ty outer ty
     | TVar _ | TScalar _ | TNever -> ()
     | TRef (r, ty, _) ->
         (* Add the constraints for r *)
