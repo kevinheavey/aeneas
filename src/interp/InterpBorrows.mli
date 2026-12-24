@@ -98,6 +98,9 @@ val end_abs_set_no_synth :
 val promote_reserved_mut_borrow :
   config -> Meta.span -> loan_id -> shared_borrow_id -> cm_fun
 
+(** Return [true] if a symbolic value appears outside of the abstractions *)
+val concrete_symbolic_in_ctx : eval_ctx -> symbolic_value_id -> bool
+
 (** Drop the projections of values that have no mutable borrow, which only
     delay the end of shared loans. *)
 val drop_shared_projections :

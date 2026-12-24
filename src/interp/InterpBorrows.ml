@@ -2122,27 +2122,23 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             let value = ALoan (AMutLoan (pm, bid, ignored)) in
             push { value; ty }
         | AIgnoredMutLoan (opt_bid, child_av) ->
-            (* We don't support nested borrows for now *)
             [%cassert_recover] recoverable span
-              (not
-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
-              "Nested borrows are not supported yet";
+              (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
+              "Nested mutable borrows are not supported yet";
             [%sanity_check] span (opt_bid = None);
-            (* Simply explore the child *)
-            list_avalues 0 push_fail child_av
+            (* Loans below it are shared, so they stand on their own *)
+            list_avalues 0 push child_av
         | AEndedSharedLoan (sv, child_av) ->
-            (* We don't support nested borrows for now *)
             [%cassert_recover] recoverable span
-              (not
-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
-              "Nested borrows are not supported yet";
+              (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
+              "Nested mutable borrows are not supported yet";
             (* Explore the shared value *)
             (* Destructure the shared value *)
             let avl, _ =
               if destructure_shared_values then list_values sv else ([], sv)
             in
-            (* Explore the child *)
-            list_avalues 0 push_fail child_av;
+            (* Loans below it are shared, so they stand on their own *)
+            list_avalues 0 push child_av;
             (* Push the avalues introduced because we decomposed the inner loans
                in the shared value - see the ASharedLoan case *)
             List.iter push avl

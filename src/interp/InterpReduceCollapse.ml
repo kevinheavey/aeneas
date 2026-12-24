@@ -40,11 +40,27 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
           not (value_has_loans_or_borrows (Some span) ctx sv.value)
         then self#visit_AEndedSharedLoan env sv child
         else super#visit_ASharedLoan env pm bid sv child
+
+      (* The same for a symbolic value. Only do it for a value of one of the
+         joined contexts, because its marker can't stay. *)
+      method! visit_ASymbolic env pm aproj =
+        match aproj with
+        | AProjLoans { proj; consumed = []; borrows = [] }
+          when pm <> PNone
+               && (not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
+               && (not (InterpBorrows.concrete_symbolic_in_ctx ctx proj.sv_id))
+               && lookup_intersecting_aproj_borrows_opt span true env proj ctx
+                  = None ->
+            ASymbolic
+              ( PNone,
+                AEndedProjLoans
+                  { proj = proj.sv_id; consumed = []; borrows = [] } )
+        | _ -> super#visit_ASymbolic env pm aproj
     end
   in
   let update_abs (abs : abs) : abs =
     (* Only update the non-frozen abstractions *)
-    if abs.can_end then update_loans#visit_abs () abs else abs
+    if abs.can_end then update_loans#visit_abs abs.regions.owned abs else abs
   in
   let ctx = ctx_map_abs update_abs ctx in
 
