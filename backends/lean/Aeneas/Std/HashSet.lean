@@ -49,6 +49,15 @@ theorem HashSet.len.step_spec (s : HashSet T) (h : s.keys.length ≤ Usize.max) 
     s.len ⦃ n => n.val = s.keys.length ⦄ := by
   simp [len, h]
 
+/-- Rust keeps the key which is already in the set. -/
+@[expose, rust_fun
+  "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, @S, @A>}::insert"
+  (keepParams := [true,false,false,false])
+  (keepTraitClauses := [true,false,false])]
+def HashSet.insert (eq : core.cmp.Eq T) (s : HashSet T) (x : T) : Result (Bool × HashSet T) := do
+  let found ← search (core.borrow.Borrow.Blanket T) eq x s.keys
+  if found then ok (false, s) else ok (true, ⟨x :: s.keys⟩)
+
 theorem HashSet.contains.spec [DecidableEq Q] (borrow : core.borrow.Borrow T Q)
     (eq : core.cmp.Eq Q) (s : HashSet T) (q : Q) (key : T → Q)
     (get : ∀ x ∈ s.keys, borrow.borrow x = ok (key x))
@@ -63,5 +72,13 @@ theorem HashSet.contains.spec [DecidableEq Q] (borrow : core.borrow.Borrow T Q)
     by_cases h : key x = q
     · simp [search,get.1,compare,h]
     · simp [search,get.1,compare,h,Ne.symm h,ih get.2]
+
+theorem HashSet.insert.spec [DecidableEq T] (eq : core.cmp.Eq T) (s : HashSet T) (x : T)
+    (compare : ∀ y, eq.partialEqInst.eq y x = ok (decide (y = x))) :
+    s.insert eq x = ok (decide (x ∉ s.keys), if x ∈ s.keys then s else ⟨x :: s.keys⟩) := by
+  have found := HashSet.contains.spec (core.borrow.Borrow.Blanket T) eq s x id
+    (fun _ _ => rfl) compare
+  simp only [contains, List.map_id] at found
+  by_cases h : x ∈ s.keys <;> simp [insert, found, h]
 
 end Aeneas.Std.std.collections.hash.set

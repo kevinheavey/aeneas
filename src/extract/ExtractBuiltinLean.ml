@@ -3780,6 +3780,13 @@ let lean_builtin_funs =
        @S, @A>}::len"
       "std.collections.hash.set.HashSet.len"
       ~keep_params:(Some [ true; false; false ]);
+    (* file: "Aeneas/Std/HashSet.lean", line: 53 *)
+    mk_fun
+      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
+       @S, @A>}::insert"
+      "std.collections.hash.set.HashSet.insert"
+      ~keep_params:(Some [ true; false; false; false ])
+      ~keep_trait_clauses:(Some [ true; false; false ]);
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
