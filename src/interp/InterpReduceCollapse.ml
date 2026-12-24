@@ -252,8 +252,8 @@ let eliminate_shared_borrow_markers (span : Meta.span)
       (* We need to register the borrows out of which we eliminate the markers.
          For now, we can't register the addition of shared borrows at arbitrary
          positions. TODO: generalize. *)
-      let update_avalue (regions : region_set) (offset : int ref) (aid : abs_id)
-          (i : int) (av : tavalue) : tavalue =
+      let update_avalue (regions : region_set) (aid : abs_id) (i : int)
+          (av : tavalue) : tavalue =
         match av.value with
         | ABorrow (ASharedBorrow (pm, bid, sid)) ->
             let pm =
@@ -267,8 +267,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                 in
                 let _, ty, _ = ty_get_ref av.ty in
                 shared_borrows :=
-                  (aid, i + !offset, pm', Borrow bid, ty) :: !shared_borrows;
-                offset := !offset + 1;
+                  (aid, i, pm', Borrow bid, ty) :: !shared_borrows;
                 PNone)
               else pm
             in
@@ -289,9 +288,8 @@ let eliminate_shared_borrow_markers (span : Meta.span)
                   | PRight -> PLeft
                 in
                 shared_borrows :=
-                  (aid, i + !offset, pm', Proj (regions, proj), av.ty)
+                  (aid, i, pm', Proj (regions, proj), av.ty)
                   :: !shared_borrows;
-                offset := !offset + 1;
                 PNone)
               else pm
             in
@@ -310,7 +308,7 @@ let eliminate_shared_borrow_markers (span : Meta.span)
             {
               abs with
               avalues =
-                List.mapi (update_avalue regions (ref 0) abs.abs_id) abs.avalues;
+                List.mapi (update_avalue regions abs.abs_id) abs.avalues;
             }
         end
       in
