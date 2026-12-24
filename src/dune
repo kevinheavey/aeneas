@@ -93,6 +93,7 @@
   EmitJson
   Meta
   NameMatcher
+  NestedClosures
   OwnNestedBorrows
   Parallel
   PrePasses

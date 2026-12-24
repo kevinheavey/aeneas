@@ -451,3 +451,135 @@ let relate_closure_regions (crate : crate) : crate =
     if !changed then iterate crate else crate
   in
   iterate crate
+
+(** Remove the region parameters of closure types which no field uses.
+
+    The type of a closure has parameters for all the regions of the function
+    around it:
+    {[
+      fn f(x: &mut u32) { let mut g = || *x = 1; .. }
+      struct closure<'0, '1> { x: &'1 mut u32 }
+    ]}
+    Here ['0] is the region of the parameter [x] of [f]. A value of this type
+    doesn't borrow anything for ['0], but the interpreter would introduce a
+    region abstraction for it, which contains nothing and which it can't join
+    with the state at the beginning of a loop. We only need this for closures
+    with mutable borrows. *)
+let remove_unused_closure_regions (holds_mut_ref : type_decl -> bool)
+    (crate : crate) : crate =
+  (* For every region parameter: do we keep it? *)
+  let kept : bool list TypeDeclId.TreeMap.t =
+    TypeDecls.fold
+      (fun id (d : type_decl) kept ->
+        match (d.src, d.kind) with
+        | ClosureType _, Struct fields ->
+            let used = ref RegionId.Set.empty in
+            let visitor =
+              object
+                inherit [_] iter_ty
+
+                method! visit_RVar _ var =
+                  match var with
+                  | Free id -> used := RegionId.Set.add id !used
+                  | Bound _ -> ()
+              end
+            in
+            List.iter (fun (f : field) -> visitor#visit_ty () f.field_ty) fields;
+            let keep =
+              List.map
+                (fun (r : region_param) -> RegionId.Set.mem r.index !used)
+                d.generics.regions
+            in
+            if List.for_all Fun.id keep || not (holds_mut_ref d) then kept
+            else TypeDeclId.TreeMap.add id keep kept
+        | _ -> kept)
+      crate.type_decls TypeDeclId.TreeMap.empty
+  in
+  if TypeDeclId.TreeMap.is_empty kept then crate
+  else
+    let filter keep regions =
+      List.combine keep regions |> List.filter fst |> List.map snd
+    in
+    let visitor =
+      object
+        inherit [_] Charon.LlbcAstUtils.map_crate as super
+
+        method! visit_type_decl_ref env tref =
+          let tref =
+            match TypeDeclId.TreeMap.find_opt tref.id kept with
+            | Some keep
+              when tref.builtin = None
+                   && List.compare_lengths keep tref.generics.regions = 0 ->
+                let regions = filter keep tref.generics.regions in
+                { tref with generics = { tref.generics with regions } }
+            | _ -> tref
+          in
+          super#visit_type_decl_ref env tref
+
+        method! visit_type_decl env d =
+          let d =
+            match (TypeDeclId.TreeMap.find_opt d.def_id kept, d.kind) with
+            | Some keep, Struct fields ->
+                let params = filter keep d.generics.regions in
+                let ids = List.map (fun (r : region_param) -> r.index) params in
+                let new_id id =
+                  Option.map RegionId.of_int
+                    (List.find_index (fun id' -> id = id') ids)
+                in
+                let rename =
+                  object
+                    inherit [_] map_ty
+
+                    method! visit_RVar _ var =
+                      match var with
+                      | Free id -> (
+                          match new_id id with
+                          | Some id -> RVar (Free id)
+                          | None -> RVar var)
+                      | Bound _ -> RVar var
+                  end
+                in
+                let mentions_removed (pred : outlives_pred region_binder) =
+                  let r0, r1 = pred.binder_value in
+                  let removed = function
+                    | RVar (Free id) -> not (List.mem id ids)
+                    | _ -> false
+                  in
+                  removed r0 || removed r1
+                in
+                let regions =
+                  List.mapi
+                    (fun i (r : region_param) ->
+                      { r with index = RegionId.of_int i })
+                    params
+                in
+                let generics =
+                  {
+                    d.generics with
+                    regions;
+                    outlives =
+                      List.filter
+                        (fun p -> not (mentions_removed p))
+                        d.generics.outlives;
+                  }
+                in
+                let generics = rename#visit_generic_params () generics in
+                let fields =
+                  List.map
+                    (fun (f : field) ->
+                      { f with field_ty = rename#visit_ty () f.field_ty })
+                    fields
+                in
+                { d with generics; kind = Struct fields }
+            | _ -> d
+          in
+          super#visit_type_decl env d
+      end
+    in
+    {
+      crate with
+      type_decls = TypeDecls.map (visitor#visit_type_decl ()) crate.type_decls;
+      fun_decls = FunDecls.map (visitor#visit_fun_decl ()) crate.fun_decls;
+      trait_impls =
+        TraitImpls.map (visitor#visit_trait_impl ()) crate.trait_impls;
+    }
