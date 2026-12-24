@@ -1701,6 +1701,19 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
  fun ctx ->
   let bindings = ref [] in
 
+  (* Are all the borrows in the values of this type shared and 'static? They are
+     hidden in an ADT, for instance:
+     {[
+       enum Bytes { Fixed(&'static [u8]), Owned(Vec<u8>) }
+     ]}
+     A 'static loan never ends, and a shared borrow gives nothing back. We can
+     thus copy such a value without remembering where its borrows come from. *)
+  let only_static_borrows (ty : ty) : bool =
+    let infos = ctx.type_ctx.type_infos in
+    (not (ty_has_mut_borrows infos ty))
+    && not (ty_has_regions_in_pred infos (fun r -> r <> RStatic) ty)
+  in
+
   let rec copy_value (v : tvalue) : tvalue =
     match v.value with
     | VLiteral _ | VBottom -> v
@@ -1710,7 +1723,8 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
     | VBorrow _ | VLoan _ -> [%craise] span "Not implemented"
     | VSymbolic sv ->
         [%cassert] span
-          (not (symbolic_value_has_borrows (Some span) ctx sv))
+          ((not (symbolic_value_has_borrows (Some span) ctx sv))
+          || only_static_borrows sv.sv_ty)
           "Not implemented";
         let sv' =
           mk_fresh_symbolic_value_opt_span (Some span)
@@ -1748,7 +1762,9 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
                  separate in that case. *)
               [%cassert_recover] recoverable span
                 ((not (ty_has_erased_regions ty))
-                && not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
+                && ((not
+                       (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
+                   || only_static_borrows ty))
                 "Cannot split a shared loan containing nested borrows";
               let ref_ty = TRef (abs_pick_region span abs, ty, RShared) in
               let child = ValuesUtils.mk_aignored span ty None in

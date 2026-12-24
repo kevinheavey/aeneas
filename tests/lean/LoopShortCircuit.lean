@@ -199,213 +199,180 @@ def extend_loop.body
   | none => ok (done segments)
   | some p =>
     let (pos, x) := p
-    let (segments1, iter2, b1, b2) ←
-      if x.flags = skip
-      then ok (segments, iter1, false, false)
-      else
-        do
-        let (iter3, b3) ←
-          if a
-          then ok (iter1, false)
-          else
-            if b
-            then
-              do
-              let i ← lift (x.flags &&& 2#u64)
-              let b4 : Bool ← if i = 0#u64
-                                then ok true
-                                else ok false
-              ok (iter1, b4)
-            else ok (iter1, false)
-        let (v, b4) ←
-          if b3
-          then ok (segments, false)
-          else
+    if x.flags = skip
+    then ok (cont (iter1, segments))
+    else
+      let (iter2, b1) ←
+        if a
+        then ok (iter1, false)
+        else
+          if b
+          then
             do
-            let b5 : Bool ←
-              if c
-              then
-                let i := alloc.vec.Vec.len x.name
-                if i = 0#usize
-                then ok true
-                else ok false
-              else ok false
-            let b6 : Bool ← if b5
+            let i ← lift (x.flags &&& 2#u64)
+            let b2 : Bool ← if i = 0#u64
                               then ok true
                               else ok false
-            if b6
-            then ok (segments, false)
+            ok (iter1, b2)
+          else ok (iter1, false)
+      if b1
+      then ok (cont (iter2, segments))
+      else
+        let b2 : Bool ←
+          if c
+          then
+            let i := alloc.vec.Vec.len x.name
+            if i = 0#usize
+            then ok true
+            else ok false
+          else ok false
+        if b2
+        then ok (cont (iter2, segments))
+        else
+          let b3 : Bool ←
+            if a
+            then if b
+                 then ok true
+                 else ok false
+            else ok false
+          let b4 : Bool ←
+            if b3
+            then ok false
             else
-              let b7 : Bool ←
+              if c
+              then
+                do
+                let i ← lift (x.flags &&& 4#u64)
+                if i != 0#u64
+                then
+                  let i1 ← lift (x.flags &&& 8#u64)
+                  if i1 != 0#u64
+                  then ok false
+                  else
+                    let s ← alloc.vec.Vec.as_slice alloc.alloc.Global x.name
+                    let b5 ← is_short s
+                    if b5
+                    then ok false
+                    else ok true
+                else ok true
+              else ok true
+          let flags ← if b4
+                        then ok 1#u32
+                        else ok (1#u32 ||| 2#u32)
+          let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut segments)
+          let (o1, last_mut_back) ← core.slice.Slice.last_mut s
+          let (s1, b5) ←
+            match o1 with
+            | none => let s2 := last_mut_back none
+                      ok (s2, false)
+            | some seg =>
+              do
+              let (seg1, b6) ←
                 if a
-                then if b
-                     then ok true
-                     else ok false
-                else ok false
-              let b8 : Bool ←
-                if b7
-                then ok false
+                then ok (seg, false)
                 else
                   do
-                  let (b9, b10) ←
-                    if c
-                    then
-                      do
-                      let i ← lift (x.flags &&& 4#u64)
-                      if i != 0#u64
-                      then
-                        let i1 ← lift (x.flags &&& 8#u64)
-                        if i1 != 0#u64
-                        then ok (false, false)
-                        else
-                          let s ←
-                            alloc.vec.Vec.as_slice alloc.alloc.Global x.name
-                          let b11 ← is_short s
-                          if b11
-                          then ok (false, false)
-                          else ok (true, true)
-                      else ok (true, true)
-                    else ok (true, true)
-                  if b10
-                  then ok b9
-                  else ok false
-              let b9 : Bool ← if b8
-                                then ok true
-                                else ok false
-              let flags ← if b9
-                            then ok 1#u32
-                            else ok (1#u32 ||| 2#u32)
-              let (s, deref_mut_back) ←
-                lift (alloc.vec.Vec.deref_mut segments)
-              let (o1, last_mut_back) ← core.slice.Slice.last_mut s
-              let (s1, b10) ←
-                match o1 with
-                | none => let s2 := last_mut_back none
-                          ok (s2, false)
-                | some seg =>
-                  do
-                  let (seg1, b11, b12) ←
-                    if a
-                    then ok (seg, false, false)
-                    else
-                      do
-                      let (b13, b14) ←
-                        if seg.flags = flags
-                        then ok (false, false)
-                        else
-                          do
-                          let b15 : Bool ←
-                            if b
-                            then ok false
-                            else
-                              if c
-                              then
-                                do
-                                let i ← lift (seg.flags &&& 2#u32)
-                                if i != 0#u32
-                                then
-                                  let i1 ← lift (flags &&& 2#u32)
-                                  if i1 != 0#u32
-                                  then ok true
-                                  else
-                                    let s2 ←
-                                      alloc.vec.Vec.as_slice alloc.alloc.Global
-                                        x.name
-                                    let b16 ← is_short s2
-                                    if b16
-                                    then
-                                      let i2 ← lift (x.flags &&& 4#u64)
-                                      if i2 = 0#u64
-                                      then ok true
-                                      else ok false
-                                    else ok false
-                                else ok false
-                              else ok false
-                          if b15
-                          then ok (false, true)
-                          else
-                            if c
-                            then ok (true, true)
-                            else
-                              let (b16, b17) ←
-                                if b
-                                then
-                                  if flags != 3#u32
-                                  then
-                                    if pos != 3#usize
-                                    then ok (false, false)
-                                    else ok (true, true)
-                                  else ok (true, true)
-                                else ok (false, false)
-                              if b17
-                              then ok (b16, true)
-                              else
-                                let i ← lift (flags ||| 4#u32)
-                                if i = 5#u32
-                                then ok (b16, false)
-                                else ok (true, true)
-                      ok (seg, b13, b14)
-                  let b13 : Bool ← if b12
-                                     then ok b11
-                                     else ok false
-                  let b14 : Bool ← if b13
-                                     then ok true
-                                     else ok false
-                  let b15 : Bool ←
-                    if b14
+                  let b7 : Bool ←
+                    if seg.flags = flags
                     then ok false
                     else
                       do
-                      let b16 : Bool ←
-                        if c
-                        then
-                          if b
+                      let b8 : Bool ←
+                        if b
+                        then ok false
+                        else
+                          if c
                           then
-                            if x.flags != 7#u64
-                            then ok false
-                            else if a
-                                 then ok false
-                                 else ok true
-                          else if a
-                               then ok false
-                               else ok true
-                        else ok false
-                      let b17 : Bool ← if b16
-                                         then ok true
-                                         else ok false
-                      if b17
+                            do
+                            let i ← lift (seg.flags &&& 2#u32)
+                            if i != 0#u32
+                            then
+                              let i1 ← lift (flags &&& 2#u32)
+                              if i1 != 0#u32
+                              then ok true
+                              else
+                                let s2 ←
+                                  alloc.vec.Vec.as_slice alloc.alloc.Global
+                                    x.name
+                                let b9 ← is_short s2
+                                if b9
+                                then
+                                  let i2 ← lift (x.flags &&& 4#u64)
+                                  if i2 = 0#u64
+                                  then ok true
+                                  else ok false
+                                else ok false
+                            else ok false
+                          else ok false
+                      if b8
                       then ok false
                       else
-                        let (b18, b19) ←
-                          if x.flags != 9#u64
-                          then ok (true, true)
-                          else ok (false, false)
-                        if b19
-                        then ok b18
-                        else ok false
-                  let s2 ←
-                    if b15
+                        if c
+                        then ok true
+                        else
+                          let b9 : Bool ←
+                            if b
+                            then
+                              if flags != 3#u32
+                              then if pos != 3#usize
+                                   then ok false
+                                   else ok true
+                              else ok true
+                            else ok false
+                          if b9
+                          then ok true
+                          else
+                            let i ← lift (flags ||| 4#u32)
+                            if i = 5#u32
+                            then ok false
+                            else ok true
+                  ok (seg, b7)
+              let (s2, b7) ←
+                if b6
+                then let s3 := last_mut_back (some seg1)
+                     ok (s3, false)
+                else
+                  do
+                  let b8 : Bool ←
+                    if c
                     then
                       do
+                      let b9 : Bool ←
+                        if b
+                        then if x.flags != 7#u64
+                             then ok true
+                             else ok false
+                        else ok false
+                      if b9
+                      then ok false
+                      else if a
+                           then ok false
+                           else ok true
+                    else ok false
+                  if b8
+                  then let s3 := last_mut_back (some seg1)
+                       ok (s3, false)
+                  else
+                    if x.flags != 9#u64
+                    then
                       let i ← lift (seg1.flags ||| flags)
-                      ok (last_mut_back (some { last := pos, flags := i }))
-                    else ok (last_mut_back (some seg1))
-                  ok (s2, b15)
-              let v1 ←
-                if b10
-                then ok (deref_mut_back s1)
-                else
-                  let segments2 := deref_mut_back s1
-                  alloc.vec.Vec.push segments2 ({ last := pos, flags } :
-                    Segment)
-              ok (v1, true)
-        ok (v, iter3, b4, true)
-    let b3 : Bool ← if b2
-                      then ok b1
-                      else ok false
-    if b3
-    then ok (cont (iter2, segments1))
-    else ok (cont (iter2, segments1))
+                      let s3 :=
+                        last_mut_back (some { last := pos, flags := i })
+                      ok (s3, true)
+                    else let s3 := last_mut_back (some seg1)
+                         ok (s3, false)
+              let b8 : Bool ← if b7
+                                then ok true
+                                else ok false
+              ok (s2, b8)
+          if b5
+          then let segments1 := deref_mut_back s1
+               ok (cont (iter2, segments1))
+          else
+            let segments1 := deref_mut_back s1
+            let segments2 ←
+              alloc.vec.Vec.push segments1 ({ last := pos, flags } : Segment)
+            ok (cont (iter2, segments2))
 
 /-- [loop_short_circuit::extend]: loop 0:
     Source: 'tests/src/loop_short_circuit.rs', lines 1:0-75:5
