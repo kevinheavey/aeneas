@@ -84,6 +84,17 @@ pub mod table {
         fill(t, &[(0, 1), (2, 3), (1, 0)]);
         t.set(0, 0, 7);
     }
+    pub fn skipped_rows(t: Table) {
+        for row in t.iter_mut() {
+            if row[0] == 4 {
+                continue;
+            }
+            row[1] = 100;
+            if row.len() > 3 {
+                row[3] = 101;
+            }
+        }
+    }
     pub struct Shape {
         width: usize,
     }
@@ -212,5 +223,169 @@ pub mod flat {
         each(3, |i| twice(i));
         add(4);
         v.push(count);
+    }
+    /// Loops that skip the rest of their body
+    pub fn skipped(v: &mut Vec<u64>) {
+        for i in 0..v.len() {
+            if v[i] == 2 {
+                continue;
+            }
+            if v[i] == 4 {
+                v[0] += 1;
+                continue;
+            }
+            v[i] += 10;
+            if i > 1 {
+                v[1] += 1;
+            }
+        }
+    }
+    pub fn question(v: &mut Vec<u64>) {
+        fn run(v: &mut [u64]) -> Option<()> {
+            for i in 0..9 {
+                let x = v.get_mut(i)?;
+                if *x == 3 {
+                    continue;
+                }
+                *x += 10;
+            }
+            Some(())
+        }
+        if run(v).is_none() {
+            v.push(7);
+        }
+    }
+    /// Arms that write to different places, and leave the loop or not
+    pub fn arms(v: &mut Vec<u64>) {
+        let mut last = 0;
+        for i in 0..5 {
+            match v[i] {
+                1 => v[1] = 3,
+                3 => {
+                    v[0] += 5;
+                    last = i as u64;
+                }
+                4 => {
+                    v[4] = 8;
+                    break;
+                }
+                _ => v[2] = 0,
+            }
+            v[i] += 20;
+        }
+        v.push(last);
+    }
+    /// A vector of mutable borrows
+    pub fn pieces(v: &mut Vec<u64>) {
+        let mut pieces: Vec<&mut [u64]> = Vec::new();
+        let (a, rest) = v.split_at_mut(1);
+        let (b, c) = rest.split_at_mut(2);
+        pieces.push(a);
+        pieces.push(b);
+        pieces.push(c);
+        if let Some(piece) = pieces.pop() {
+            piece[1] = 100;
+        }
+        for piece in pieces {
+            piece[0] += 50;
+        }
+    }
+    pub fn pieces_in_loop(v: &mut Vec<u64>) {
+        let mut rest: &mut [u64] = v;
+        let mut pieces: Vec<&mut [u64]> = Vec::new();
+        while rest.len() > 1 {
+            let (a, b) = std::mem::take(&mut rest).split_at_mut(2);
+            pieces.push(a);
+            rest = b;
+        }
+        rest[0] = 9;
+        for piece in pieces {
+            piece[1] = piece[0] + 40;
+        }
+    }
+    pub struct Run<'a> {
+        at: usize,
+        slots: &'a mut [u64],
+    }
+    pub fn runs(v: &mut Vec<u64>) {
+        let (a, b) = v.split_at_mut(3);
+        let mut runs = Vec::new();
+        runs.push(Run { at: 2, slots: a });
+        runs.push(Run { at: 0, slots: b });
+        for run in runs {
+            run.slots[run.at] = 60 + run.at as u64;
+        }
+    }
+    /// A closure that the loop calls, with several captures
+    pub fn local_closure(v: &mut Vec<u64>) {
+        let mut sum = 0;
+        let mut at = 4;
+        let mut put = |x: u64| {
+            if x == 40 {
+                return false;
+            }
+            v[at] += x;
+            sum += x;
+            at -= 1;
+            true
+        };
+        put(1);
+        for x in [10, 20, 40, 80] {
+            if !put(x) {
+                break;
+            }
+        }
+        put(2);
+        v.push(sum);
+        v.push(at as u64);
+    }
+    pub fn optional(v: &mut Vec<u64>) {
+        let mut some = Some(v.clone());
+        if let Some(slots) = some.as_deref_mut() {
+            slots[3] = 70;
+        }
+        if let Some(slots) = some {
+            v[0] = slots[3] + slots[4];
+        }
+    }
+    /// Loops that update two buffers and also give a value: each has to arrive
+    /// in its own place
+    pub fn two_iterators(v: &mut Vec<u64>) {
+        fn run(a: &mut [u64], b: &mut [u64]) -> usize {
+            let mut n = 0;
+            let mut bs = b.iter_mut();
+            for a in a.iter_mut() {
+                let Some(b) = bs.next() else { break };
+                *a = 10;
+                *b = 20;
+                n += 1;
+            }
+            n
+        }
+        let (a, b) = v.split_at_mut(3);
+        let n = run(a, b);
+        v.push(n as u64);
+    }
+    pub fn three_iterators(v: &mut Vec<u64>) {
+        fn run(a: &mut [u64], b: &mut [u64], c: &mut [u64]) -> (u64, u64) {
+            let (mut sum, mut last) = (0, 0);
+            let mut cs = c.iter_mut();
+            let mut bs = b.iter_mut();
+            for a in a.iter_mut() {
+                let Some(b) = bs.next() else { break };
+                sum += *a;
+                *b = 20;
+                let Some(c) = cs.next() else { break };
+                *a = 10;
+                last = *c;
+                *c = 30;
+            }
+            (sum, last)
+        }
+        let mut other = [7, 8, 9];
+        let (a, b) = v.split_at_mut(2);
+        let (sum, last) = run(a, b, &mut other);
+        v.push(sum * 100 + last);
+        v.push(other[0] * 100 + other[2]);
     }
 }

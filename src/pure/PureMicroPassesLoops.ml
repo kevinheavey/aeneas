@@ -653,7 +653,6 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
             let fresh_output_values, fresh_output_conts, next =
               simplify_in vars loop_varset loop_conts next
             in
-            let fresh_outputs = fresh_output_values @ fresh_output_conts in
             [%ldebug
               "After calling simplify_in:" ^ "\n- fresh_output_values:\n"
               ^ Print.list_to_string ~sep:"\n" (texpr_to_string ctx)
@@ -729,6 +728,7 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
             in
 
             (* Update the signature *)
+            let loop_num_output_values = loop.num_output_values in
             let num_output_values =
               List.length
                 (List.filter fst
@@ -739,20 +739,33 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
               { e = Loop loop; ty = mk_loop_result_ty continue_ty break_ty }
             in
 
-            (* Reconstruct the let-binding *)
-            let filtered_pats =
-              List.filter_map
-                (fun ((keep, _), pat) -> if keep then Some pat else None)
-                (List.combine keep_varsl pats)
+            (* Reconstruct the let-binding: the variables must be in the same
+               order as the outputs of the loop (see [update_loop_body] and
+               [output_tys]), that is, the new values come before the
+               continuations that we keep *)
+            let filtered_value_pats, filtered_cont_pats =
+              let values, conts =
+                Collections.List.split_at
+                  (List.combine keep_varsl pats)
+                  loop_num_output_values
+              in
+              let filter =
+                List.filter_map (fun ((keep, _), pat) ->
+                    if keep then Some pat else None)
+              in
+              (filter values, filter conts)
             in
-            let new_pats =
-              List.map
-                (fun ((id, e) : _ * texpr) ->
-                  ({ id; basename = Some "back"; ty = e.ty } : fvar))
-                fresh_outputs
+            let mk_new_pats =
+              List.map (fun ((id, e) : _ * texpr) ->
+                  mk_tpat_from_fvar None
+                    ({ id; basename = Some "back"; ty = e.ty } : fvar))
             in
-            let new_pats = List.map (mk_tpat_from_fvar None) new_pats in
-            let pats = filtered_pats @ new_pats in
+            let pats =
+              filtered_value_pats
+              @ mk_new_pats fresh_output_values
+              @ filtered_cont_pats
+              @ mk_new_pats fresh_output_conts
+            in
             let pat = mk_simpl_tuple_pat pats in
             mk_closed_let span monadic pat loop next
         | _ ->

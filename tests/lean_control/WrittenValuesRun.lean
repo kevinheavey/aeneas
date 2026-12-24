@@ -28,6 +28,7 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runTable "get_mut" written_values.table.get_mut
 #eval runTable "through_trait" written_values.table.through_trait
 #eval runTable "method" written_values.table.method
+#eval runTable "skipped_rows" written_values.table.skipped_rows
 #eval runFlat "zip" written_values.flat.zip
 #eval runFlat "loops_in_a_row" written_values.flat.loops_in_a_row
 #eval runFlat "struct_loops" written_values.flat.struct_loops
@@ -37,3 +38,13 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "closure_early_return" written_values.flat.closure_early_return
 #eval runFlat "closure_by_value" written_values.flat.closure_by_value
 #eval runFlat "nested_closures" written_values.flat.nested_closures
+#eval runFlat "skipped" written_values.flat.skipped
+#eval runFlat "question" written_values.flat.question
+#eval runFlat "arms" written_values.flat.arms
+#eval runFlat "pieces" written_values.flat.pieces
+#eval runFlat "pieces_in_loop" written_values.flat.pieces_in_loop
+#eval runFlat "runs" written_values.flat.runs
+#eval runFlat "local_closure" written_values.flat.local_closure
+#eval runFlat "optional" written_values.flat.optional
+#eval runFlat "two_iterators" written_values.flat.two_iterators
+#eval runFlat "three_iterators" written_values.flat.three_iterators

@@ -27,6 +27,7 @@ fn main() {
     run_table("get_mut", table::get_mut);
     run_table("through_trait", table::through_trait);
     run_table("method", table::method);
+    run_table("skipped_rows", table::skipped_rows);
     run_flat("zip", flat::zip);
     run_flat("loops_in_a_row", flat::loops_in_a_row);
     run_flat("struct_loops", flat::struct_loops);
@@ -36,4 +37,14 @@ fn main() {
     run_flat("closure_early_return", flat::closure_early_return);
     run_flat("closure_by_value", flat::closure_by_value);
     run_flat("nested_closures", flat::nested_closures);
+    run_flat("skipped", flat::skipped);
+    run_flat("question", flat::question);
+    run_flat("arms", flat::arms);
+    run_flat("pieces", flat::pieces);
+    run_flat("pieces_in_loop", flat::pieces_in_loop);
+    run_flat("runs", flat::runs);
+    run_flat("local_closure", flat::local_closure);
+    run_flat("optional", flat::optional);
+    run_flat("two_iterators", flat::two_iterators);
+    run_flat("three_iterators", flat::three_iterators);
 }
