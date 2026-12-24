@@ -430,6 +430,16 @@ module type PrimMatcher = sig
     tavalue ->
     tavalue
 
+  val match_aignored_mut_loan :
+    tvalue_matcher ->
+    eval_ctx ->
+    eval_ctx ->
+    rty * loan_id option * tavalue ->
+    rty * loan_id option * tavalue ->
+    ty ->
+    tavalue ->
+    tavalue
+
   val match_aended_ignored_mut_borrow :
     tvalue_matcher ->
     eval_ctx ->

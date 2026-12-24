@@ -647,7 +647,12 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
                   | _ -> false) ->
             let child = match_arec child0 child1 in
             { value = ALoan (AIgnoredSharedLoan child); ty }
-        | AIgnoredMutLoan _, AIgnoredMutLoan _
+        | AIgnoredMutLoan (id0, child0), AIgnoredMutLoan (id1, child1) ->
+            (* The mutable loan belongs to another region: this happens when a
+               call returns nested borrows, for instance [&'a mut \[&'b T\]] *)
+            let child = match_arec child0 child1 in
+            M.match_aignored_mut_loan match_rec ctx0 ctx1 (v0.ty, id0, child0)
+              (v1.ty, id1, child1) ty child
         | AIgnoredSharedLoan _, AIgnoredSharedLoan _ ->
             (* Those should have been filtered when destructuring the abstractions -
                they are necessary only when there are nested borrows *)
@@ -1955,6 +1960,14 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
     [%cassert_recover] S.recover span (bid0 = bid1) "Unimplemented";
     { value = ABorrow (AIgnoredMutBorrow (bid0, child)); ty }
 
+  let match_aignored_mut_loan (_match_rec : tvalue_matcher) (_ctx0 : eval_ctx)
+      (_ctx1 : eval_ctx) ((_ty0, id0, _child0) : rty * loan_id option * tavalue)
+      ((_ty1, id1, _child1) : rty * loan_id option * tavalue) (ty : ty)
+      (child : tavalue) : tavalue =
+    (* For now we only support the case where the loans are the same *)
+    [%cassert_recover] S.recover span (id0 = id1) "Unimplemented";
+    { value = ALoan (AIgnoredMutLoan (id0, child)); ty }
+
   let match_aended_ignored_mut_borrow (_match_rec : tvalue_matcher)
       (_ctx0 : eval_ctx) (_ctx1 : eval_ctx)
       ((_ty0, bc0) : rty * aended_ignored_mut_borrow)
@@ -2341,6 +2354,18 @@ struct
       | _ -> raise (Distinct "match_aignored_mut_borrow: bids")
     in
     { value = ABorrow (AIgnoredMutBorrow (bid, child)); ty }
+
+  let match_aignored_mut_loan (_match_rec : tvalue_matcher) (_ctx0 : eval_ctx)
+      (_ctx1 : eval_ctx) ((_ty0, id0, _child0) : rty * loan_id option * tavalue)
+      ((_ty1, id1, _child1) : rty * loan_id option * tavalue) (ty : ty)
+      (child : tavalue) : tavalue =
+    let id =
+      match (id0, id1) with
+      | None, None -> None
+      | Some id0, Some id1 -> Some (match_loan_id id0 id1)
+      | _ -> raise (Distinct "match_aignored_mut_loan: ids")
+    in
+    { value = ALoan (AIgnoredMutLoan (id, child)); ty }
 
   let match_aended_ignored_mut_borrow (_match_rec : tvalue_matcher)
       (_ctx0 : eval_ctx) (_ctx1 : eval_ctx)
