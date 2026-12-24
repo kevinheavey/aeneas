@@ -126,6 +126,7 @@ package «tests» {}
 @[default_target] lean_lib LeanKeywordsClash
 @[default_target] lean_lib ListBorrows
 @[default_target] lean_lib JoinNestedMut
+@[default_target] lean_lib LoopSharedField
 @[default_target] lean_lib LongLiteral
 @[default_target] lean_lib LoopArmReturn
 @[default_target] lean_lib LoopExitDrops
