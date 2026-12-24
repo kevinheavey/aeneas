@@ -1528,6 +1528,9 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
                 [%internal_error] span
             | AEndedIgnoredMutBorrow _ -> (bc, [])
             | AProjSharedBorrow [] -> (bc, [])
+            | AProjSharedBorrow asb
+              when InterpBorrows.drop_shared_projections ctx asb = [] ->
+                (AProjSharedBorrow [], [])
             | AProjSharedBorrow _ ->
                 (* The reduction does not support this: leave the branches
                    separate *)

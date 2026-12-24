@@ -1772,8 +1772,12 @@ let rec assigned_first (id : local_id) (b : block) : bool =
     which join after this block then agree on those variables.
 
     We only enter a loop if every iteration assigns the variable before reading
-    it. *)
-let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
+    it.
+
+    If the last use of a variable of [matched] is a switch, every branch ends
+    it, so that the branches agree on it when they join. *)
+let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
+    (b : block) : block =
   if LocalId.Set.is_empty dead then b
   else
     let rec go dead ended (ss : statement list) : statement list =
@@ -1802,10 +1806,27 @@ let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
                       here
                   in
                   ( LocalId.Set.diff after inside,
-                    end_after_last_use inside b :: bs )
+                    end_after_last_use ~matched inside b :: bs )
                 in
                 let after, bs = List.fold_left visit_branch (here, []) bs in
-                ({ st with kind = Switch (data, List.rev bs) }, after)
+                let split = LocalId.Set.inter after matched in
+                let end_in (b : block) =
+                  let uses_b = count_uses b in
+                  let used, unused =
+                    LocalId.Set.partition
+                      (fun id -> LocalId.Map.mem id uses_b)
+                      split
+                  in
+                  let b = end_after_last_use ~matched used b in
+                  let ends =
+                    List.map
+                      (fun id -> { st with kind = StorageDead id })
+                      (LocalId.Set.elements unused)
+                  in
+                  { b with statements = ends @ b.statements }
+                in
+                ( { st with kind = Switch (data, List.rev_map end_in bs) },
+                  LocalId.Set.diff after split )
             | Loop body ->
                 let inside =
                   LocalId.Set.filter
@@ -1814,7 +1835,7 @@ let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
                       && assigned_first id body)
                     here
                 in
-                let body = end_after_last_use inside body in
+                let body = end_after_last_use ~matched inside body in
                 ({ st with kind = Loop body }, LocalId.Set.diff here inside)
             | Return | Break _ | Continue _ | Panic _ -> (st, LocalId.Set.empty)
             | _ -> (st, here)
@@ -1836,7 +1857,10 @@ let rec end_after_last_use (dead : LocalId.Set.t) (b : block) : block =
     their last use.
 
     We leave the temporaries which are not used in a loop: if only some of the
-    branches of an [if then else] end them, we may not be able to join. *)
+    branches of an [if then else] end them, we may not be able to join.
+
+    The same goes for a temporary such as an [Option<&&T>], on which a [match]
+    branches: its variants can't be joined, so every branch ends it. *)
 let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
   match f.body with
   | StructuredBody body ->
@@ -1894,9 +1918,58 @@ let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
             | _ -> None)
           body.locals.locals
       in
-      let block =
-        end_after_last_use (LocalId.Set.of_list temporaries) body.body
+      (* A shared reference to a value with borrows, at any depth *)
+      let has_nested (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_ty () ty =
+              (match ty with
+              | TRef (_, ty, RShared) when has_borrows ty -> raise Found
+              | _ -> ());
+              super#visit_ty () ty
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
       in
+      let only_shared (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_ty () ty =
+              (match ty with
+              | TRef (_, _, RMut) -> raise Found
+              | _ -> ());
+              super#visit_ty () ty
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          true
+        with Found -> false
+      in
+      let matched =
+        List.filter_map
+          (fun (var : local) ->
+            match var.local_ty with
+            | TAdt { generics = { regions = []; types; _ }; _ }
+              when var.name = None
+                   && List.exists has_nested types
+                   && only_shared var.local_ty
+                   && LocalId.to_int var.index > body.locals.arg_count
+                   && not (LocalId.Set.mem var.index !borrowed) ->
+                Some var.index
+            | _ -> None)
+          body.locals.locals
+        |> LocalId.Set.of_list
+      in
+      let dead = LocalId.Set.union (LocalId.Set.of_list temporaries) matched in
+      let block = end_after_last_use ~matched dead body.body in
       { f with body = StructuredBody { body with body = block } }
   | _ -> f
 

@@ -18,6 +18,10 @@ module S = SynthesizeSymbolic
 (** The local logger *)
 let log = L.statements_log
 
+(** Raised if we fail to join the branches of a switch and can try again: see
+    [eval_switch] *)
+exception Join_failed
+
 (** Drop a value at a given place - TODO: factorize this with [assign_to_place]
 *)
 let drop_value (config : config) (span : Meta.span) (p : place) : cm_fun =
@@ -926,10 +930,21 @@ and eval_switch (config : config) (span : Meta.span) (data : switch_data)
         ~with_abs_conts:true ctx
     else (ctx, fun e -> e)
   in
-  comp cc (eval_switch_raw config span data branches ~join ctx)
+  let eval ~retry = eval_switch_raw config span data branches ~join ~retry in
+  if join && not !Config.recover_joins then
+    try comp cc (eval ~retry:true ctx)
+    with Join_failed ->
+      (* The branches may have ended different parts of the abstractions which
+         were already useless before the switch. Then the joined context
+         doesn't match them. End those abstractions first and try again. *)
+      let ctx, cc' =
+        InterpBorrows.simplify_dummy_values_useless_abs config span ctx
+      in
+      comp (cc_comp cc cc') (eval ~retry:false ctx)
+  else comp cc (eval ~retry:false ctx)
 
 and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
-    (branches : block list) ~(join : bool) : stl_cm_fun =
+    (branches : block list) ~(join : bool) ~(retry : bool) : stl_cm_fun =
  fun ctx ->
   (* We evaluate the scrutinee in two steps:
      first we prepare it, then we check if its value is concrete or
@@ -984,7 +999,7 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
               | _ -> [%internal_error] span
             in
             if join then
-              try eval_switch_with_join config span cc ctx0 ctx_resl
+              try eval_switch_with_join config span ~retry cc ctx0 ctx_resl
               with Errors.RFailure ->
                 (* If the join threw a recoverable error we do not join
                    and simply duplicate the code *)
@@ -1037,7 +1052,7 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
             let cf = cc_comp cc cf in
             if join then
               (* Join the contexts *)
-              try eval_switch_with_join config span cf ctx0 resl
+              try eval_switch_with_join config span ~retry cf ctx0 resl
               with Errors.RFailure ->
                 (* If the join threw a recoverable error we do not join
                    and simply duplicate the code *)
@@ -1091,7 +1106,7 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
             let ctx_resl, cf = comp_seqs __FILE__ __LINE__ span resl in
             let cc = cc_comp cf_expand cf in
             if join then (* Join the contexts *)
-              try eval_switch_with_join config span cc ctx0 ctx_resl
+              try eval_switch_with_join config span ~retry cc ctx0 ctx_resl
               with Errors.RFailure ->
                 (* If the join threw a recoverable error we do not join
                    and simply duplicate the code *)
@@ -1119,14 +1134,18 @@ and eval_switch_raw (config : config) (span : Meta.span) (data : switch_data)
       execution because of a panic statement). The continuation expects the
       symbolic expression for what happens at the end of the branch, and
       reconstructs the expression for the full branch. *)
-and eval_switch_with_join (config : config) (span : Meta.span)
+and eval_switch_with_join (config : config) (span : Meta.span) ~(retry : bool)
     (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)
     (ctx_resl : (eval_ctx * statement_eval_res) list) :
     (eval_ctx * statement_eval_res) list * (SA.expr list -> SA.expr) =
   let join () = eval_switch_with_join_aux config span cf ctx0 ctx_resl in
   (* If we can do without the join, no error is fatal: we then drop the join, and
      translate the code after the switch once for every branch *)
-  if !Config.recover_joins then Errors.with_recoverable_errors join else join ()
+  if !Config.recover_joins then Errors.with_recoverable_errors join
+  else if retry then
+    try Errors.with_recoverable_errors join
+    with Errors.RFailure -> raise Join_failed
+  else join ()
 
 and eval_switch_with_join_aux (config : config) (span : Meta.span)
     (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)

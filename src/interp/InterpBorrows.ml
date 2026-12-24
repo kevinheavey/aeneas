@@ -2047,6 +2047,19 @@ let returned_shared_projections span ctx (abs : abs) =
   in
   paired
 
+(** Drop the projections of values that have no mutable borrow. Such a
+    projection only delays the end of shared loans. Ending one gives nothing
+    back, so this changes no value of the translation, and rustc has already
+    checked that the loaned value does not change while it is borrowed. *)
+let drop_shared_projections (ctx : eval_ctx) (asb : abstract_shared_borrows) :
+    abstract_shared_borrows =
+  List.filter
+    (function
+      | AsbBorrow _ -> true
+      | AsbProjReborrows { proj_ty; _ } ->
+          ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty)
+    asb
+
 let destructure_abs ?(recoverable = false) (span : Meta.span)
     (abs_kind : abs_kind) ~(can_end : bool) ~(destructure_shared_values : bool)
     (ctx : eval_ctx) (abs0 : abs) : abs =
@@ -2088,8 +2101,12 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             let ignored = mk_aignored span child_av.ty None in
             let value = ALoan (ASharedLoan (pm, bids, sv, ignored)) in
             push { value; ty };
-            (* Explore the child *)
-            list_avalues 0 push_fail child_av;
+            (* Explore the child: shared loans below it stand on their own *)
+            list_avalues 0
+              (if ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty then
+                 push_fail
+               else push)
+              child_av;
             (* Push the avalues introduced because we decomposed the inner loans -
                note that we pay attention to the order in which we introduce
                the avalues: we want to push them *after* the outer loan. If we
@@ -2130,13 +2147,12 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                in the shared value - see the ASharedLoan case *)
             List.iter push avl
         | AIgnoredSharedLoan child_av ->
-            (* An ignored shared projection may still have a reference
-               type after its contents have expired. Check that no active
-               borrows or loans would be discarded. *)
+            (* Keep the loans below it. Mutable ones would depend on it. *)
             [%cassert] span
               (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
               "Nested mutable borrows are not supported yet";
-            list_avalues 0 push_fail child_av
+            (* Loans below it are shared, so they stand on their own *)
+            list_avalues 0 push child_av
         | AEndedMutLoan { child; given_back; given_back_meta = _ } ->
             (* A shared field can belong entirely to a different region.
                The owning abstraction then ignores both projections. *)
@@ -2188,6 +2204,7 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         | AProjSharedBorrow asb ->
             (* A switch join can still translate the two continuations
                separately. Never discard a nested shared projection. *)
+            let asb = drop_shared_projections ctx asb in
             [%cassert_recover] recoverable span (asb = [])
               ("Cannot destructure a projected shared borrow (a loop or a join \
                 keeps a value borrowed from inside another shared borrow: \
@@ -2298,11 +2315,11 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             else (avl, { v with value = VLoan (VSharedLoan (bids, sv)) })
         | VMutLoan _ -> [%craise] span "Unreachable")
     | VSymbolic _ ->
-        (* A shared loan can still contain a symbolic ADT with borrows.
-           Its projections cannot be hoisted as independent loans. *)
+        (* A shared loan can contain a symbolic value with borrows. Keep it
+           there if they are all shared: no loan has to be hoisted. *)
         [%cassert_recover] recoverable span
-          (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
-          ("Cannot destructure a symbolic value containing borrows: "
+          (not (ty_has_mut_borrows ctx.type_ctx.type_infos ty))
+          ("Cannot destructure a symbolic value containing mutable borrows: "
          ^ tvalue_to_string ctx v);
         ([], v)
   in

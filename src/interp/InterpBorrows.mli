@@ -98,6 +98,11 @@ val end_abs_set_no_synth :
 val promote_reserved_mut_borrow :
   config -> Meta.span -> loan_id -> shared_borrow_id -> cm_fun
 
+(** Drop the projections of values that have no mutable borrow, which only
+    delay the end of shared loans. *)
+val drop_shared_projections :
+  eval_ctx -> abstract_shared_borrows -> abstract_shared_borrows
+
 (** Transform an abstraction to an abstraction where the values are not
     structured.
 
