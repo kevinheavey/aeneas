@@ -722,8 +722,10 @@ let einput_to_texpr (ctx : bs_ctx) (ectx : C.eval_ctx) (rids : T.region_set)
                 match V.AbsId.Map.find_opt abs_id ctx.abs_id_to_info with
                 | None ->
                     (* No variable was introduced: it means the abstraction should
-                       be ignored (it consumes unit and outputs unit). *)
-                    [%sanity_check] span (args = [ [] ]);
+                       be ignored because it outputs unit. It can still consume
+                       a value: a function may return a type with a mutable
+                       borrow which it never borrows from its inputs, such as
+                       the [Err] case of the [?] operator. *)
                     [%sanity_check] span
                       (V.AbsId.Set.mem abs_id ctx.ignored_abs_ids);
                     (None, false)
