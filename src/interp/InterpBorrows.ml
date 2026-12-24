@@ -2060,6 +2060,39 @@ let drop_shared_projections (ctx : eval_ctx) (asb : abstract_shared_borrows) :
           ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty)
     asb
 
+(** Drop the shared borrow projections whose loan is in the same abstraction.
+    The borrow and the loan can only end together and nothing can be updated
+    through them, so such a borrow has no effect. We keep the loan: there may be
+    other borrows. We take the regions to normalize the projection types with. *)
+let drop_self_borrows (ctx : eval_ctx) (avl : (region_set * tavalue) list) :
+    tavalue list =
+  let key regions pm (proj : symbolic_proj) : marked_norm_symb_proj =
+    {
+      pm;
+      sv_id = proj.sv_id;
+      norm_proj_ty = normalize_proj_ty regions proj.proj_ty;
+    }
+  in
+  let loans =
+    List.filter_map
+      (fun (regions, (av : tavalue)) ->
+        match av.value with
+        | ASymbolic (pm, AProjLoans { proj; _ })
+          when not
+                 (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                    regions proj.proj_ty) -> Some (key regions pm proj)
+        | _ -> None)
+      avl
+    |> MarkedNormSymbProjSet.of_list
+  in
+  List.filter_map
+    (fun (regions, (av : tavalue)) ->
+      match av.value with
+      | ASymbolic (pm, AProjBorrows { proj; loans = [] })
+        when MarkedNormSymbProjSet.mem (key regions pm proj) loans -> None
+      | _ -> Some av)
+    avl
+
 let destructure_abs ?(recoverable = false) (span : Meta.span)
     (abs_kind : abs_kind) ~(can_end : bool) ~(destructure_shared_values : bool)
     (ctx : eval_ctx) (abs0 : abs) : abs =
@@ -2161,11 +2194,18 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
               "Nested borrows are not supported yet";
             list_avalues 0 push_fail child
         | AEndedIgnoredMutLoan { child; given_back; given_back_meta = _ } ->
-            if ty_has_borrows (Some span) ctx.type_ctx.type_infos child.ty then
+            if ty_has_borrows (Some span) ctx.type_ctx.type_infos child.ty then (
               [%cassert] span
-                ((not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
-                && returned_shared_projections span ctx abs0 child given_back)
-                "Cannot discard active projections in an ended mutable loan"
+                (not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
+                "Nested mutable borrows are not supported yet";
+              if not (returned_shared_projections span ctx abs0 child given_back)
+              then (
+                (* The caller replaced a shared reference inside the value,
+                   for instance because of a join. Keep its loan and the
+                   borrow which we got back: they are shared, so they stand
+                   on their own. *)
+                list_avalues 0 push child;
+                list_avalues 1 push given_back))
             else list_avalues 0 push_fail child)
     | ABorrow bc -> (
         (* Sanity check - rem.: may be redundant with [push_fail] *)
@@ -2212,26 +2252,63 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                we have to end them all and remove the abstraction from the context)
             *)
             [%craise] span "Unreachable")
-    | ASymbolic (_, aproj) -> (
+    | ASymbolic (pm, aproj) -> (
         (* *)
         match aproj with
-        | AProjLoans { proj = _; consumed; borrows } ->
+        | AProjLoans { proj; consumed; borrows } ->
             (* There can be children in the presence of nested borrows: we
                don't handle those for now. *)
             [%sanity_check] span (consumed = []);
-            [%sanity_check] span (borrows = []);
-            push av
-        | AProjBorrows { proj = _; loans } ->
+            if borrows = [] then push av
+            else (
+              (* See the case of the borrows below *)
+              [%cassert] span
+                (not
+                   (ty_has_mut_borrow_for_region_in_set
+                      ctx.type_ctx.type_infos abs0.regions.owned proj.proj_ty))
+                "Nested mutable borrows are not supported yet";
+              push
+                {
+                  av with
+                  value =
+                    ASymbolic
+                      (pm, AProjLoans { proj; consumed = []; borrows = [] });
+                };
+              List.iter
+                (fun (_, child) ->
+                  if child <> AEmpty then
+                    list_avalues 1 push { av with value = ASymbolic (pm, child) })
+                borrows)
+        | AProjBorrows { proj; loans } ->
             (* For now, we fore all symbolic values containing borrows to be eagerly
                expanded *)
-            (* There can be children in the presence of nested borrows: we
-               don't handle those for now. *)
-            [%sanity_check] span (loans = []);
-            push av
+            if loans = [] then push av
+            else (
+              (* There are children in the presence of nested borrows: a mutable
+                 borrow with a longer-lived borrow inside gave a value back. We
+                 only support the case where this abstraction owns the shared
+                 borrows inside: they stand on their own. *)
+              [%cassert] span
+                (not
+                   (ty_has_mut_borrow_for_region_in_set
+                      ctx.type_ctx.type_infos abs0.regions.owned proj.proj_ty))
+                "Nested mutable borrows are not supported yet";
+              push
+                { av with value = ASymbolic (pm, AProjBorrows { proj; loans = [] }) };
+              List.iter
+                (fun (_, child) ->
+                  if child <> AEmpty then
+                    list_avalues 0 push { av with value = ASymbolic (pm, child) })
+                loans)
         | AEndedProjLoans { proj = _; consumed; borrows } ->
-            (* There can be children in the presence of nested borrows: we
+            (* Borrows which gave a value back and have no children are like
+               ended mutable loans: the continuation has the value.
+               There can be children in the presence of nested borrows: we
                don't handle those for now. *)
-            [%sanity_check] span (consumed = []);
+            [%cassert] span
+              (List.for_all (fun (_, child) -> child = AEmpty) consumed)
+              ("Nested borrows in an ended loan projection are not supported \
+                yet:\n" ^ abs_to_string span ctx abs0);
             [%sanity_check] span (borrows = []);
             (* Just ignore *)
             ()
@@ -2322,7 +2399,10 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
 
   (* Destructure the avalues *)
   List.iter (list_avalues 2 push_avalue) abs0.avalues;
-  let avalues = !avalues in
+  let avalues =
+    drop_self_borrows ctx
+      (List.map (fun av -> (abs0.regions.owned, av)) !avalues)
+  in
   (* Update *)
   { abs0 with avalues; kind = abs_kind; can_end }
 
@@ -2476,6 +2556,13 @@ let abs_mut_borrows_loans_in_fixed span ~(end_shared : bool) (ctx : eval_ctx)
     false
   with Found -> true
 
+(** The value has no loans and no borrows, except maybe shared borrows *)
+let only_shared_borrows_in_value (span : Meta.span) (ctx : eval_ctx)
+    (sv : tvalue) : bool =
+  (not (concrete_loans_in_value sv))
+  && (not (value_has_mut_borrows (Some span) ctx sv.value))
+  && not (reserved_in_value sv)
+
 let eliminate_ended_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx
     =
   (* Filter the avalues *)
@@ -2483,7 +2570,7 @@ let eliminate_ended_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx
     let keep (v : tavalue) : bool =
       match v.value with
       | ALoan (AEndedSharedLoan (sv, child))
-        when (not (value_has_loans_or_borrows (Some span) ctx sv.value))
+        when only_shared_borrows_in_value span ctx sv
              && is_aignored child.value -> false
       | ASymbolic (_, AEndedProjLoans { proj = _; consumed; borrows })
         when List.for_all (fun (_, proj) -> proj = AEmpty) (consumed @ borrows)

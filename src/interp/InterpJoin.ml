@@ -145,6 +145,167 @@ let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
   then ctx'
   else ctx
 
+(** Undo, in the context at the end of a branch, the copies of symbolic values
+    which only contain shared borrows.
+
+    Copying such a value gives fresh names to the copied value and to the copy:
+    {[
+      x -> s, ...  ~~>  x -> s1, y -> s2, abs { s <: T<'a>, |_s1 <: T<'a>_|, |_s2 <: T<'a>_| }
+    ]}
+    If only one of them is still in use, for instance because the copy was a
+    temporary of a method call, we give it its former name again. Otherwise
+    joining the branch with a branch which doesn't copy [s] fails: the values
+    are different, and the abstraction only exists on one side. Note that the
+    names stand for the same value in the translation. *)
+let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
+    eval_ctx =
+  let infos = ctx.type_ctx.type_infos in
+  (* A finished call may still hold the copy it got *)
+  let ctx = drop_useless_shared_borrows ctx in
+  let ty_regions ty =
+    let rl = ref [] in
+    let visitor =
+      object
+        inherit [_] iter_ty
+        method! visit_region _ r = rl := r :: !rl
+      end
+    in
+    visitor#visit_ty () ty;
+    List.rev !rl
+  in
+  let as_copy (abs : abs) =
+    match List.map (fun (av : tavalue) -> av.value) abs.avalues with
+    | [
+     ASymbolic (PNone, AProjBorrows { proj = s; loans = [] });
+     ASymbolic (PNone, AProjLoans { proj = s1; consumed = []; borrows = [] });
+     ASymbolic (PNone, AProjLoans { proj = s2; consumed = []; borrows = [] });
+    ]
+      when abs.kind = CopySymbolicValue && abs.can_end
+           && AbsId.Set.is_empty abs.parents
+           && AbsLevelSet.is_empty abs.ended_subabs
+           && s1.proj_ty = s.proj_ty && s2.proj_ty = s.proj_ty
+           && not (ty_has_mut_borrows infos s.proj_ty) ->
+        Some (abs, s, s1.sv_id, s2.sv_id)
+    | _ -> None
+  in
+  let undo (ctx : eval_ctx) (_, (s : symbolic_proj), s1, s2) : eval_ctx =
+    (* There is one abstraction per region *)
+    let copies =
+      List.filter
+        (fun (_, (s' : symbolic_proj), _, _) -> s'.sv_id = s.sv_id)
+        (List.filter_map as_copy (AbsId.Map.values (env_get_abs ctx.env)))
+      |> List.filter (fun (_, _, s1', s2') -> s1 = s1' && s2 = s2')
+    in
+    let ids =
+      AbsId.Set.of_list
+        (List.map (fun ((abs : abs), _, _, _) -> abs.abs_id) copies)
+    in
+    let owned =
+      List.fold_left
+        (fun rs ((abs : abs), _, _, _) -> RegionSet.union rs abs.regions.owned)
+        RegionSet.empty copies
+    in
+    let regions = ty_regions s.proj_ty in
+    let ctx' = { ctx with env = env_filter_abs (fun abs -> not (AbsId.Set.mem abs.abs_id ids)) ctx.env } in
+    let used id =
+      let visitor =
+        object
+          inherit [_] iter_eval_ctx
+          method! visit_ty _ _ = ()
+
+          method! visit_symbolic_value_id _ id' =
+            if id = id' then raise Utils.Found
+        end
+      in
+      try
+        visitor#visit_eval_ctx () ctx';
+        false
+      with Utils.Found -> true
+    in
+    (* The regions of [s] in the context before the branching, or if it was
+       introduced in the branch, the regions which lend it. *)
+    let former =
+      let found = ref None in
+      let visitor =
+        object
+          inherit [_] iter_eval_ctx
+          method! visit_ty _ _ = ()
+
+          method! visit_symbolic_value _ sv =
+            if sv.sv_id = s.sv_id then found := Some (ty_regions sv.sv_ty)
+        end
+      in
+      visitor#visit_eval_ctx () ctx0;
+      !found
+    in
+    let lender =
+      let loans = ref [] in
+      env_iter_abs
+        (fun (abs : abs) ->
+          let visitor =
+            object
+              inherit [_] iter_abs
+
+              method! visit_aproj_loans _ { proj; consumed; borrows } =
+                if proj.sv_id = s.sv_id && consumed = [] && borrows = [] then
+                  loans := (abs.regions.owned, ty_regions proj.proj_ty) :: !loans
+            end
+          in
+          visitor#visit_abs () abs)
+        ctx'.env;
+      fun i ->
+        match former with
+        | Some rl -> List.nth_opt rl i
+        | None ->
+            List.find_map
+              (fun (owned, rl) ->
+                match List.nth_opt rl i with
+                | Some r when RegionSet.mem r owned -> Some r
+                | _ -> None)
+              !loans
+    in
+    let subst =
+      List.mapi
+        (fun i (r : region) ->
+          match (r, lender i) with
+          | RVar (Free rid), Some (RVar (Free rid')) -> Some (rid, rid')
+          | _ -> None)
+        regions
+    in
+    if
+      (used s1 && used s2)
+      || (not (List.for_all (fun r -> RegionSet.mem r owned) regions))
+      || List.exists Option.is_none subst
+    then ctx
+    else
+      let subst = List.filter_map (fun x -> x) subst in
+      let r_subst rid =
+        match List.assoc_opt rid subst with
+        | Some rid' -> rid'
+        | None -> rid
+      in
+      let ssubst id = if id = s1 || id = s2 then s.sv_id else id in
+      [%ldebug
+        "undoing the copy of " ^ SymbolicValueId.to_string s.sv_id ^ " into "
+        ^ SymbolicValueId.to_string s1 ^ " and " ^ SymbolicValueId.to_string s2];
+      let subst = { Substitute.empty_id_subst with r_subst; ssubst } in
+      { ctx' with env = Substitute.env_subst_ids subst ctx'.env }
+  in
+  let rec go ctx =
+    let copies =
+      List.filter_map as_copy (AbsId.Map.values (env_get_abs ctx.env))
+    in
+    let rec first = function
+      | [] -> ctx
+      | copy :: copies ->
+          let ctx' = undo ctx copy in
+          if ctx' == ctx then first copies else go ctx'
+    in
+    first copies
+  in
+  ignore span;
+  go ctx
+
 (** Auxiliary helper for [reborrow_ashared_loans_symbolic_borrows] *)
 let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
     ~(with_abs_conts : bool) : cm_fun =
@@ -1035,10 +1196,9 @@ let join_ctxs (span : Meta.span) (fresh_abs_kind : abs_kind)
       let add_marker ctx (pm : proj_marker) (ee : env_elem) : env_elem list =
         match ee with
         | EAbs abs ->
-            [
-              (let abs = destructure_abs ctx abs in
-               EAbs (abs_add_marker span ctx pm abs));
-            ]
+            let abs = destructure_abs ctx abs in
+            if ctx.relaxed_joins && only_holds_shared_borrows ctx abs then []
+            else [ EAbs (abs_add_marker span ctx pm abs) ]
         | EBinding (BDummy _, v) ->
             (* Transform into a region abstraction and project *)
             let absl =
@@ -1731,7 +1891,7 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
   (* Apply the sequence of merges to the projected context *)
   let joined_ctx =
     collapse_ctx_no_markers_following_sequence span merge_seq static_aids
-      add_borrows_seq ~with_abs_conts:true fresh_abs_kind joined_ctx
+      add_borrows_seq ~recoverable ~with_abs_conts:true fresh_abs_kind joined_ctx
   in
   [%ltrace
     "After collapsing the context: joined_ctx:\n"

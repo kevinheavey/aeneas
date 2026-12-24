@@ -2,6 +2,13 @@ open Values
 open Types
 open Contexts
 
+(** Is it an abstraction which only holds shared borrows, and lends nothing? *)
+val only_holds_shared_borrows : eval_ctx -> abs -> bool
+
+(** Remove the abstractions which only hold shared borrows, and lend nothing:
+    ending them gives nothing back. *)
+val drop_useless_shared_borrows : eval_ctx -> eval_ctx
+
 (** Merge an abstraction into another abstraction in a context.
 
     This function is similar to {!InterpBorrows.merge_into_abstraction}.
@@ -128,6 +135,7 @@ val collapse_ctx_no_markers_following_sequence :
   AbsId.Set.t ->
   (abs_id * int * proj_marker * borrow_or_proj * ty) list ->
   abs_kind ->
+  recoverable:bool ->
   with_abs_conts:bool ->
   eval_ctx ->
   eval_ctx

@@ -13,6 +13,52 @@ open InterpMatchCtxs
 (** The local logger *)
 let log = Logging.reduce_collapse_log
 
+(** Is it an abstraction which only holds shared borrows, and lends nothing?
+
+    Such an abstraction is not useful: ending it gives nothing back. It is a
+    problem for joins, because the other branch may have no abstraction to match
+    it with. *)
+let only_holds_shared_borrows (ctx : eval_ctx) (abs : abs) : bool =
+  abs.can_end
+  && List.for_all
+       (fun (av : tavalue) ->
+         match av.value with
+         | AIgnored _ | ABorrow (ASharedBorrow _) -> true
+         | ASymbolic (_, AProjBorrows { proj; loans = [] }) ->
+             not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty)
+         | _ -> false)
+       abs.avalues
+
+(** Remove the abstractions for which {!only_holds_shared_borrows} holds. The
+    children of such an abstraction become children of its parents. *)
+let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
+  let dropped =
+    AbsId.Map.filter
+      (fun _ abs -> only_holds_shared_borrows ctx abs)
+      (env_get_abs ctx.env)
+  in
+  if AbsId.Map.is_empty dropped then ctx
+  else
+    let rec parents (ids : AbsId.Set.t) : AbsId.Set.t =
+      AbsId.Set.fold
+        (fun id ids ->
+          match AbsId.Map.find_opt id dropped with
+          | Some abs -> AbsId.Set.union (parents abs.parents) ids
+          | None -> AbsId.Set.add id ids)
+        ids AbsId.Set.empty
+    in
+    let env =
+      env_filter_abs
+        (fun abs -> not (AbsId.Map.mem abs.abs_id dropped))
+        ctx.env
+    in
+    ctx_map_abs
+      (fun abs ->
+        if AbsId.Set.exists (fun id -> AbsId.Map.mem id dropped) abs.parents
+        then { abs with parents = parents abs.parents }
+        else abs)
+      { ctx with env }
+
 (** Attempts to eliminate useless shared loans, in particular to get rid of
     remaining markers.
 
@@ -34,10 +80,11 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
         if
           (not (BorrowId.Set.mem bid shared_borrows))
           &&
-          (* We have to pay attention to markers: if there is a borrow/loan
-              inside the shared value, by removing the shared loan we forget
-              about the marker, which can be a problem *)
-          not (value_has_loans_or_borrows (Some span) ctx sv.value)
+          (* We have to pay attention to markers: if there is a loan or a
+             mutable borrow inside the shared value, by removing the shared loan
+             we forget about the marker, which can be a problem. Shared borrows
+             give nothing back when they end. *)
+          InterpBorrows.only_shared_borrows_in_value span ctx sv
         then self#visit_AEndedSharedLoan env sv child
         else super#visit_ASharedLoan env pm bid sv child
 
@@ -67,8 +114,8 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   (* Remove the ended shared loans, if possible *)
   let ctx = InterpBorrows.eliminate_ended_shared_loans span ctx in
 
-  (* *)
-  ctx
+  (* Remove the abstractions which are now useless *)
+  if ctx.relaxed_joins then drop_useless_shared_borrows ctx else ctx
 
 (** Compute the set of shared loans and shared loan projectors without markers
     appearing in the context *)
@@ -1335,10 +1382,12 @@ let mk_collapse_ctx_merge_duplicate_funs (span : Meta.span)
     let _ =
       let _, ty0, _ = ty_as_ref ty0 in
       let _, ty1, _ = ty_as_ref ty1 in
+      (* Shared borrows inside a shared borrow are fine: this is twice the same
+         borrow, and nothing can be updated through it *)
       [%sanity_check] span
-        (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty0));
+        (not (ty_has_mut_borrows ctx.type_ctx.type_infos ty0));
       [%sanity_check] span
-        (not (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty1))
+        (not (ty_has_mut_borrows ctx.type_ctx.type_infos ty1))
     in
 
     (* Same remarks as for [merge_amut_borrows] *)
@@ -1371,14 +1420,28 @@ let mk_collapse_ctx_merge_duplicate_funs (span : Meta.span)
        This time we need to also merge the shared values. We rely on the
        join matcher [JM] to do so.
     *)
-    [%sanity_check] span
-      (not (value_has_loans_or_borrows (Some span) ctx sv0.value));
-    [%sanity_check] span
-      (not (value_has_loans_or_borrows (Some span) ctx sv1.value));
+    let same =
+      (* The same value on both sides. It may contain shared borrows, whose
+         regions may have been renamed differently. *)
+      let erase =
+        object
+          inherit [_] map_tvalue
+          method! visit_ty _ ty = erase_regions ty
+        end
+      in
+      erase#visit_tvalue () sv0 = erase#visit_tvalue () sv1
+      && (not (tvalue_has_loans sv0))
+      && not (ty_has_mut_borrows ctx.type_ctx.type_infos sv0.ty)
+    in
+    if not same then (
+      [%sanity_check] span
+        (not (value_has_loans_or_borrows (Some span) ctx sv0.value));
+      [%sanity_check] span
+        (not (value_has_loans_or_borrows (Some span) ctx sv1.value)));
 
     let ty = ty0 in
     let child = child0 in
-    let sv = M.match_tvalues ctx ctx sv0 sv1 in
+    let sv = if same then sv0 else M.match_tvalues ctx ctx sv0 sv1 in
     let value = ALoan (ASharedLoan (PNone, ids, sv, child)) in
     { value; ty }
   in
@@ -1586,7 +1649,7 @@ let collapse_ctx_following_sequence (span : Meta.span)
     (sequence : (abs_id * abs_id * abs_id) list) (static_aids : AbsId.Set.t)
     (shared_borrows_seq :
       (abs_id * int * proj_marker * borrow_or_proj * ty) list)
-    (fresh_abs_kind : abs_kind) ~(with_abs_conts : bool) (ctx0 : eval_ctx) :
+    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool) (ctx0 : eval_ctx) :
     eval_ctx =
   [%ltrace
     "- ctx0:\n" ^ eval_ctx_to_string ctx0 ^ "\n- sequence:\n"
@@ -1674,7 +1737,18 @@ let collapse_ctx_following_sequence (span : Meta.span)
   let shared_borrows_seq =
     List.map
       (fun (abs_id, i, pm, bid, ty) ->
-        (AbsId.Map.find abs_id !nabs_map, i, pm, bid, ty))
+        let abs_id =
+          match AbsId.Map.find_opt abs_id !nabs_map with
+          | Some abs_id -> abs_id
+          | None ->
+              (* We didn't have to merge this abstraction *)
+              [%cassert_recover] recoverable span
+                (Option.is_some (ctx_lookup_abs_opt ctx abs_id))
+                ("Can't find abstraction " ^ AbsId.to_string abs_id ^ " in\n"
+               ^ eval_ctx_to_string ctx);
+              abs_id
+        in
+        (abs_id, i, pm, bid, ty))
       shared_borrows_seq
   in
   let ctx = add_shared_borrows span shared_borrows_seq ctx in
@@ -1689,9 +1763,9 @@ let collapse_ctx_no_markers_following_sequence (span : Meta.span)
     (sequence : (abs_id * abs_id * abs_id) list) (static_aids : AbsId.Set.t)
     (shared_borrows_seq :
       (abs_id * int * proj_marker * borrow_or_proj * ty) list)
-    (fresh_abs_kind : abs_kind) ~(with_abs_conts : bool) (ctx : eval_ctx) :
+    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool) (ctx : eval_ctx) :
     eval_ctx =
   try
-    collapse_ctx_following_sequence span ~with_abs_conts sequence static_aids
+    collapse_ctx_following_sequence span ~recoverable ~with_abs_conts sequence static_aids
       shared_borrows_seq fresh_abs_kind ctx
   with ValueMatchFailure _ -> [%internal_error] span

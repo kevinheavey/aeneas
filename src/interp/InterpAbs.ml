@@ -670,8 +670,10 @@ let tavalue_split_marker (span : Meta.span) (ctx : eval_ctx) (av : tavalue) :
           mk_opt_split pm mk_value
       | ASharedLoan (pm, bids, sv, child) ->
           [%sanity_check] span (is_aignored child.value);
+          (* Shared borrows inside a shared value don't need a marker *)
           [%sanity_check] span
-            (not (value_has_borrows (Some span) ctx sv.value));
+            ((not (value_has_borrows (Some span) ctx sv.value))
+            || not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.ty));
           let mk_value pm =
             { av with value = ALoan (ASharedLoan (pm, bids, sv, child)) }
           in
@@ -909,8 +911,13 @@ let merge_abstractions_merge_loan_borrow_pairs (span : Meta.span)
   in
   List.iter add_avalue (List.filter keep_avalue abs1.avalues);
 
-  (* We are done *)
-  !left_avalues @ List.rev !right_avalues
+  (* We are done. A loan on the right may also have its borrow on the left: a
+     loop which gives back a value containing shared references creates such
+     cycles, because the abstraction which lent the references gets their
+     successors back. *)
+  drop_self_borrows ctx
+    (List.map (fun av -> (abs0.regions.owned, av)) !left_avalues
+    @ List.map (fun av -> (abs1.regions.owned, av)) (List.rev !right_avalues))
 
 (** Auxiliary function for {!merge_abstractions}.
 

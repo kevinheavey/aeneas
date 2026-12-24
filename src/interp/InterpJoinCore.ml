@@ -769,8 +769,10 @@ let tavalue_add_marker (span : Meta.span) (ctx : eval_ctx) (pm : proj_marker)
 
       method! visit_symbolic_value _ sv =
         (* Symbolic values can appear in shared values *)
+        (* Shared borrows inside a shared value don't need the marker: ending
+           them gives nothing back *)
         [%sanity_check] span
-          (not (symbolic_value_has_borrows (Some span) ctx sv));
+          (not (TypesUtils.ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty));
         sv
 
       method! visit_aloan_content env lc =

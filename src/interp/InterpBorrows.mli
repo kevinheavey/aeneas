@@ -106,6 +106,14 @@ val concrete_symbolic_in_ctx : eval_ctx -> symbolic_value_id -> bool
 val drop_shared_projections :
   eval_ctx -> abstract_shared_borrows -> abstract_shared_borrows
 
+(** The value has no loans and no borrows, except maybe shared borrows *)
+val only_shared_borrows_in_value : Meta.span -> eval_ctx -> tvalue -> bool
+
+(** Drop the shared borrow projections whose loan is in the same abstraction. We
+    take the regions to normalize the projection types with. *)
+val drop_self_borrows :
+  eval_ctx -> (Types.region_set * tavalue) list -> tavalue list
+
 (** Transform an abstraction to an abstraction where the values are not
     structured.
 

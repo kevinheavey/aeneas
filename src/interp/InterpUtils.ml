@@ -1136,6 +1136,7 @@ let initialize_eval_ctx (span : Meta.span option) (ctx : decls_ctx)
     const_generic_vars_map;
     env = [ EFrame ];
     ended_regions = RegionId.Set.empty;
+    relaxed_joins = false;
     can_end_static = false;
     promoted_locals = LocalId.Set.empty;
     fresh_symbolic_value_id;

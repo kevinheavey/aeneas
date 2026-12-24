@@ -1449,9 +1449,13 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       symbolic_value =
     let id0 = sv0.sv_id in
     let id1 = sv1.sv_id in
-    if id0 = id1 then (
-      (* Sanity check *)
-      [%sanity_check_recover] S.recover span (sv0 = sv1);
+    (* The two contexts may have merged the regions of the same value in
+       different ways. If it only contains shared borrows, we can join the two
+       occurrences as if they were different values. *)
+    [%sanity_check_recover] S.recover span
+      (id0 <> id1 || sv0 = sv1
+      || not (ty_has_mut_borrows ctx0.type_ctx.type_infos sv0.sv_ty));
+    if sv0 = sv1 then (
       (* We keep the same id, but we need to register the mapping *)
       add_symbolic_value id0
         (mk_tvalue_from_symbolic_value sv0)

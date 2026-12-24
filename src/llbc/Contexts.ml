@@ -170,6 +170,14 @@ type eval_ctx = {
           reference to. Rust promotes them to statics, but Charon can expose
           them as ordinary locals: a borrow of such a local is thus a static
           borrow. See {!InterpUtils.compute_promoted_locals}. *)
+  relaxed_joins : bool;
+      (** Should joins drop shared borrows which have no effect, and undo the
+          copies of shared borrows in the branches?
+
+          We set this flag while we evaluate a switch once more, because the
+          first attempt to join its branches failed. See
+          {!InterpJoin.undo_shared_copies} and
+          {!InterpReduceCollapse.drop_useless_shared_borrows}. *)
   fresh_symbolic_value_id : unit -> symbolic_value_id;
   fresh_dummy_var_id : unit -> dummy_var_id;
   fresh_fun_call_id : unit -> fun_call_id;

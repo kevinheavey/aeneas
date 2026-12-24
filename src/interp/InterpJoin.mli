@@ -8,6 +8,12 @@ open InterpJoinCore
     The first context is the context before the branching. *)
 val undo_shared_expansions : Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
 
+(** Undo, in the context at the end of a branch (the second context), the copies
+    of the symbolic values which only contain shared borrows.
+
+    The first context is the context before the branching. *)
+val undo_shared_copies : Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
+
 (** Prepare the shared loans in the abstractions by moving them to fresh
     abstractions, as well as the symbolic mutable borrows which point to
     symbolic loans in frozen abstractions.
