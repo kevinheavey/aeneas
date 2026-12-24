@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/hidden_assoc_types_generic.llbc
+[[91mError[39m] Associated types with type or const parameters are not supported
+Source: 'tests/src/hidden_assoc_types_generic.rs', lines 4:0-6:1
+Compiler source: symbolic/SymbolicToPureTypes.ml, line 414
+

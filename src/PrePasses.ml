@@ -7668,6 +7668,7 @@ let apply_passes (crate : crate) : crate =
   let crate = strip_unnecessary_target_suffixes crate in
   let crate = filter_marker_traits crate in
   let crate = filter_type_aliases crate in
+  let crate = UnusedAssocTypes.remove_unused_assoc_types crate in
   let crate = remove_vtables crate in
   let crate =
     if !Config.opt_backend = Some Lean then model_str_patterns crate else crate
