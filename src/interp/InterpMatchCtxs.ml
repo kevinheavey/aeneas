@@ -1756,7 +1756,10 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       let ctx = if loan_is_left then ctx0 else ctx1 in
       [%cassert_recover] S.recover span
         (other.value = VBottom
-        || InterpBorrowsCore.lookup_shared_reserved_borrows lid ctx = [])
+        || InterpBorrowsCore.lookup_shared_reserved_borrows lid ctx = []
+        (* If all the borrows inside are shared, we can end the borrows of this
+           loan: at worst we need them later, and fail then *)
+        || not (ty_has_mut_borrows infos shared_value.ty))
         ("Can not join a shared loan with a value containing nested borrows:"
        ^ "\n- loan: " ^ BorrowId.to_string lid ^ "\n- shared value: "
         ^ tvalue_to_string ctx shared_value
