@@ -462,6 +462,13 @@ let unit_name () =
   | Coq | FStar | HOL4 -> "unit"
 
 (** Small helper *)
+(** The arrow associates to the right: a function type needs brackets on the
+    left of another arrow. *)
+let is_arrow (ty : ty) : bool =
+  match ty with
+  | TArrow _ -> true
+  | _ -> false
+
 let extract_arrow (fmt : F.formatter) () : unit =
   if Config.backend () = Lean then F.pp_print_string fmt "→"
   else F.pp_print_string fmt "->"
@@ -651,7 +658,7 @@ let rec extract_ty (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
   | TLiteral lty -> extract_literal_type ctx fmt lty
   | TArrow (arg_ty, ret_ty) ->
       if inside then F.pp_print_string fmt "(";
-      extract_rec ~inside:false arg_ty;
+      extract_rec ~inside:(is_arrow arg_ty) arg_ty;
       F.pp_print_space fmt ();
       extract_arrow fmt ();
       F.pp_print_space fmt ();
@@ -1155,7 +1162,7 @@ let extract_type_decl_variant (span : Meta.span) (ctx : extraction_ctx)
       | Coq | Lean | HOL4 -> ctx
     in
     (* Print the field type *)
-    let inside = backend () = HOL4 in
+    let inside = backend () = HOL4 || is_arrow f.field_ty in
     extract_ty span ctx fmt type_decl_group ~inside f.field_ty;
     (* Print the arrow [->] *)
     if backend () <> HOL4 then (
