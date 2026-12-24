@@ -276,7 +276,7 @@ def Vec.index_mut {T I Output : Type _} (inst : core.slice.index.SliceIndex I (S
   pure ⟨o, fun o' => {slice := back o'}⟩
 
 @[expose, reducible,
-  rust_trait_impl "core::ops::index::Index<alloc::vec::Vec<@T>, @T, @O>" (keepParams := [true, true, false, true])]
+  rust_trait_impl "core::ops::index::Index<alloc::vec::Vec<@T>, @I, @O>" (keepParams := [true, true, false, true])]
 def Vec.Index {T I Output : Type _}
   (inst : core.slice.index.SliceIndex I (Slice T) Output) :
   core.ops.index.Index (alloc.vec.Vec T) I Output := {
@@ -284,7 +284,7 @@ def Vec.Index {T I Output : Type _}
 }
 
 @[expose, reducible,
-  rust_trait_impl "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @T, @O>" (keepParams := [true, true, false, true])]
+  rust_trait_impl "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @I, @O>" (keepParams := [true, true, false, true])]
 def Vec.IndexMut {T I Output : Type _}
   (inst : core.slice.index.SliceIndex I (Slice T) Output) :
   core.ops.index.IndexMut (alloc.vec.Vec T) I Output := {

@@ -397,12 +397,12 @@ let builtin_trait_impls_info () : (pattern * Pure.builtin_trait_impl_info) list
       fmt "core::slice::index::SliceIndex<usize, [@T], @T>"
         ~extract_name:(Some "core::slice::index::SliceIndexUsizeSliceInst") ();
       (* core::ops::index::Index<alloc::vec::Vec<T>, T> *)
-      fmt "core::ops::index::Index<alloc::vec::Vec<@T>, @T, @O>"
+      fmt "core::ops::index::Index<alloc::vec::Vec<@T>, @I, @O>"
         ~extract_name:(Some "alloc::vec::Vec::IndexInst")
         ~keep_params:(Some [ true; true; false; true ])
         ();
       (* core::ops::index::IndexMut<alloc::vec::Vec<T>, T> *)
-      fmt "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @T, @O>"
+      fmt "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @I, @O>"
         ~extract_name:(Some "alloc::vec::Vec::IndexMutInst")
         ~keep_params:(Some [ true; true; false; true ])
         ();

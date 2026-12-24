@@ -3615,6 +3615,183 @@ let remove_metadata_calls (_ : crate) (f : fun_decl) : fun_decl =
   | StructuredBody b -> { f with body = StructuredBody (remove b) }
   | _ -> f
 
+(** Charon indexes a slice again for every place that goes through it. In
+    [match x[i] { Some(y) => .. }] the value which is read in the branch is then
+    not known to be the one that was matched:
+    {[
+      a = &( *x );
+      b = index(i, move a);
+      match *b { Some => {
+        c = &( *x );
+        d = index(i, move c);
+        y = copy ( *d as Some).0
+    ]}
+    Copy [b] to [d] instead of the second call. We do this only if [d] is read
+    as a variant, and if all the statements in between are assignments to locals
+    that don't occur in [x], [i] or [b] and that create no mutable borrow. A
+    write to the elements in between would end [b], so that the interpreter
+    rejects the copy. *)
+let reuse_matched_elements (crate : crate) (f : fun_decl) : fun_decl =
+  let index_patterns =
+    List.map NameMatcher.parse_pattern
+      [
+        "core::slice::index::{core::slice::index::SliceIndex<usize, [@T], \
+         @O>}::index";
+        "core::array::{core::ops::index::Index<[@T; @N], @I, @O>}::index";
+      ]
+  in
+  let is_index (call : call) =
+    match call.func with
+    | FnOpRegular { kind = Fun id; _ } -> (
+        match FunDecls.find_opt id crate.fun_decls with
+        | Some d ->
+            (not d.item_meta.is_local)
+            && List.exists
+                 (fun p -> ExtractName.match_name crate p d.item_meta.name)
+                 index_patterns
+        | None -> false)
+    | _ -> false
+  in
+  let rec locals_of_place (p : place) =
+    match p.kind with
+    | PlaceLocal id -> Some [ id ]
+    | PlaceProjection (p, (Deref | Field _)) -> locals_of_place p
+    | _ -> None
+  in
+  let locals_of_operand = function
+    | Copy (p, _) | Move p | Read p -> locals_of_place p
+    | Constant _ -> Some []
+  in
+  let is_usize = function
+    | Copy (p, _) | Move p | Read p ->
+        p.ty = TScalar (TInteger (Unsigned Usize))
+    | Constant { kind = CInteger (UnsignedInteger (Usize, _)); _ } -> true
+    | Constant _ -> false
+  in
+  let reuse (body : _ gexpr_body) =
+    let uses = place_counts body.body in
+    (* The locals which are read as a variant of an enumeration *)
+    let variants = Hashtbl.create 16 in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_place env p =
+          (match p.kind with
+          | PlaceProjection (q, Field (Some _, _)) ->
+              let several =
+                match q.ty with
+                | TAdt { id; builtin = None; _ } -> (
+                    match TypeDeclId.Map.find_opt id crate.type_decls with
+                    | Some (Ok { kind = Enum (_ :: _ :: _); _ }) -> true
+                    | _ -> false)
+                | _ -> false
+              in
+              if several then
+                List.iter
+                  (fun id -> Hashtbl.replace variants id ())
+                  (Option.value ~default:[] (locals_of_place q))
+          | _ -> ());
+          super#visit_place env p
+      end
+    in
+    visitor#visit_block () body.body;
+    let is_storage (st : statement) =
+      match st.kind with
+      | StorageLive _ | StorageDead _ | Nop -> true
+      | _ -> false
+    in
+    let rec next storage = function
+      | st :: rest when is_storage st -> next (st :: storage) rest
+      | st :: rest -> Some (List.rev storage, st, rest)
+      | [] -> None
+    in
+    let creates_mut_borrow = function
+      | RvRef (_, (BShared | BShallow), _) -> false
+      | RvRef _ | RawPtr _ -> true
+      | _ -> false
+    in
+    (* [known]: the slice, the index and the result of the earlier calls, with
+       the locals on which they depend. *)
+    let forget id known =
+      List.filter (fun (_, _, _, ids) -> not (List.mem id ids)) known
+    in
+    let rec walk known (ss : statement list) =
+      match ss with
+      | [] -> []
+      | ({
+           kind = Assign ({ kind = PlaceLocal c; _ }, RvRef (x, BShared, _));
+           _;
+         } as st)
+        :: rest -> (
+          let known = forget c known in
+          match next [] rest with
+          | Some
+              ( live,
+                ({
+                   kind = Call (call, ({ kind = PlaceLocal d; _ } as dst), _);
+                   _;
+                 } as cst),
+                rest' )
+            when is_index call -> (
+              (* The method of arrays takes the array first *)
+              let args =
+                match call.args with
+                | [ index; Move { kind = PlaceLocal c'; _ } ]
+                  when c = c' && is_usize index -> Some index
+                | [ Move { kind = PlaceLocal c'; _ }; index ]
+                  when c = c' && is_usize index -> Some index
+                | _ -> None
+              in
+              match args with
+              | Some index -> (
+                  let known = forget d known in
+                  let earlier =
+                    List.find_opt
+                      (fun ((x' : place), index', _, _) ->
+                        x.kind = x'.kind && index = index')
+                      known
+                  in
+                  match
+                    (earlier, locals_of_place x, locals_of_operand index)
+                  with
+                  | Some (_, _, b, _), _, _
+                    when Hashtbl.mem variants d && uses c = Some 2 ->
+                      live
+                      @ { cst with kind = Assign (dst, Use (Read b, NoRetag)) }
+                        :: walk known rest'
+                  | None, Some xs, Some is ->
+                      let known = (x, index, dst, (d :: xs) @ is) :: known in
+                      st :: (live @ (cst :: walk known rest'))
+                  | _ -> st :: (live @ (cst :: walk known rest')))
+              | _ -> st :: walk known rest)
+          | _ -> st :: walk known rest)
+      | ({ kind = Assign ({ kind = PlaceLocal id; _ }, rv); _ } as st) :: rest
+        when not (creates_mut_borrow rv) -> st :: walk (forget id known) rest
+      | ({ kind = StorageLive id | StorageDead id; _ } as st) :: rest ->
+          st :: walk (forget id known) rest
+      | ({ kind = Nop; _ } as st) :: rest -> st :: walk known rest
+      | ({ kind = Switch (data, branches); _ } as st) :: rest ->
+          { st with kind = Switch (data, List.map (block known) branches) }
+          :: walk [] rest
+      | st :: rest -> nested st :: walk [] rest
+    and block known b = { b with statements = walk known b.statements }
+    and nested st =
+      let visitor =
+        object
+          inherit [_] map_statement
+          method! visit_block _ b = block [] b
+        end
+      in
+      visitor#visit_statement () st
+    in
+    if Hashtbl.length variants = 0 then body
+    else { body with body = block [] body.body }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (reuse b) }
+  | _ -> f
+
 (** With [--consts values], Charon can expose a string literal as a reference to
     a promoted static byte array, via a pair of temporary raw pointers. Recover
     the original string only for this closed expression. Require known immutable
@@ -7799,6 +7976,7 @@ let apply_passes (crate : crate) : crate =
       ("fold_promoted_rows", fold_promoted_rows);
       ("inline_mutable_dereferences", inline_mutable_dereferences);
       ("remove_metadata_calls", remove_metadata_calls);
+      ("reuse_matched_elements", reuse_matched_elements);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);

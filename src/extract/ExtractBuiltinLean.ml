@@ -4657,7 +4657,7 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::index::Index<[@T], @I, @O>"
       "core.ops.index.IndexSlice";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 279 *)
-    mk_trait_impl "core::ops::index::Index<alloc::vec::Vec<@T>, @T, @O>"
+    mk_trait_impl "core::ops::index::Index<alloc::vec::Vec<@T>, @I, @O>"
       "alloc.vec.Vec.Index"
       ~keep_params:(Some [ true; true; false; true ]);
     (* file: "Aeneas/Std/Array/ArraySlice.lean", line: 118 *)
@@ -4667,7 +4667,7 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::index::IndexMut<[@T], @I, @O>"
       "core.ops.index.IndexMutSlice";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 287 *)
-    mk_trait_impl "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @T, @O>"
+    mk_trait_impl "core::ops::index::IndexMut<alloc::vec::Vec<@T>, @I, @O>"
       "alloc.vec.Vec.IndexMut"
       ~keep_params:(Some [ true; true; false; true ]);
     (* file: "Aeneas/Std/RangeBounds.lean", line: 126 *)
