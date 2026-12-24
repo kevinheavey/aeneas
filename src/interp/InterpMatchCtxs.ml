@@ -626,6 +626,14 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
               ((not (tvalue_has_loans_or_borrows (Some M.span) ctx0 sv0))
               && not (tvalue_has_loans_or_borrows (Some M.span) ctx1 sv1));
             { value = ALoan (AEndedSharedLoan (sv, av)); ty }
+        | AEndedMutLoan loan0, AEndedMutLoan loan1 when loan0 = loan1 ->
+            (* The loan ended before the control-flow split, for instance
+               because we moved the content of an [Option<&mut T>] out of an
+               input. We require the same given back value (we do not match
+               the continuations, so this is not checked elsewhere). *)
+            let child = match_arec loan0.child loan1.child in
+            let given_back = match_arec loan0.given_back loan1.given_back in
+            { value = ALoan (AEndedMutLoan { loan0 with child; given_back }); ty }
         | AMutLoan (pm0, id0, av0), AMutLoan (pm1, id1, av1) ->
             [%ldebug "mut loans"];
             [%ldebug "mut loans: matching children values"];
