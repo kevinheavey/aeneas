@@ -243,3 +243,5 @@ package «tests» {}
 @[default_target] lean_lib EarlyReturnBorrows
 @[default_target] lean_lib BorrowsInsideBorrows
 @[default_target] lean_lib LazyCell
+@[default_target] lean_lib LoopLocalClosures
+@[default_target] lean_lib ClosureIterators

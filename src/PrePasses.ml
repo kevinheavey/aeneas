@@ -5657,6 +5657,64 @@ let desugar_array_indexing (crate : crate) : crate =
   if FunDeclId.TreeMap.is_empty !callees then crate
   else reorder_new_callees !callees { crate with fun_decls }
 
+(** Instantiate the body of a closure, to inline it.
+
+    [num_regions]: the number of body regions in the function into which we
+    inline the body. *)
+let instantiate_closure_body (num_regions : int ref) (decl : type_decl)
+    (closure_ref : type_decl_ref) (info : closure_info) (callee : fun_decl)
+    (callee_body : expr_body) : expr_body =
+  let args =
+    Charon.Substitute.generic_args_substitute
+      (Charon.Substitute.make_subst_from_generics decl.generics
+         closure_ref.generics Self)
+      info.closure_body.generics
+  in
+  let fresh_region () : region =
+    let r = RBody (RegionId.of_int !num_regions) in
+    incr num_regions;
+    r
+  in
+  let regions =
+    List.mapi
+      (fun i _ ->
+        match List.nth_opt args.regions i with
+        | Some ((RBody _ | RStatic | RVar (Free _)) as r) -> r
+        | _ -> fresh_region ())
+      callee.generics.regions
+  in
+  let subst =
+    Charon.Substitute.make_subst_from_generics callee.generics
+      { args with regions } Self
+  in
+  (* Refresh the body regions *before* substituting *)
+  let offset = !num_regions in
+  num_regions := offset + callee_body.bound_body_regions;
+  let refresh =
+    object
+      inherit [_] map_statement
+
+      method! visit_RBody _ r =
+        RBody (RegionId.of_int (RegionId.to_int r + offset))
+    end
+  in
+  let callee_body =
+    {
+      callee_body with
+      body = refresh#visit_block () callee_body.body;
+      locals =
+        {
+          callee_body.locals with
+          locals =
+            List.map
+              (fun (l : local) ->
+                { l with local_ty = refresh#visit_ty () l.local_ty })
+              callee_body.locals.locals;
+        };
+    }
+  in
+  Charon.Substitute.expr_body_substitute subst callee_body
+
 (** Replace the calls to [Iterator::for_each] with loops.
 
     {[
@@ -6136,53 +6194,9 @@ let inline_closures (crate : crate) : crate =
             | _ -> raise Unsupported
           in
 
-          (* Instantiate the body of the closure *)
           let callee_body =
-            let args =
-              Charon.Substitute.generic_args_substitute
-                (Charon.Substitute.make_subst_from_generics decl.generics
-                   closure_ref.generics Self)
-                info.closure_body.generics
-            in
-            let regions =
-              List.mapi
-                (fun i _ ->
-                  match List.nth_opt args.regions i with
-                  | Some ((RBody _ | RStatic | RVar (Free _)) as r) -> r
-                  | _ -> fresh_region ())
-                callee.generics.regions
-            in
-            let subst =
-              Charon.Substitute.make_subst_from_generics callee.generics
-                { args with regions } Self
-            in
-            (* Refresh the body regions *before* substituting *)
-            let offset = !num_regions in
-            num_regions := offset + callee_body.bound_body_regions;
-            let refresh =
-              object
-                inherit [_] map_statement
-
-                method! visit_RBody _ r =
-                  RBody (RegionId.of_int (RegionId.to_int r + offset))
-              end
-            in
-            let callee_body =
-              {
-                callee_body with
-                body = refresh#visit_block () callee_body.body;
-                locals =
-                  {
-                    callee_body.locals with
-                    locals =
-                      List.map
-                        (fun (l : local) ->
-                          { l with local_ty = refresh#visit_ty () l.local_ty })
-                        callee_body.locals.locals;
-                  };
-              }
-            in
-            Charon.Substitute.expr_body_substitute subst callee_body
+            instantiate_closure_body num_regions decl closure_ref info callee
+              callee_body
           in
 
           (* The captured values.
@@ -6677,6 +6691,449 @@ let inline_closures (crate : crate) : crate =
                 !callees)
   | _ -> crate
 
+(** Inline the calls of a closure which captures mutable borrows, if a loop
+    calls it and if nothing else uses it:
+
+    {[
+      let mut first = None;
+      let mut put = |x| { if first.is_some() { return false; } first = Some(x); true };
+      for &x in xs { if !put(x) { return None; } }
+    ]}
+
+    The closure is alive during the whole loop, so the loop has to carry a value
+    whose type contains mutable borrows, which we often can't join.
+
+    A captured place is borrowed as long as the closure is used: nothing else
+    can use it. So the body of the closure can use the place directly. The path
+    of the place must not change in the meantime: Rust allows to assign to [r]
+    while [*r] is borrowed. We give up in this case. The values that the closure
+    owns become local variables, which we initialize where the closure was
+    created: they keep their values between the calls.
+
+    We then remove the definitions of the closures we inlined. *)
+let inline_closure_calls (crate : crate) : crate =
+  let exception Unsupported in
+  let exception Found in
+  let require b = if not b then raise Unsupported in
+  let unwrap = function
+    | Some x -> x
+    | None -> raise Unsupported
+  in
+  let inlined = ref TypeDeclId.TreeSet.empty in
+  let update_body (body : expr_body) : expr_body option =
+    let changed = ref false in
+    let num_regions = ref body.bound_body_regions in
+    let num_locals = ref (List.length body.locals.locals) in
+    let extra = ref [] in
+    let unused = ref [] in
+    let fresh_local span ?(name = None) local_ty : place =
+      let index = LocalId.of_int !num_locals in
+      incr num_locals;
+      extra :=
+        {
+          index;
+          local_ty;
+          name;
+          span;
+          is_mutable = true;
+          borrowck_constraints = [];
+          drop_flag_for = None;
+        }
+        :: !extra;
+      { kind = PlaceLocal index; ty = local_ty }
+    in
+    let is_local id (p : place) = p.kind = PlaceLocal id in
+    (* The number of times a block uses a local *)
+    let count_uses id (b : block) : int =
+      let n = ref 0 in
+      let visitor =
+        object
+          inherit [_] iter_statement
+          method! visit_StorageLive _ _ = ()
+          method! visit_StorageDead _ _ = ()
+          method! visit_Borrowck _ _ = ()
+          method! visit_local_id _ id' = if id = id' then incr n
+        end
+      in
+      visitor#visit_block () b;
+      !n
+    in
+    (* The places whose value we use to find [p]: assigning to one of them (or
+       to a place which contains it) changes the path of [p] *)
+    let rec path_values (p : place) : place list =
+      match p.kind with
+      | PlaceLocal _ -> []
+      | PlaceProjection (p, Deref) -> p :: path_values p
+      | PlaceProjection (p, Field _) -> path_values p
+      | _ -> raise Unsupported
+    in
+    let rec is_prefix (p : place) (q : place) : bool =
+      p.kind = q.kind
+      ||
+      match q.kind with
+      | PlaceProjection (q, _) -> is_prefix p q
+      | _ -> false
+    in
+    let assigns_to (ps : place list) (b : block) : bool =
+      let check p = if List.exists (is_prefix p) ps then raise Found in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_Assign env p rv =
+            check p;
+            super#visit_Assign env p rv
+
+          method! visit_Call env c p u =
+            check p;
+            super#visit_Call env c p u
+        end
+      in
+      try
+        visitor#visit_block () b;
+        false
+      with Found -> true
+    in
+
+    (* [before]: the statements before the creation of the closure, in reverse
+       order. [after]: the statements after it, in the same block. *)
+    let inline (before : statement list) (st : statement) (closure : local_id)
+        (closure_ref : type_decl_ref) (operands : operand list)
+        (after : statement list) : statement list * statement list =
+      let mk_block statements : block =
+        { span = st.span; block_id = BlockId.zero; statements }
+      in
+      let decl = unwrap (TypeDecls.find_opt closure_ref.id crate.type_decls) in
+      let info =
+        match decl.src with
+        | ClosureType info -> info
+        | _ -> raise Unsupported
+      in
+      let callee =
+        unwrap (FunDecls.find_opt info.closure_body.id crate.fun_decls)
+      in
+      let callee_body =
+        match callee.body with
+        | StructuredBody body -> body
+        | _ -> raise Unsupported
+      in
+      require (callee_body.locals.arg_count = 2);
+      let after_block = mk_block after in
+      (* The mutable borrows of the closure: we must use each of them for a call,
+         and the closure for nothing else *)
+      let borrows = ref [] in
+      let calls = ref 0 in
+      let calls_in_loops = ref 0 in
+      let find =
+        object
+          inherit [_] iter_statement as super
+          method! visit_Loop _ b = super#visit_Loop true b
+
+          method! visit_Assign in_loop p rv =
+            (match (p.kind, rv) with
+            | PlaceLocal id, RvRef (q, (BMut | BTwoPhaseMut), _)
+              when is_local closure q -> borrows := id :: !borrows
+            | _ -> ());
+            super#visit_Assign in_loop p rv
+
+          method! visit_Call in_loop call p u =
+            (match call with
+            | {
+             func = FnOpRegular { kind = Fun id; _ };
+             args = [ Move { kind = PlaceLocal r; _ }; Move _ ];
+             _;
+            }
+              when id = callee.def_id && List.mem r !borrows ->
+                incr calls;
+                if in_loop then incr calls_in_loops
+            | _ -> ());
+            super#visit_Call in_loop call p u
+        end
+      in
+      find#visit_block false after_block;
+      let borrows = !borrows in
+      require (!calls_in_loops > 0 && !calls <= 4);
+      require (List.length borrows = !calls);
+      require (count_uses closure body.body = !calls + 1);
+      require (List.for_all (fun r -> count_uses r body.body = 2) borrows);
+
+      (* The captured values *)
+      let captured_borrow = ref false in
+      let captured =
+        List.map
+          (fun (op : operand) ->
+            let borrowed =
+              match op with
+              | Move { kind = PlaceLocal id; _ }
+                when count_uses id body.body = 2 ->
+                  List.find_map
+                    (fun (st : statement) ->
+                      match st.kind with
+                      | Assign
+                          ( { kind = PlaceLocal id'; _ },
+                            RvRef
+                              (p, (BMut | BTwoPhaseMut | BUniqueImmutable), _)
+                          )
+                        when id = id' -> Some (id, p)
+                      | _ -> None)
+                    before
+              | _ -> None
+            in
+            match borrowed with
+            | Some (id, p) ->
+                captured_borrow := true;
+                require (not (assigns_to (path_values p) after_block));
+                `Place (id, p)
+            | None ->
+                let ty =
+                  match op with
+                  | Copy (p, _) | Move p | Read p -> p.ty
+                  | Constant c -> c.ty
+                in
+                (match ty with
+                | TRef (_, _, RMut) -> captured_borrow := true
+                | _ -> ());
+                `Local (op, fresh_local st.span ty))
+          operands
+      in
+      require !captured_borrow;
+
+      let inline_call (st : statement) (args : operand) (dest : place) :
+          statement list =
+        let mk kind = { st with kind; comments_before = [] } in
+        let callee_body =
+          instantiate_closure_body num_regions decl closure_ref info callee
+            callee_body
+        in
+        let ret, self, others =
+          match callee_body.locals.locals with
+          | ret :: self :: others -> (ret, self, others)
+          | _ -> raise Unsupported
+        in
+        let renamed =
+          List.map
+            (fun (l : local) ->
+              (l.index, fresh_local st.span ~name:l.name l.local_ty))
+            (ret :: others)
+        in
+        let place_id (p : place) =
+          match p.kind with
+          | PlaceLocal id -> id
+          | _ -> raise Unsupported
+        in
+        let ret' = List.assoc ret.index renamed in
+        let args' =
+          match others with
+          | args :: _ -> List.assoc args.index renamed
+          | [] -> raise Unsupported
+        in
+        let self_field (p : place) =
+          match p.kind with
+          | PlaceProjection
+              ( {
+                  kind = PlaceProjection ({ kind = PlaceLocal id; _ }, Deref);
+                  _;
+                },
+                Field (None, fid) )
+            when id = self.index ->
+              Some (List.nth captured (FieldId.to_int fid))
+          | _ -> None
+        in
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_place env p =
+              match self_field p with
+              | Some (`Local (_, p)) -> p
+              | Some (`Place _) -> raise Unsupported
+              | None -> (
+                  let ty = p.ty in
+                  match p.kind with
+                  | PlaceProjection (p', proj) -> (
+                      match (self_field p', proj) with
+                      | Some (`Place (_, p)), Deref -> p
+                      | ( Some
+                            (`Place (_, { kind = PlaceProjection (p, Deref); _ })),
+                          PtrMetadata ) ->
+                          { kind = PlaceProjection (p, PtrMetadata); ty }
+                      | _ -> super#visit_place env p)
+                  | _ -> super#visit_place env p)
+
+            method! visit_local_id _ id =
+              match List.assoc_opt id renamed with
+              | Some p -> place_id p
+              | None -> raise Unsupported
+          end
+        in
+        (* We replace the [return]s: we assign the output and leave the block
+           which contains the body (see {!resolve_forward_breaks}) *)
+        let rec update_block depth (b : block) : block =
+          {
+            b with
+            statements = List.concat_map (update_statement depth) b.statements;
+          }
+        and update_statement depth (st : statement) : statement list =
+          match st.kind with
+          | (StorageLive id | StorageDead id) when id = self.index -> []
+          | Borrowck _ -> []
+          | Return ->
+              (* TODO: we can't join the output for a jump out of several loops *)
+              require (depth = 0);
+              [ mk (Assign (dest, Use (Move ret', NoRetag))); mk (Break depth) ]
+          | Loop b -> [ { st with kind = Loop (update_block (depth + 1) b) } ]
+          | Switch (data, bs) ->
+              let data =
+                match
+                  visitor#visit_statement ()
+                    { st with kind = Switch (data, []) }
+                with
+                | { kind = Switch (data, _); _ } -> data
+                | _ -> raise Unsupported
+              in
+              [
+                {
+                  st with
+                  kind = Switch (data, List.map (update_block depth) bs);
+                };
+              ]
+          | InlineAsm _ -> raise Unsupported
+          | _ ->
+              (* The interpreter ignores the unwind blocks *)
+              let strip (b : block) =
+                { b with statements = [ { st with kind = UnwindResume } ] }
+              in
+              let kind =
+                match st.kind with
+                | Call (c, p, u) -> Call (c, p, strip u)
+                | Assert (a, e, u) -> Assert (a, e, strip u)
+                | Drop (p, g, k, u) -> Drop (p, g, k, strip u)
+                | DropEmptyBox (p, u) -> DropEmptyBox (p, strip u)
+                | Panic (c, u) -> Panic (c, strip u)
+                | k -> k
+              in
+              [ visitor#visit_statement () { st with kind } ]
+        in
+        let callee_block = update_block 0 callee_body.body in
+        mk (Assign (args', Use (args, NoRetag)))
+        :: { st with kind = Loop callee_block }
+        :: List.map (fun (_, p) -> mk (StorageDead (place_id p))) renamed
+      in
+
+      (* Inline the calls, and remove the borrows of the closure *)
+      let rec update_block (b : block) : block =
+        { b with statements = List.concat_map update_statement b.statements }
+      and update_statement (st : statement) : statement list =
+        match st.kind with
+        | Loop b -> [ { st with kind = Loop (update_block b) } ]
+        | Switch (data, bs) ->
+            [ { st with kind = Switch (data, List.map update_block bs) } ]
+        | Assign ({ kind = PlaceLocal id; _ }, _) when List.mem id borrows -> []
+        | Borrowck (FakeRead p) when is_local closure p -> []
+        | Call
+            ({ args = [ Move { kind = PlaceLocal id; _ }; args ]; _ }, dest, _)
+          when List.mem id borrows -> inline_call st args dest
+        | _ -> [ st ]
+      in
+      let after = List.concat_map update_statement after in
+
+      (* Remove the closure and the borrows we don't need *)
+      let removed =
+        List.filter_map
+          (function
+            | `Place (id, _) -> Some id
+            | `Local _ -> None)
+          captured
+      in
+      let before =
+        List.filter
+          (fun (st : statement) ->
+            match st.kind with
+            | Assign ({ kind = PlaceLocal id; _ }, _) ->
+                not (List.mem id removed)
+            | _ -> true)
+          before
+      in
+      let captures =
+        List.filter_map
+          (function
+            | `Local (op, p) ->
+                Some { st with kind = Assign (p, Use (op, NoRetag)) }
+            | `Place _ -> None)
+          captured
+      in
+      changed := true;
+      unused := (closure :: borrows) @ removed @ !unused;
+      inlined := TypeDeclId.TreeSet.add decl.def_id !inlined;
+      (List.rev_append captures before, after)
+    in
+
+    let rec update_block (b : block) : block =
+      let rec go before (ss : statement list) =
+        match ss with
+        | [] -> List.rev before
+        | st :: ss -> (
+            match st.kind with
+            | Loop b ->
+                go ({ st with kind = Loop (update_block b) } :: before) ss
+            | Switch (data, bs) ->
+                let bs = List.map update_block bs in
+                go ({ st with kind = Switch (data, bs) } :: before) ss
+            | Assign
+                ( { kind = PlaceLocal id; _ },
+                  Aggregate (AggregatedAdt (r, None, None), args) )
+              when not !changed -> (
+                let saved = (!num_regions, !num_locals, !extra) in
+                try
+                  let before, ss = inline before st id r args ss in
+                  go before ss
+                with Unsupported ->
+                  let r, l, e = saved in
+                  num_regions := r;
+                  num_locals := l;
+                  extra := e;
+                  go (st :: before) ss)
+            | _ -> go (st :: before) ss)
+      in
+      { b with statements = go [] b.statements }
+    in
+    let block = update_block body.body in
+    if !changed then
+      Some
+        {
+          body with
+          body = block;
+          bound_body_regions = !num_regions;
+          locals =
+            {
+              body.locals with
+              locals =
+                List.map
+                  (fun (l : local) ->
+                    (* The types of the closures must not appear anymore *)
+                    if List.mem l.index !unused then
+                      { l with local_ty = mk_unit_ty }
+                    else l)
+                  (body.locals.locals @ List.rev !extra);
+            };
+        }
+    else None
+  in
+  (* We inline one closure at a time, as the uses change. This terminates because
+     every step removes the creation of a closure, and the calls that a body adds
+     are those of closures which it creates itself. *)
+  let rec update (f : fun_decl) : fun_decl =
+    match f.body with
+    | StructuredBody body -> (
+        match update_body body with
+        | None -> f
+        | Some body -> update { f with body = StructuredBody body })
+    | _ -> f
+  in
+  let fun_decls = FunDecls.map update crate.fun_decls in
+  if TypeDeclId.TreeSet.is_empty !inlined then crate
+  else remove_unused_closures !inlined { crate with fun_decls }
+
 let closure_regions (fields : field list) (params : generic_params) =
   let used = ref RegionSet.empty in
   let visitor =
@@ -6735,7 +7192,7 @@ let fix_nested_closure_regions (crate : crate) =
 (** A closure declared directly in this function inherits its region parameters,
     named or not. Only fill in a missing inherited parameter if it is phantom
     both in the captured fields and in the constraints. *)
-let restore_phantom_closure_args (crate : crate) (f : fun_decl)
+let restore_inherited_phantom_closure_args (crate : crate) (f : fun_decl)
     (id : TypeDeclId.id) (regions : region list) : region list =
   match TypeDecls.find_opt id crate.type_decls with
   | Some { src = ClosureType _; kind = Struct fields; generics; item_meta; _ }
@@ -6762,6 +7219,29 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
         generics.regions regions
   | _ -> regions
 
+(** The same for the other closures, such as the inner one here:
+    {[
+      rows.iter().flat_map(|r| r.iter().map(|x| x ^ 1))
+    ]}
+    Nothing depends on the lifetime that we give to a phantom parameter, so we
+    can take any: we use [region]. *)
+let restore_phantom_closure_args (crate : crate) (f : fun_decl)
+    (region : region) (id : TypeDeclId.id) (regions : region list) : region list
+    =
+  let regions = restore_inherited_phantom_closure_args crate f id regions in
+  match TypeDecls.find_opt id crate.type_decls with
+  | Some { src = ClosureType _; kind = Struct fields; generics; _ }
+    when List.mem RErased regions
+         && List.length regions = List.length generics.regions ->
+      let used = closure_regions fields generics in
+      List.map2
+        (fun (p : region_param) arg ->
+          if arg = RErased && not (RegionSet.mem (RVar (Free p.index)) used)
+          then region
+          else arg)
+        generics.regions regions
+  | _ -> regions
+
 (** Fill in erased lifetime arguments on closure types in function signatures.
 
     For example, the user may write:
@@ -6783,10 +7263,10 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
 
     We can repair the signature when it binds exactly one region parameter: in
     that case every erased region argument of a closure type must refer to that
-    region. With several region parameters, only restore an inherited phantom
-    parameter, never a capture. Also note that the closure type may be nested
-    inside another type, such as [Map<Range<i32>, f::closure<'_>>], so we have
-    to be quite general.
+    region. With several region parameters, only restore phantom parameters,
+    never a capture. Also note that the closure type may be nested inside
+    another type, such as [Map<Range<i32>, f::closure<'_>>], so we have to be
+    quite general.
 
     This complements {!ClosureRegions}, which repairs the generated closure
     methods rather than the function creating the closure.
@@ -6798,7 +7278,7 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
 let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
   match f.generics.regions with
   | [] -> f
-  | _ ->
+  | rp0 :: _ ->
       let updated = ref false in
       let is_closure_ty (id : TypeDeclId.id) : bool =
         match TypeDecls.find_opt id crate.type_decls with
@@ -6822,7 +7302,8 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
                           | r -> r)
                         old
                   | _ when !Config.opt_backend = Some Lean ->
-                      restore_phantom_closure_args crate f tref.id old
+                      restore_phantom_closure_args crate f
+                        (RVar (Free rp0.index)) tref.id old
                   | _ -> old
                 in
                 if old <> regions then updated := true;
@@ -8150,6 +8631,7 @@ let apply_passes (crate : crate) : crate =
   let crate = fix_nested_closure_regions crate in
   let crate = recover_static_capture crate in
   let crate = inline_closures crate in
+  let crate = inline_closure_calls crate in
   let crate =
     if !Config.opt_backend = Some Lean then recover_slice_patterns crate
     else crate
