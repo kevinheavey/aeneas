@@ -1826,8 +1826,15 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
     (* We do not know how to join a mutable loan with a value which contains
        borrows. The other path has the value: end the loan, and try again. For
        instance, this happens for an iterator over borrows, if only one path
-       ended the reborrow which was introduced for the call to [next]. *)
-    if tvalue_has_borrows (Some span) ctx0 other then
+       ended the reborrow which was introduced for the call to [next].
+
+       The same if the other path has moved or dropped a part of the value, for
+       instance because it leaves a loop over [&mut v] with a [return], which
+       drops [v]: the fresh abstraction can't hold a bottom value. *)
+    if
+      tvalue_has_borrows (Some span) ctx0 other
+      || tvalue_has_bottom (if loan_is_left then ctx1 else ctx0) other
+    then
       raise
         (ValueMatchFailure
            (if loan_is_left then LoanInLeft lid else LoanInRight lid));
