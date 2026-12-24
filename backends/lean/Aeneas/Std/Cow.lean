@@ -55,6 +55,29 @@ theorem core.option.Option.as_deref.some {T Target : Type _} (d : core.ops.deref
     (t : T) (x : Target) (run : d.deref t = ok x) :
     as_deref d (.some t) ⦃ y => y = .some x ⦄ := by simp [as_deref,run]
 
+/-- As for `as_mut`, only the payload can change. -/
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::as_deref_mut"]
+def core.option.Option.as_deref_mut {T Target : Type _} (d : core.ops.deref.DerefMut T Target) :
+    Option T → Result (Option Target × (Option Target → Option T))
+  | none => ok (none, fun _ => none)
+  | some t => do
+    let (x, back) ← d.deref_mut t
+    ok (some x, fun y => match y with
+      | some v => some (back v)
+      | none => some t)
+
+@[step]
+theorem core.option.Option.as_deref_mut.none {T Target : Type _}
+    (d : core.ops.deref.DerefMut T Target) :
+    as_deref_mut d .none ⦃ y back => y = .none ∧ ∀ v, back v = .none ⦄ := by simp [as_deref_mut]
+
+@[step]
+theorem core.option.Option.as_deref_mut.some {T Target : Type _}
+    (d : core.ops.deref.DerefMut T Target) (t : T) (x : Target) (f : Target → T)
+    (run : d.deref_mut t = ok (x, f)) :
+    as_deref_mut d (.some t) ⦃ y back => y = .some x ∧ ∀ v, back (.some v) = .some (f v) ⦄ := by
+  simp [as_deref_mut,run]
+
 @[expose, rust_fun
   "alloc::string::{core::cmp::PartialEq<alloc::string::String, alloc::string::String>}::eq"]
 def alloc.string.String.Insts.CoreCmpPartialEqString.eq (x y : String) : Result Bool :=

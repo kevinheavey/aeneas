@@ -50,4 +50,19 @@ theorem Rec.end._simpLemma_ (end1 : Option Rec) (v : Std.U32) :
 theorem Rec.v._simpLemma_ (end1 : Option Rec) (v : Std.U32) :
   (Rec.mk end1 v).v = v := by rfl
 
+/-- [lean_keywords_clash::Generated]
+    Source: 'tests/src/lean-keywords-clash.rs', lines 28:0-32:1
+    Visibility: public -/
+structure Generated where
+  rec_ : Std.U32
+  mk_ : Std.U32
+  other : Std.U32
+
+/-- [lean_keywords_clash::generated]:
+    Source: 'tests/src/lean-keywords-clash.rs', lines 34:0-37:1
+    Visibility: public -/
+def generated (x : Generated) : Result (Std.U32 × Generated) := do
+  let i ← x.mk_ + x.other
+  ok (i, { x with rec_ := x.mk_ })
+
 end lean_keywords_clash

@@ -34,6 +34,9 @@ let lean_builtin_types =
     mk_type "core::array::TryFromSliceError" "core.array.TryFromSliceError";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 505 *)
     mk_type "core::array::iter::IntoIter" "core.array.iter.IntoIter";
+    (* file: "Aeneas/Std/LazyCell.lean", line: 20 *)
+    mk_type "core::cell::lazy::LazyCell" "core.cell.lazy.LazyCell"
+      ~kind:(KStruct [ ("init", Some "init") ]);
     (* file: "Aeneas/Std/Core/Cmp.lean", line: 62 *)
     mk_type "core::cmp::Ordering" "Ordering"
       ~kind:
@@ -362,10 +365,10 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Alloc.lean", line: 15 *)
     mk_fun "alloc::alloc::{core::clone::Clone<alloc::alloc::Global>}::clone"
       "alloc.alloc.CloneGlobal.clone";
-    (* file: "Aeneas/Std/Cow.lean", line: 120 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 143 *)
     mk_fun "alloc::borrow::{alloc::borrow::Cow<'0, @B, @O>}::into_owned"
       "alloc.borrow.Cow.into_owned";
-    (* file: "Aeneas/Std/Cow.lean", line: 174 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 197 *)
     mk_fun
       "alloc::borrow::{core::fmt::Display<alloc::borrow::Cow<'0, @B, @O>>}::fmt"
       "alloc.borrow.Cow.Insts.CoreFmtDisplay.fmt";
@@ -496,10 +499,10 @@ let lean_builtin_funs =
     mk_fun
       "alloc::str::{core::borrow::Borrow<alloc::string::String, str>}::borrow"
       "alloc.string.String.Insts.CoreBorrowBorrowStr.borrow";
-    (* file: "Aeneas/Std/Cow.lean", line: 138 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 161 *)
     mk_fun "alloc::string::{alloc::string::String}::from_utf8_lossy"
       "alloc.string.String.from_utf8_lossy";
-    (* file: "Aeneas/Std/Cow.lean", line: 128 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 151 *)
     mk_fun "alloc::string::{alloc::string::String}::len"
       "alloc.string.String.len";
     (* file: "Aeneas/Std/OwnedAdapters.lean", line: 12 *)
@@ -509,20 +512,20 @@ let lean_builtin_funs =
     mk_fun
       "alloc::string::{core::clone::Clone<alloc::string::String>}::clone_from"
       "alloc.string.String.Insts.CoreCloneClone.clone_from";
-    (* file: "Aeneas/Std/Cow.lean", line: 58 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 81 *)
     mk_fun
       "alloc::string::{core::cmp::PartialEq<alloc::string::String, \
        alloc::string::String>}::eq"
       "alloc.string.String.Insts.CoreCmpPartialEqString.eq";
-    (* file: "Aeneas/Std/Cow.lean", line: 81 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 104 *)
     mk_fun
       "alloc::string::{core::cmp::PartialEq<alloc::string::String, str>}::eq"
       "alloc.string.String.Insts.CoreCmpPartialEqStr.eq";
-    (* file: "Aeneas/Std/Cow.lean", line: 85 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 108 *)
     mk_fun
       "alloc::string::{core::cmp::PartialEq<alloc::string::String, str>}::ne"
       "alloc.string.String.Insts.CoreCmpPartialEqStr.ne";
-    (* file: "Aeneas/Std/Cow.lean", line: 110 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 133 *)
     mk_fun
       "alloc::string::{core::convert::From<alloc::borrow::Cow<'a, str, \
        alloc::string::String>, &'a str>}::from"
@@ -532,7 +535,7 @@ let lean_builtin_funs =
       "alloc::string::{core::convert::From<alloc::string::String, &'0 \
        str>}::from"
       "alloc.string.String.Insts.CoreConvertFromShared0Str.from";
-    (* file: "Aeneas/Std/Cow.lean", line: 155 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 178 *)
     mk_fun "alloc::string::{core::fmt::Display<alloc::string::String>}::fmt"
       "alloc.string.String.Insts.CoreFmtDisplay.fmt";
     (* file: "Aeneas/Std/OwnedAdapters.lean", line: 31 *)
@@ -554,6 +557,12 @@ let lean_builtin_funs =
       "alloc::vec::into_iter::{core::iter::traits::iterator::Iterator<alloc::vec::into_iter::IntoIter<@T, \
        @A>, @T>}::next"
       "alloc.vec.into_iter.IteratorIntoIter.next"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 56 *)
+    mk_fun
+      "alloc::vec::into_iter::{core::iter::traits::iterator::Iterator<alloc::vec::into_iter::IntoIter<@T, \
+       @A>, @T>}::next_borrowed"
+      "alloc.vec.into_iter.IteratorIntoIter.next_borrowed"
       ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec/IntoIter.lean", line: 23 *)
     mk_fun
@@ -608,8 +617,16 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 700 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::pop" "alloc.vec.Vec.pop"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 35 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::pop_borrowed"
+      "alloc.vec.Vec.pop_borrowed"
+      ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 166 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::push" "alloc.vec.Vec.push"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 27 *)
+    mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::push_borrowed"
+      "alloc.vec.Vec.push_borrowed"
       ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 720 *)
     mk_fun "alloc::vec::{alloc::vec::Vec<@T>}::remove" "alloc.vec.Vec.remove"
@@ -693,6 +710,12 @@ let lean_builtin_funs =
       "alloc::vec::{core::iter::traits::collect::IntoIterator<alloc::vec::Vec<@T>, \
        @T, alloc::vec::into_iter::IntoIter<@T, @A>>}::into_iter"
       "alloc.vec.IntoIteratorVec.into_iter"
+      ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 47 *)
+    mk_fun
+      "alloc::vec::{core::iter::traits::collect::IntoIterator<alloc::vec::Vec<@T>, \
+       @T, alloc::vec::into_iter::IntoIter<@T, @A>>}::into_iter_borrowed"
+      "alloc.vec.IntoIteratorVec.into_iter_borrowed"
       ~keep_params:(Some [ true; false ]);
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 453 *)
     mk_fun
@@ -844,6 +867,14 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Core/Borrow.lean", line: 17 *)
     mk_fun "core::borrow::{core::borrow::Borrow<@T, @T>}::borrow"
       "core.borrow.Borrow.Blanket.borrow";
+    (* file: "Aeneas/Std/LazyCell.lean", line: 24 *)
+    mk_fun "core::cell::lazy::{core::cell::lazy::LazyCell<@T, @F>}::new"
+      "core.cell.lazy.LazyCell.new";
+    (* file: "Aeneas/Std/LazyCell.lean", line: 29 *)
+    mk_fun
+      "core::cell::lazy::{core::ops::deref::Deref<core::cell::lazy::LazyCell<@T, \
+       @F>, @T>}::deref"
+      "core.cell.lazy.LazyCell.Insts.CoreOpsDerefDeref.deref";
     (* file: "Aeneas/Std/CharDigit.lean", line: 10 *)
     mk_fun "core::char::convert::{core::convert::From<char, u8>}::from"
       "core.char.convert.FromCharU8.from";
@@ -1437,10 +1468,10 @@ let lean_builtin_funs =
     mk_fun "core::fmt::{core::fmt::Debug<()>}::fmt" "core.fmt.DebugUnit.fmt";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 104 *)
     mk_fun "core::fmt::{core::fmt::Debug<bool>}::fmt" "core.fmt.DebugBool.fmt";
-    (* file: "Aeneas/Std/Cow.lean", line: 164 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 187 *)
     mk_fun "core::fmt::{core::fmt::Display<&'0 @T>}::fmt"
       "core.fmt.DisplayShared.fmt";
-    (* file: "Aeneas/Std/Cow.lean", line: 147 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 170 *)
     mk_fun "core::fmt::{core::fmt::Display<str>}::fmt"
       "Str.Insts.CoreFmtDisplay.fmt";
     (* file: "Aeneas/Std/Core/Fmt.lean", line: 127 *)
@@ -2069,6 +2100,8 @@ let lean_builtin_funs =
     mk_fun "core::mem::replace" "core.mem.replace" ~can_fail:false ~lift:false;
     (* file: "Aeneas/Std/Core/Core.lean", line: 60 *)
     mk_fun "core::mem::swap" "core.mem.swap" ~can_fail:false ~lift:false;
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 72 *)
+    mk_fun "core::mem::take_borrowed" "core.mem.take_borrowed";
     (* file: "Aeneas/Std/IteratorAdapters.lean", line: 601 *)
     mk_fun
       "core::num::error::{core::fmt::Debug<core::num::error::TryFromIntError>}::fmt"
@@ -3010,6 +3043,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Cow.lean", line: 41 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_deref"
       "core.option.Option.as_deref";
+    (* file: "Aeneas/Std/Cow.lean", line: 59 *)
+    mk_fun "core::option::{core::option::Option<@T>}::as_deref_mut"
+      "core.option.Option.as_deref_mut";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 40 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_mut"
       "core.option.Option.as_mut";
@@ -3546,6 +3582,9 @@ let lean_builtin_funs =
       "core::slice::{[@T]}::{core::ops::function::FnOnce<@,\
       \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"
       "core.ops.function.LendingSlice.call_once";
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 78 *)
+    mk_fun "core::slice::{core::default::Default<&'0 mut [@T]>}::default"
+      "MutSlice.Insts.CoreDefaultDefault.default";
     (* file: "Aeneas/Std/SlicePattern.lean", line: 20 *)
     mk_fun "core::slice::{core::slice::SlicePattern<[@T; @N], @T>}::as_slice"
       "Array.Insts.CoreSliceSlicePattern.as_slice";
@@ -4142,11 +4181,11 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::cmp::PartialEq<Box<@T>, Box<@T>>"
       "core.cmp.PartialEqBox"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/Cow.lean", line: 63 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 86 *)
     mk_trait_impl
       "core::cmp::PartialEq<alloc::string::String, alloc::string::String>"
       "alloc.string.String.Insts.CoreCmpPartialEqString";
-    (* file: "Aeneas/Std/Cow.lean", line: 90 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 113 *)
     mk_trait_impl "core::cmp::PartialEq<alloc::string::String, str>"
       "alloc.string.String.Insts.CoreCmpPartialEqStr";
     (* file: "Aeneas/Std/Alloc/Vec.lean", line: 669 *)
@@ -4197,7 +4236,7 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::convert::From<Box<[@T]>, alloc::vec::Vec<@T>>"
       "core.convert.FromBoxSliceVec"
       ~keep_params:(Some [ true; false ]);
-    (* file: "Aeneas/Std/Cow.lean", line: 115 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 138 *)
     mk_trait_impl
       "core::convert::From<alloc::borrow::Cow<'a, str, alloc::string::String>, \
        &'a str>"
@@ -4242,6 +4281,9 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 58 *)
     mk_trait_impl "core::convert::{core::convert::TryInto<@T, @U>}"
       "core.convert.TryIntoFrom";
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 82 *)
+    mk_trait_impl "core::default::Default<&'0 mut [@T]>"
+      "MutSlice.Insts.CoreDefaultDefault";
     (* file: "Aeneas/Std/BorrowFilter.lean", line: 40 *)
     mk_trait_impl "core::default::Default<Box<[@T]>>"
       "alloc.boxed.DefaultBoxSlice";
@@ -4296,15 +4338,15 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::fmt::Debug<u8>" "core.fmt.DebugU8";
     (* file: "Aeneas/Std/Scalar/Fmt.lean", line: 75 *)
     mk_trait_impl "core::fmt::Debug<usize>" "core.fmt.DebugUsize";
-    (* file: "Aeneas/Std/Cow.lean", line: 170 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 193 *)
     mk_trait_impl "core::fmt::Display<&'0 @T>" "core.fmt.DisplayShared";
-    (* file: "Aeneas/Std/Cow.lean", line: 184 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 207 *)
     mk_trait_impl "core::fmt::Display<alloc::borrow::Cow<'0, @B, @O>>"
       "alloc.borrow.Cow.Insts.CoreFmtDisplay";
-    (* file: "Aeneas/Std/Cow.lean", line: 160 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 183 *)
     mk_trait_impl "core::fmt::Display<alloc::string::String>"
       "alloc.string.String.Insts.CoreFmtDisplay";
-    (* file: "Aeneas/Std/Cow.lean", line: 152 *)
+    (* file: "Aeneas/Std/Cow.lean", line: 175 *)
     mk_trait_impl "core::fmt::Display<str>" "Str.Insts.CoreFmtDisplay";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 246 *)
     mk_trait_impl "core::fmt::LowerHex<u64>" "core.fmt.LowerHexU64";
@@ -4628,6 +4670,10 @@ let lean_builtin_trait_impls =
     mk_trait_impl "core::ops::deref::Deref<alloc::vec::Vec<@T>, [@T]>"
       "core.ops.deref.DerefVec"
       ~keep_params:(Some [ true; false ]);
+    (* file: "Aeneas/Std/LazyCell.lean", line: 35 *)
+    mk_trait_impl
+      "core::ops::deref::Deref<core::cell::lazy::LazyCell<@T, @F>, @T>"
+      "core.cell.lazy.LazyCell.Insts.CoreOpsDerefDeref";
     (* file: "Aeneas/Std/Alloc/Boxed.lean", line: 27 *)
     mk_trait_impl "core::ops::deref::DerefMut<Box<@T>, @T>"
       "core.ops.deref.DerefMutBoxInst"

@@ -54,8 +54,61 @@ def deref_vec
   := do
   core.option.Option.as_deref (core.ops.deref.DerefVec Std.U8) value
 
+/-- [cow_options::set_first]:
+    Source: 'tests/src/cow_options.rs', lines 21:0-29:1
+    Visibility: public -/
+def set_first
+  (value : Option (alloc.vec.Vec Std.U8)) (x : Std.U8) :
+  Result (Bool × (Option (alloc.vec.Vec Std.U8)))
+  := do
+  let (o, as_deref_mut_back) ←
+    core.option.Option.as_deref_mut (core.ops.deref.DerefMutVec Std.U8) value
+  match o with
+  | none => let value1 := as_deref_mut_back none
+            ok (false, value1)
+  | some bytes =>
+    let i := Slice.len bytes
+    if i > 0#usize
+    then
+      let bytes1 ← Slice.update bytes 0#usize x
+      let value1 := as_deref_mut_back (some bytes1)
+      ok (true, value1)
+    else let value1 := as_deref_mut_back o
+         ok (false, value1)
+
+/-- [cow_options::set]:
+    Source: 'tests/src/cow_options.rs', lines 32:0-45:1
+    Visibility: public -/
+def set : Result Unit := do
+  let (b, x) ← set_first none 7#u8
+  massert (¬ b)
+  let b1 := core.option.Option.is_none x
+  massert b1
+  let (b2, x1) ← set_first (some (alloc.vec.Vec.new Std.U8)) 7#u8
+  massert (¬ b2)
+  let o ← deref_vec x1
+  let s ← core.option.Option.unwrap o
+  let b3 ← core.slice.Slice.is_empty s
+  massert b3
+  let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) 1#u8
+  let v1 ← alloc.vec.Vec.push v 2#u8
+  let (b4, x2) ← set_first (some v1) 7#u8
+  massert b4
+  let o1 ← deref_vec x2
+  let y ← core.option.Option.unwrap o1
+  let i := Slice.len y
+  massert (i = 2#usize)
+  let i1 ← Slice.index_usize y 0#usize
+  massert (i1 = 7#u8)
+  let i2 ← Slice.index_usize y 1#usize
+  massert (i2 = 2#u8)
+  ok ()
+
+/- Unit test for [cow_options::set] -/
+#guard (set).reducesTo ()
+
 /-- [cow_options::names]:
-    Source: 'tests/src/cow_options.rs', lines 21:0-35:1
+    Source: 'tests/src/cow_options.rs', lines 48:0-62:1
     Visibility: public -/
 def names : Result Unit := do
   let b ←

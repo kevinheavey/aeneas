@@ -8238,5 +8238,9 @@ let apply_passes (crate : crate) : crate =
   let crate = simplify_trait_calls crate in
   let crate = resolve_lifetime_assoc_types crate in
   let crate = OwnNestedBorrows.own_nested_borrows crate in
+  let crate =
+    if !Config.opt_backend = Some Lean then BorrowedElements.select_models crate
+    else crate
+  in
   [%ltrace "After pre-passes:\n" ^ Print.crate_to_string crate ^ "\n"];
   crate

@@ -22,3 +22,16 @@ pub struct Rec {
     pub end: Option<Box<Rec>>,
     pub v: u32,
 }
+
+/// Lean generates declarations such as `Generated.rec` for every structure, so
+/// a field can't have such a name.
+pub struct Generated {
+    pub rec: u32,
+    pub mk: u32,
+    pub other: u32,
+}
+
+pub fn generated(x: &mut Generated) -> u32 {
+    x.rec = x.mk;
+    x.rec + x.other
+}

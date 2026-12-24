@@ -6,6 +6,7 @@ public import Aeneas.Std.Core.Adapters
 public import Aeneas.Std.IteratorAdapters
 public import Aeneas.Std.VecGenerate
 public import Aeneas.Std.VecDedup
+public import Aeneas.Std.BorrowedElements
 public import Aeneas.Std.IteratorClone
 public import Aeneas.Std.IteratorEmpty
 public import Aeneas.Std.IteratorFlattenSpec
@@ -59,6 +60,7 @@ public import Aeneas.Std.Core.TupleOrd
 public import Aeneas.Std.Core.Try
 public import Aeneas.Std.IteratorCopied
 public import Aeneas.Std.IteratorTryFold
+public import Aeneas.Std.LazyCell
 public import Aeneas.Std.SliceSearchByKey
 public import Aeneas.Std.SliceSorted
 public import Aeneas.Std.Std

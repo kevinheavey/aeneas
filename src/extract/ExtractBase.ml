@@ -1586,6 +1586,20 @@ let ctx_compute_field_name (def : type_decl) (field_meta : Meta.attr_info)
   in
   (* Replace the name of the field if the user annotated it with the [rename] attribute. *)
   let field_name_s = Option.value field_meta.rename ~default:field_name_s in
+  (* Lean generates declarations with these names for every structure, which
+     would clash with the projector *)
+  let field_name_s =
+    match (backend (), field_name_s) with
+    | ( Lean,
+        ( "rec"
+        | "recOn"
+        | "casesOn"
+        | "noConfusion"
+        | "noConfusionType"
+        | "mk"
+        | "ctorIdx" ) ) -> field_name_s ^ "_"
+    | _ -> field_name_s
+  in
   (* Prefix the name with the name of the type, if necessary (some backends don't
      support field name collisions) *)
   let def_name = opt_rename_llbc_name def.item_meta.attr_info def_name in
