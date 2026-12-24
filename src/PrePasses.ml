@@ -8721,6 +8721,23 @@ let apply_passes (crate : crate) : crate =
   let crate = resolve_lifetime_assoc_types crate in
   let crate = OwnNestedBorrows.own_nested_borrows crate in
   let crate =
+    let crate' =
+      NestedClosures.copy_captured_closures crate
+      |> NestedClosures.borrow_closure_params
+    in
+    if crate' == crate then crate
+    else
+      {
+        crate' with
+        fun_decls = FunDecls.map (refresh_statement_ids crate') crate'.fun_decls;
+      }
+  in
+  let crate =
+    ClosureRegions.remove_unused_closure_regions
+      (NestedClosures.holds_mut_ref crate)
+      crate
+  in
+  let crate =
     if !Config.opt_backend = Some Lean then BorrowedElements.select_models crate
     else crate
   in
