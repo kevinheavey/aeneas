@@ -17,7 +17,7 @@ example (v : alloc.vec.Vec Entry) (i : Std.Usize) (e : Entry)
       | .Shared tag => if tag = 2#u8 ∨ tag = 10#u8 then 0#u64 else 7#u64) := by
   simp [choose, alloc.vec.Vec.index_usize, h]
   cases e.origin with
-  | Local => rfl
+  | Local => simp
   | Shared tag =>
     simp
     split <;> simp_all

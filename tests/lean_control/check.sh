@@ -108,20 +108,15 @@ fi
 "$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/rows.llbc"
 cp RowProofs.lean "$tmp/out/"
-# Renaming a parent changes the child even if its own values still agree.
+# The branches rename a parent. The join must keep the child that names it.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/parent.llbc" -- \
     --crate-name parent --crate-type lib --edition 2024 parent.rs
-if "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
-    -dest "$tmp/out" "$tmp/parent.llbc" >"$tmp/parent.log" 2>&1; then
-    echo "Unexpected join with a non-fixed parent" >&2
-    exit 1
-fi
-grep -Fq 'Cannot join branches with a non-fixed parent abstraction' "$tmp/parent.log"
-"$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/parent.llbc"
 cp ParentProofs.lean "$tmp/out/"
-# Joining would discard a projection, a concrete borrow, or the borrows
-# inside a symbolic ADT. Check each failure before enabling the fallback.
+# Shared loans around a concrete borrow or a symbolic ADT with borrows can be
+# joined. Joining `slot` and `entry` would discard a projection or a parent:
+# check each failure before enabling the fallback.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/shared.llbc" -- \
     --crate-name shared --crate-type lib --edition 2024 shared.rs
 reject_shared_join() {
@@ -133,9 +128,9 @@ reject_shared_join() {
     grep -Fq "$2" "$tmp/shared.log"
 }
 reject_shared_join slot 'Cannot destructure a projected shared borrow'
-reject_shared_join concrete 'Cannot destructure a nested concrete borrow'
-reject_shared_join symbolic 'Cannot destructure a symbolic value containing borrows'
 reject_shared_join entry 'Cannot join branches with a non-fixed parent abstraction'
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
+    -focus-function concrete -focus-function symbolic -dest "$tmp/out" "$tmp/shared.llbc"
 "$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/shared.llbc"
 cp SharedProofs.lean "$tmp/out/"
