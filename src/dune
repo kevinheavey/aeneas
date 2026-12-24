@@ -130,6 +130,7 @@
   TypesAnalysis
   Types
   TypesUtils
+  UnusedAssocTypes
   Utils
   Values
   ValuesUtils))
