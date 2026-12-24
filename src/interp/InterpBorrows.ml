@@ -2426,6 +2426,10 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
           proj.sv_id = proj'.proj.sv_id
           && projections_intersect span ctx abs.regions.owned proj.proj_ty
                (Option.get env).regions.owned proj'.proj.proj_ty
+          (* Shared borrows give nothing back: only the loans of the fixed
+             abstractions matter *)
+          && (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
+             || AbsId.Set.mem (Option.get env).abs_id fixed_abs_ids)
         then raise Found
         else super#visit_AProjLoans env proj'
     end

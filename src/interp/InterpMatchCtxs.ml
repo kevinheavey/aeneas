@@ -3033,7 +3033,17 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
       in
       comp cc (reorganize_join_tgt ctx)
   in
-  (* Apply the reorganization *)
-  let ctx, cc = reorganize_join_tgt tgt_ctx in
+  (* Apply the reorganization. If it fails, a loan can still have borrows in an
+     abstraction which is useless by now, such as the one of a call which
+     returned no borrow: end those abstractions first and try again. *)
+  let ctx, cc =
+    try
+      Errors.with_recoverable_errors (fun () -> reorganize_join_tgt tgt_ctx)
+    with Errors.RFailure ->
+      let ctx, cc =
+        InterpBorrows.simplify_dummy_values_useless_abs config span tgt_ctx
+      in
+      comp cc (reorganize_join_tgt ctx)
+  in
   Invariants.check_invariants span ctx;
   (ctx, cc)
