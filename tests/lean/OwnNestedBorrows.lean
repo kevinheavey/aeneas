@@ -459,4 +459,174 @@ def fill_vec
   := do
   fill alloc.vec.VecU32.Insts.Own_nested_borrowsRows rows cells
 
+/-- [own_nested_borrows::add_each]: loop body 1:
+    Source: 'tests/src/own_nested_borrows.rs', lines 124:8-126:9
+    Visibility: public -/
+@[rust_loop_body]
+def add_each_loop0_loop0.body
+  («by» : Std.U32) (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U32) ×
+    (core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32))
+    ((core.slice.iter.IterMut Std.U32) × (core.slice.iter.IterMut Std.U32 →
+    core.slice.iter.IterMut Std.U32)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (iter1, fun im => let im1 := next_back im none
+                                       back im1))
+  | some x =>
+    let x1 ← x + «by»
+    ok (cont (iter1, fun im => let im1 := next_back im (some x1)
+                               back im1))
+
+/-- [own_nested_borrows::add_each]: loop 1:
+    Source: 'tests/src/own_nested_borrows.rs', lines 124:8-126:9
+    Visibility: public -/
+@[rust_loop]
+def add_each_loop0_loop0
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  («by» : Std.U32) :
+  Result ((core.slice.iter.IterMut Std.U32) × (core.slice.iter.IterMut Std.U32
+    → core.slice.iter.IterMut Std.U32))
+  := do
+  loop
+    (fun (iter1, back1) => add_each_loop0_loop0.body «by» iter1 back1)
+    (iter, back)
+
+/-- [own_nested_borrows::add_each]: loop body 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 123:4-127:5
+    Visibility: public -/
+@[rust_loop_body]
+def add_each_loop0.body
+  (iter : core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+  (core.slice.iter.Iter Std.U32))
+  (back : core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+  (core.slice.iter.Iter Std.U32) → core.iter.adapters.zip.Zip
+  (core.slice.iter.IterMut (Slice Std.U32)) (core.slice.iter.Iter Std.U32)) :
+  Result (ControlFlow ((core.iter.adapters.zip.Zip (core.slice.iter.IterMut
+    (Slice Std.U32)) (core.slice.iter.Iter Std.U32)) ×
+    (core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+    (core.slice.iter.Iter Std.U32) → core.iter.adapters.zip.Zip
+    (core.slice.iter.IterMut (Slice Std.U32)) (core.slice.iter.Iter Std.U32)))
+    (core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+    (core.slice.iter.Iter Std.U32)))
+  := do
+  let (o, iter1, next_back) ←
+    core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut
+      (core.iter.traits.iterator.IteratorSliceIterMut (Slice Std.U32))
+      (core.iter.traits.iterator.IteratorSliceIter Std.U32) iter
+  match o with
+  | none => ok (done (let z := next_back iter1 none
+                      back z))
+  | some p =>
+    let (row1, «by») := p
+    let (iter2, iter_mut_back) ← core.slice.Slice.iter_mut row1
+    let (im, back1) ← add_each_loop0_loop0 iter2 (fun im1 => im1) «by»
+    ok (cont (iter1,
+      fun z =>
+        let im1 := back1 im
+        let s := iter_mut_back im1
+        let z1 := next_back z (some (s, «by»))
+        back z1))
+
+/-- [own_nested_borrows::add_each]: loop 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 123:4-127:5
+    Visibility: public -/
+@[rust_loop]
+def add_each_loop0
+  (iter : core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+  (core.slice.iter.Iter Std.U32))
+  (back : core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+  (core.slice.iter.Iter Std.U32) → core.iter.adapters.zip.Zip
+  (core.slice.iter.IterMut (Slice Std.U32)) (core.slice.iter.Iter Std.U32)) :
+  Result (core.iter.adapters.zip.Zip (core.slice.iter.IterMut (Slice Std.U32))
+    (core.slice.iter.Iter Std.U32))
+  := do
+  loop
+    (fun (iter1, back1) => add_each_loop0.body iter1 back1)
+    (iter, back)
+
+/-- [own_nested_borrows::add_each]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 122:0-128:1
+    Visibility: public -/
+def add_each
+  (rows : Slice (Slice Std.U32)) («by» : Slice Std.U32) :
+  Result (Slice (Slice Std.U32))
+  := do
+  let (im, iter_mut_back) ← core.slice.Slice.iter_mut rows
+  let (iter, trait_default_back) ←
+    core.iter.traits.iterator.Iterator.zip.trait_default_mut
+      (core.iter.traits.iterator.IteratorSliceIterMut (Slice Std.U32))
+      (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter Std.U32)
+      im «by»
+  let back ← add_each_loop0 iter (fun z => z)
+  let im1 := trait_default_back back
+  ok (iter_mut_back im1)
+
+/-- [own_nested_borrows::number_rows]: loop body 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 131:4-133:5
+    Visibility: public -/
+@[rust_loop_body]
+def number_rows_loop.body
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut
+  (Slice Std.Usize)))
+  (back : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut
+  (Slice Std.Usize)) → core.iter.adapters.enumerate.Enumerate
+  (core.slice.iter.IterMut (Slice Std.Usize))) :
+  Result (ControlFlow ((core.iter.adapters.enumerate.Enumerate
+    (core.slice.iter.IterMut (Slice Std.Usize))) ×
+    (core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut (Slice
+    Std.Usize)) → core.iter.adapters.enumerate.Enumerate
+    (core.slice.iter.IterMut (Slice Std.Usize))))
+    (core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut (Slice
+    Std.Usize))))
+  := do
+  let (o, iter1, next_back) ←
+    core.iter.adapters.enumerate.IteratorEnumerate.next_mut
+      (core.iter.traits.iterator.IteratorSliceIterMut (Slice Std.Usize)) iter
+  match o with
+  | none => ok (done (let e := next_back iter1 none
+                      back e))
+  | some p =>
+    let (i, row1) := p
+    let (_, index_mut_back) ← Slice.index_mut_usize row1 0#usize
+    ok (cont (iter1,
+      fun e =>
+        let s := index_mut_back i
+        let e1 := next_back e (some (i, s))
+        back e1))
+
+/-- [own_nested_borrows::number_rows]: loop 0:
+    Source: 'tests/src/own_nested_borrows.rs', lines 131:4-133:5
+    Visibility: public -/
+@[rust_loop]
+def number_rows_loop
+  (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut
+  (Slice Std.Usize)))
+  (back : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut
+  (Slice Std.Usize)) → core.iter.adapters.enumerate.Enumerate
+  (core.slice.iter.IterMut (Slice Std.Usize))) :
+  Result (core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut
+    (Slice Std.Usize)))
+  := do
+  loop
+    (fun (iter1, back1) => number_rows_loop.body iter1 back1)
+    (iter, back)
+
+/-- [own_nested_borrows::number_rows]:
+    Source: 'tests/src/own_nested_borrows.rs', lines 130:0-134:1
+    Visibility: public -/
+def number_rows
+  (rows : Slice (Slice Std.Usize)) : Result (Slice (Slice Std.Usize)) := do
+  let (im, iter_mut_back) ← core.slice.Slice.iter_mut rows
+  let (iter, trait_default_back) ←
+    core.iter.traits.iterator.Iterator.enumerate.trait_default_mut
+      (core.iter.traits.iterator.IteratorSliceIterMut (Slice Std.Usize)) im
+  let back ← number_rows_loop iter (fun e => e)
+  let im1 := trait_default_back back
+  ok (iter_mut_back im1)
+
 end own_nested_borrows

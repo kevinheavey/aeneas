@@ -120,3 +120,19 @@ pub fn call_generic_apply(rows: &mut [&mut [u8]]) {
     generic_apply(rows, |rows| rows.swap(0, 1));
     rows[0][0] = 1;
 }
+
+/// Closures which move the borrows
+pub fn replace_all(rows: &mut [&mut [u32]]) {
+    rows.iter_mut().for_each(|row| *row = &mut []);
+}
+
+pub fn take_all<'b>(rows: &mut [&'b mut [u32]]) -> Vec<&'b mut [u32]> {
+    rows.iter_mut().map(|row| std::mem::take(row)).collect()
+}
+
+pub fn any_replaced(rows: &mut [&mut [u32]]) -> bool {
+    rows.iter_mut().any(|row| {
+        *row = &mut [];
+        true
+    })
+}
