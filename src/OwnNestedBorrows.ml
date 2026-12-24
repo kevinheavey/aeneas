@@ -57,7 +57,15 @@
     functions. These may give the table to generic functions like [fill]: as
     [[&mut [u32]]] is unsized, a function which doesn't know the type can only
     change the table with the methods of the traits that it requires, and we
-    check these methods. *)
+    check these methods.
+
+    The same holds for the closures which get parts of the table from a function
+    of the standard library or of Rayon:
+    {[
+      rows.iter_mut().for_each(|row| row[0] = 1)
+    ]}
+    Here [row] has type [&mut &mut [u32]]: the closure becomes one on
+    [&mut [u32]], if it only writes through the inner borrow too. *)
 
 open Types
 open TypesUtils
@@ -118,14 +126,48 @@ let own_visitor =
 
 let own (ty : ty) : ty = own_visitor#visit_ty () ty
 
+(** Add the marks of a type to the same type with other regions.
+
+    The regions in the arguments of a call tell the interpreter which borrows
+    its result depends on: we must not lose them. *)
+let add_marks ~(marks : ty) (ty : ty) : ty =
+  let regions = ref [] in
+  let collect =
+    object
+      inherit [_] iter_ty
+      method! visit_region _ r = regions := r :: !regions
+    end
+  in
+  collect#visit_ty () marks;
+  regions := List.rev !regions;
+  let visitor =
+    object
+      inherit [_] map_ty
+
+      method! visit_region _ r =
+        match !regions with
+        | r' :: rest ->
+            regions := rest;
+            if r' = mark then mark else r
+        | [] -> give_up "unexpected type"
+    end
+  in
+  let ty = visitor#visit_ty () ty in
+  if !regions <> [] || not (equal_ty (erase ty) (erase marks)) then
+    give_up "unexpected type";
+  ty
+
 type position = Outside | UnderMut | Inside
 
 (** Mark the mutable borrows inside the slices, arrays and vectors which are
-    themselves behind a mutable borrow. *)
-let mark_input (is_vec : type_decl_id -> bool) (ty : ty) : ty =
+    themselves behind a mutable borrow. With [nested], also mark the mutable
+    borrows which are directly behind another one, or in a tuple behind one. *)
+let mark_input ?(nested = false) (is_vec : type_decl_id -> bool) (ty : ty) : ty
+    =
   let rec visit (pos : position) (ty : ty) : ty =
     match ty with
-    | TRef (_, ty, RMut) when pos = Inside -> TRef (mark, visit Inside ty, RMut)
+    | TRef (_, ty, RMut) when pos = Inside || (nested && pos = UnderMut) ->
+        TRef (mark, visit Inside ty, RMut)
     | TRef (r, ty, RMut) -> TRef (r, visit UnderMut ty, RMut)
     | TSlice (ty, r) -> TSlice (visit (enter pos) ty, r)
     | TArray (ty, n, r) -> TArray (visit (enter pos) ty, n, r)
@@ -138,7 +180,10 @@ let mark_input (is_vec : type_decl_id -> bool) (ty : ty) : ty =
                 generics with
                 types =
                   List.map
-                    (visit (if pos = UnderMut then Outside else pos))
+                    (visit
+                       (match pos with
+                       | UnderMut -> if nested then Inside else Outside
+                       | _ -> pos))
                     generics.types;
               };
           }
@@ -205,16 +250,18 @@ let mark_types_visitor (types : TySet.t) =
       | ty -> ty
   end
 
-(** The functions of the standard library which leave the elements of the
-    collections that they receive at their places, and return borrows of them.
-*)
+(** Is this an item of the standard library, or of a library for parallel
+    iterators? *)
+let is_library_name (name : name) : bool =
+  match name with
+  | PeIdent (("core" | "alloc" | "std" | "rayon" | "bald_par"), _) :: _ -> true
+  | _ -> false
+
+(** The functions of these libraries which leave the elements of the collections
+    that they receive at their places, and only give borrows of them to their
+    caller or to a closure. *)
 let keeps_places (d : fun_decl) : bool =
-  let is_std =
-    match d.item_meta.name with
-    | PeIdent (("core" | "alloc" | "std"), _) :: _ -> true
-    | _ -> false
-  in
-  is_std
+  is_library_name d.item_meta.name
   &&
   match List.rev d.item_meta.name with
   | PeIdent
@@ -251,6 +298,17 @@ let keeps_places (d : fun_decl) : bool =
         | "chunks_mut"
         | "chunks_exact"
         | "chunks_exact_mut"
+        | "for_each"
+        | "try_for_each"
+        | "map"
+        | "filter_map"
+        | "find_map"
+        | "any"
+        | "all"
+        | "count"
+        | "collect"
+        | "with_min_len"
+        | "with_max_len"
         | "branch"
         | "unwrap"
         | "expect"
@@ -281,11 +339,29 @@ type candidate = {
   output : ty;  (** The output type with the marks *)
 }
 
-(** The candidates among the functions and among the trait implementations. For
-    the latter we remember the marked borrows of the [Self] type. *)
+(** An implementation of a trait for a table, or of [Fn], [FnMut] or [FnOnce]
+    for a closure which gets a part of a table. *)
+type candidate_impl = {
+  table : ty;
+      (** The type which contains the table, without its regions: [Self], or the
+          type of the arguments of the closure *)
+  mark_table : ty -> ty;  (** Mark the borrows in the type of the table *)
+}
+
+(** Mark the borrows of a table wherever its type appears *)
+let mark_table_visitor (c : candidate_impl) =
+  object
+    inherit [_] map_ty as super
+
+    method! visit_ty env ty =
+      if equal_ty (erase_all ty) c.table then c.mark_table ty
+      else super#visit_ty env ty
+  end
+
+(** The candidates among the functions and among the trait implementations *)
 type candidates = {
   funs : candidate FunDeclId.TreeMap.t;
-  impls : TySet.t TraitImplId.TreeMap.t;
+  impls : candidate_impl TraitImplId.TreeMap.t;
 }
 
 (** Compute the types of the locals of a function, check its body, and return
@@ -382,6 +458,62 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
     visitor#visit_generic_args () generics
   in
 
+  (* Check that the implementations of traits which a function receives consider
+     the same borrows as owned. *)
+  let check_trait_refs (trait_refs : poly_trait_ref list) =
+    let visitor =
+      object
+        inherit [_] iter_ty as super
+
+        method! visit_trait_ref env tr =
+          if trait_ref_has_mark tr then
+            match tr.kind with
+            | TraitImpl { id; generics } -> (
+                let impl =
+                  match TraitImpls.find_opt id crate.trait_impls with
+                  | Some impl -> impl
+                  | None -> give_up "unknown trait implementation"
+                in
+                match TraitImplId.TreeMap.find_opt id candidates.impls with
+                | Some c ->
+                    let expected =
+                      (mark_table_visitor c)#visit_trait_decl_ref ()
+                        impl.impl_trait
+                    in
+                    let subst =
+                      Charon.Substitute.make_subst_from_generics impl.generics
+                        generics Self
+                    in
+                    let expected =
+                      Charon.Substitute.st_substitute_visitor
+                        #visit_trait_decl_ref subst expected
+                    in
+                    if
+                      not
+                        (List.equal equal_ty
+                           (List.map erase expected.generics.types)
+                           (List.map erase tr.trait_decl_ref.generics.types))
+                    then give_up "a trait is implemented for other borrows"
+                | None ->
+                    if is_library_name impl.item_meta.name then
+                      super#visit_trait_ref env tr
+                    else give_up "a trait method may move the borrows")
+            | BuiltinOrAuto _ -> (
+                match
+                  TraitDecls.find_opt tr.trait_decl_ref.id crate.trait_decls
+                with
+                | Some d -> (
+                    match List.rev d.item_meta.name with
+                    | PeIdent (("Fn" | "FnMut" | "FnOnce"), _) :: _ ->
+                        give_up "a function may move the borrows"
+                    | _ -> super#visit_trait_ref env tr)
+                | None -> give_up "unknown trait")
+            | _ -> give_up "an unknown trait method may move the borrows"
+      end
+    in
+    List.iter (visitor#visit_poly_trait_ref ()) trait_refs
+  in
+
   (* Can this generic function only change the tables that it receives with the
      methods of the traits that it requires? *)
   let only_uses_traits (d : fun_decl) (types : ty list) (trait_refs : _ list) =
@@ -458,8 +590,8 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
                 List.map2
                   (fun (p : type_param) ty ->
                     match TypeVarId.Map.find_opt p.index bound with
-                    | Some ty -> ty
-                    | None -> erase (visitor#visit_ty () ty))
+                    | Some marks -> add_marks ~marks ty
+                    | None -> visitor#visit_ty () ty)
                   d.generics.types generics.types
               in
               let generic_marks = List.exists has_mark types in
@@ -475,6 +607,7 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
                 && (not (keeps_places d))
                 && not (only_uses_traits d types trait_refs)
               then give_up "a function may move the borrows of the table";
+              if generic_marks then check_trait_refs trait_refs;
               let generics = { generics with types; trait_refs } in
               let output =
                 let subst =
@@ -527,11 +660,11 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
                   List.map2
                     (fun (p : type_param) ty ->
                       match TypeVarId.Map.find_opt p.index bound with
-                      | Some ty -> ty
-                      | None -> erase_all ty)
+                      | Some marks -> add_marks ~marks ty
+                      | None -> ty)
                     decl.generics.types generics.types
                 in
-                TAdt { id; builtin; generics = { generics with types } }
+                erase (TAdt { id; builtin; generics = { generics with types } })
             | _ -> give_up "aggregate of an unknown type"))
     | _ ->
         (* The other values contain no borrows. Check that they don't use one. *)
@@ -630,6 +763,12 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
             -> (
               match rvalue_ty dest.ty rv with
               | TAdt { generics; _ } as ty when has_mark ty ->
+                  let types =
+                    List.map2
+                      (fun marks ty -> add_marks ~marks ty)
+                      generics.types tref.generics.types
+                  in
+                  let generics = { tref.generics with types } in
                   let generics = own_visitor#visit_generic_args () generics in
                   Aggregate
                     (AggregatedAdt ({ tref with generics }, variant, field), ops)
@@ -676,10 +815,26 @@ let own_nested_borrows (crate : crate) : crate =
         | _ -> false)
     | None -> false
   in
+  let is_closure = function
+    | TAdt { id; builtin = None; _ } -> (
+        match TypeDecls.find_opt id crate.type_decls with
+        | Some { src = ClosureType _; _ } -> true
+        | _ -> false)
+    | _ -> false
+  in
   let candidate (d : fun_decl) : candidate option =
     match (d.body, d.src) with
     | StructuredBody _, (NormalFun | InherentImplFun _ | TraitImplFun _) ->
-        let inputs = List.map (mark_input is_vec) d.signature.inputs in
+        let inputs =
+          match (d.src, d.signature.inputs) with
+          | TraitImplFun _, [ closure; args ]
+            when is_closure
+                   (match closure with
+                   | TRef (_, ty, _) -> ty
+                   | ty -> ty) ->
+              [ closure; mark_input ~nested:true is_vec args ]
+          | _, inputs -> List.map (mark_input is_vec) inputs
+        in
         if List.exists has_mark inputs then
           let types =
             List.fold_left
@@ -703,46 +858,69 @@ let own_nested_borrows (crate : crate) : crate =
     TraitMethodId.Map.values impl.methods
     |> List.map (fun (m : fun_decl_ref binder) -> m.binder_value.id)
   in
-  let candidate_impl (impl : trait_impl) : TySet.t option =
+  let candidate_impl (impl : trait_impl) : candidate_impl option =
+    (* The marked borrows of a method must be those of the table: the
+       declaration of the trait doesn't change. *)
+    let check (table : ty) (mark_table : ty -> ty) (others : ty list)
+        (method_table : ty list -> (ty * ty list) option) :
+        candidate_impl option =
+      let marked = mark_table table in
+      let is_ok id =
+        match FunDeclId.TreeMap.find_opt id funs with
+        | Some { inputs; _ } -> (
+            match method_table inputs with
+            | Some (table, others) ->
+                equal_ty (erase table) (erase marked)
+                && not (List.exists has_mark others)
+            | None -> false)
+        | None -> false
+      in
+      let vtable =
+        match impl.vtable with
+        | VTableInstance _ -> true
+        | _ -> false
+      in
+      let mentions_table ty =
+        has_mark ((mark_types_visitor (marked_types marked))#visit_ty () ty)
+      in
+      if
+        has_mark marked && (not vtable)
+        && (not (List.exists mentions_table others))
+        && List.for_all is_ok (methods_of impl)
+      then Some { table = erase_all table; mark_table }
+      else None
+    in
     match impl.impl_trait.generics.types with
-    | (TSlice _ as self) :: others -> (
-        match mark_input is_vec (TRef (RErased, self, RMut)) with
-        | TRef (_, self, _) when has_mark self ->
-            let types = marked_types self in
-            let mark = mark_types_visitor types in
-            let vtable =
-              match impl.vtable with
-              | VTableInstance _ -> true
-              | _ -> false
-            in
-            (* The marked borrows of a method must be those of [Self]: the
-               declaration of the trait doesn't change. *)
-            let is_ok id =
-              match FunDeclId.TreeMap.find_opt id funs with
-              | Some { inputs = TRef (_, self', _) :: inputs; _ } ->
-                  equal_ty (erase self') (erase self)
-                  && not (List.exists has_mark inputs)
-              | _ -> false
-            in
-            if
-              (not vtable)
-              && impl.implied_trait_refs = []
-              && AssocTypeId.Map.is_empty impl.types
-              && (not
-                    (List.exists
-                       (fun ty -> has_mark (mark#visit_ty () ty))
-                       others))
-              && List.for_all is_ok (methods_of impl)
-            then Some types
-            else None
-        | _ -> None)
+    | (TSlice _ as self) :: others
+      when impl.implied_trait_refs = [] && AssocTypeId.Map.is_empty impl.types
+      ->
+        let mark_table ty =
+          match mark_input is_vec (TRef (RErased, ty, RMut)) with
+          | TRef (_, ty, _) -> ty
+          | ty -> ty
+        in
+        check self mark_table others (function
+          | TRef (_, self, _) :: others -> Some (self, others)
+          | _ -> None)
+    | closure :: args :: others when is_closure closure ->
+        let assoc_types =
+          AssocTypeId.Map.values impl.types
+          |> List.map (fun (t : trait_assoc_ty_impl binder) ->
+                 t.binder_value.value)
+        in
+        check args
+          (mark_input ~nested:true is_vec)
+          ((closure :: others) @ assoc_types)
+          (function
+            | [ closure; args ] -> Some (args, [ closure ])
+            | _ -> None)
     | _ -> None
   in
   let impls =
     TraitImpls.fold
       (fun id impl impls ->
         match candidate_impl impl with
-        | Some types -> TraitImplId.TreeMap.add id types impls
+        | Some c -> TraitImplId.TreeMap.add id c impls
         | None -> impls)
       crate.trait_impls TraitImplId.TreeMap.empty
   in
@@ -848,8 +1026,14 @@ let own_nested_borrows (crate : crate) : crate =
             match d.src with
             | TraitImplFun (impl_ref, trait_ref, id, default) ->
                 let trait_ref =
-                  (mark_types_visitor c.types)#visit_trait_decl_ref () trait_ref
-                  |> own_visitor#visit_trait_decl_ref ()
+                  match
+                    TraitImplId.TreeMap.find_opt impl_ref.id candidates.impls
+                  with
+                  | Some impl ->
+                      (mark_table_visitor impl)#visit_trait_decl_ref ()
+                        trait_ref
+                      |> own_visitor#visit_trait_decl_ref ()
+                  | None -> trait_ref
                 in
                 TraitImplFun (impl_ref, trait_ref, id, default)
             | src -> src
@@ -869,12 +1053,20 @@ let own_nested_borrows (crate : crate) : crate =
     in
     let update_impl (impl : trait_impl) : trait_impl =
       match TraitImplId.TreeMap.find_opt impl.def_id candidates.impls with
-      | Some types ->
+      | Some c ->
+          let mark = mark_table_visitor c in
           let impl_trait =
-            (mark_types_visitor types)#visit_trait_decl_ref () impl.impl_trait
+            mark#visit_trait_decl_ref () impl.impl_trait
             |> own_visitor#visit_trait_decl_ref ()
           in
-          { impl with impl_trait }
+          let implied_trait_refs =
+            List.map
+              (fun tr ->
+                mark#visit_poly_trait_ref () tr
+                |> own_visitor#visit_poly_trait_ref ())
+              impl.implied_trait_refs
+          in
+          { impl with impl_trait; implied_trait_refs }
       | None -> impl
     in
     {

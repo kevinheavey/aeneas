@@ -117,3 +117,18 @@ pub fn fill_table(rows: &mut [&mut [u32]], cells: &[(usize, usize)]) {
 pub fn fill_vec(rows: &mut Vec<u32>, cells: &[(usize, usize)]) {
     fill(rows, cells);
 }
+
+/// The type arguments of [zip] and [enumerate] contain the lifetime of the table
+pub fn add_each(rows: &mut [&mut [u32]], by: &[u32]) {
+    for (row, by) in rows.iter_mut().zip(by) {
+        for x in row.iter_mut() {
+            *x += *by;
+        }
+    }
+}
+
+pub fn number_rows(rows: &mut [&mut [usize]]) {
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+}
