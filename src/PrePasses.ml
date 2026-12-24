@@ -6174,8 +6174,8 @@ let fix_nested_closure_regions (crate : crate) =
   in
   { crate with type_decls }
 
-(** A closure declared directly in this function inherits its named region
-    parameters. Only fill in a missing inherited parameter if it is phantom both
+(** A closure declared directly in this function inherits its region
+    parameters, named or not. Only fill in a missing inherited parameter if it is phantom both
     in the captured fields and in the constraints. *)
 let restore_phantom_closure_args (crate : crate) (f : fun_decl)
     (id : TypeDeclId.id) (regions : region list) : region list =
@@ -6193,7 +6193,7 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
         (fun (p : region_param) arg ->
           let r = RVar (Free p.index) in
           if
-            arg = RErased && p.name <> None
+            arg = RErased
             && (not (RegionSet.mem r used))
             && List.exists
                  (fun (q : region_param) ->
@@ -6225,8 +6225,8 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
 
     We can repair the signature when it binds exactly one region parameter: in
     that case every erased region argument of a closure type must refer to that
-    region. With several region parameters, only restore a named inherited
-    phantom parameter, never a capture. Also note that the closure type may be
+    region. With several region parameters, only restore an inherited phantom
+    parameter, never a capture. Also note that the closure type may be
     nested inside another type, such as [Map<Range<i32>, f::closure<'_>>], so we
     have to be quite general.
 
