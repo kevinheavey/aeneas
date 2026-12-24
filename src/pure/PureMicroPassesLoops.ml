@@ -368,8 +368,8 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
       | Lambda _ ->
           (* One of the important cases: this might be the composition of a
              backward function. We check if all the free variables appearing
-             in its body are loop outputs: if yes, it is likely a backward
-             function which composes loop outputs
+             in its body are loop outputs or were introduced before the loop: if
+             yes, it is likely a backward function which composes loop outputs
 
              We also check whether it's worth merging the outputs.
              For instance, if we have something like this:
@@ -396,7 +396,12 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
 
              We detect this by doing a flow analysis.
           *)
-          if expr_chains_loop_conts span ctx all_loop_outputs e then (
+          if
+            (* The loop can't return an expression which refers to what is
+               computed after it, like the backward function of a later loop *)
+            FVarId.Set.subset (texpr_get_fvars e) all_vars
+            && expr_chains_loop_conts span ctx all_loop_outputs e
+          then (
             (* It is a subset: introduce a fresh output var *)
             [%ldebug
               "Simplifying output:\n" ^ texpr_to_string ctx e ^ "\n- ty: "

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace matched_elements
 
 /-- [matched_elements::E]
-    Source: 'tests/src/matched_elements.rs', lines 5:0-5:24
+    Source: 'tests/src/matched_elements.rs', lines 5:0-8:1
     Visibility: public -/
 @[discriminant isize]
 inductive E where
@@ -29,7 +29,7 @@ inductive E where
 | B : E
 
 /-- [matched_elements::first]:
-    Source: 'tests/src/matched_elements.rs', lines 6:0-9:1
+    Source: 'tests/src/matched_elements.rs', lines 9:0-12:1
     Visibility: public -/
 def first (s : Slice E) : Result (Option (Std.U32 × Std.Usize)) := do
   if (Slice.len s) >= 1#usize
@@ -48,7 +48,7 @@ def first (s : Slice E) : Result (Option (Std.U32 × Std.Usize)) := do
   else ok none
 
 /-- [matched_elements::at]:
-    Source: 'tests/src/matched_elements.rs', lines 10:0-12:1
+    Source: 'tests/src/matched_elements.rs', lines 13:0-18:1
     Visibility: public -/
 def «at» (s : Slice (Option Std.U32)) (i : Std.Usize) : Result Std.U32 := do
   let o ← Slice.index_usize s i
@@ -57,7 +57,7 @@ def «at» (s : Slice (Option Std.U32)) (i : Std.Usize) : Result Std.U32 := do
   | some x => ok x
 
 /-- [matched_elements::field]:
-    Source: 'tests/src/matched_elements.rs', lines 13:0-15:1
+    Source: 'tests/src/matched_elements.rs', lines 19:0-24:1
     Visibility: public -/
 def field
   (s : Slice ((Option Std.U32) × Std.U32)) (i : Std.Usize) :
@@ -71,7 +71,7 @@ def field
   | some x => ok x
 
 /-- [matched_elements::moved]:
-    Source: 'tests/src/matched_elements.rs', lines 16:0-26:1
+    Source: 'tests/src/matched_elements.rs', lines 25:0-44:1
     Visibility: public -/
 def moved
   (s : Slice (Option Std.U32)) (t : Slice (Option Std.U32)) (i : Std.Usize) :
@@ -91,7 +91,7 @@ def moved
     | some x => ok x
 
 /-- [matched_elements::write]:
-    Source: 'tests/src/matched_elements.rs', lines 27:0-32:1
+    Source: 'tests/src/matched_elements.rs', lines 45:0-56:1
     Visibility: public -/
 def write
   (s : Slice (Option Std.U32)) (i : Std.Usize) :
@@ -109,7 +109,7 @@ def write
     | some y => ok (y, s1)
 
 /-- [matched_elements::two]:
-    Source: 'tests/src/matched_elements.rs', lines 33:0-35:1
+    Source: 'tests/src/matched_elements.rs', lines 57:0-63:1
     Visibility: public -/
 def two (s : Slice (core.result.Result Std.U32 Std.U8)) : Result Std.U32 := do
   if (Slice.len s) = 2#usize
@@ -161,7 +161,7 @@ def two (s : Slice (core.result.Result Std.U32 Std.U8)) : Result Std.U32 := do
     else ok 0#u32
 
 /-- [matched_elements::arr]:
-    Source: 'tests/src/matched_elements.rs', lines 36:0-36:92
+    Source: 'tests/src/matched_elements.rs', lines 64:0-69:1
     Visibility: public -/
 def arr
   (s : Array (Option Std.U32) 4#usize) (i : Std.Usize) : Result Std.U32 := do
@@ -171,7 +171,7 @@ def arr
   | some x => ok x
 
 /-- [matched_elements::guard]:
-    Source: 'tests/src/matched_elements.rs', lines 37:0-37:97
+    Source: 'tests/src/matched_elements.rs', lines 70:0-75:1
     Visibility: public -/
 def guard (s : Slice (Option Std.U32)) (i : Std.Usize) : Result Std.U32 := do
   let o ← Slice.index_usize s i
