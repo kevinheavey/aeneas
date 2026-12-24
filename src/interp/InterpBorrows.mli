@@ -186,6 +186,12 @@ val eliminate_ended_shared_loans : Meta.span -> eval_ctx -> eval_ctx
     - end the loan projectors which can be ended because the corresponding
       symbolic value doesn't appear anywhere else in the context We ignore the
       abstractions which are specified by the set of abstraction ids (we do not
-      end them, nor their loans). *)
+      end them, nor their loans).
+
+    With [end_shared], also end the abstractions which borrow a symbolic value
+    of an abstraction that stays, if all these borrows are shared. This can
+    leave partially ended projections behind, so only do it if joining the
+    contexts fails otherwise. *)
 val simplify_dummy_values_useless_abs :
+  ?end_shared:bool ->
   config -> ?snapshots:bool -> ?filter_avalues:bool -> Meta.span -> cm_fun

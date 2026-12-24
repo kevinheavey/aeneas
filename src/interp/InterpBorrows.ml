@@ -2409,7 +2409,7 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
     Iterate over all the *concrete* mutable borrows in the abstraction and find
     their corresponding loans: return [true] if one of those loans is inside an
     abstraction identified by the set [fixed_abs_ids]. *)
-let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
+let abs_mut_borrows_loans_in_fixed span ~(end_shared : bool) (ctx : eval_ctx)
     (fixed_abs_ids : AbsId.Set.t) (abs : abs) : bool =
   (* Iterate through the loan projectors which intersect a given borrow projector *)
   let visit_proj_loans (proj : symbolic_proj) =
@@ -2428,7 +2428,8 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
                (Option.get env).regions.owned proj'.proj.proj_ty
           (* Shared borrows give nothing back: only the loans of the fixed
              abstractions matter *)
-          && (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
+          && ((not end_shared)
+             || ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
              || AbsId.Set.mem (Option.get env).abs_id fixed_abs_ids)
         then raise Found
         else super#visit_AProjLoans env proj'
@@ -2512,7 +2513,7 @@ let eliminate_ended_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx
    However we ignore the "fixed" abstractions.
 *)
 let rec simplify_dummy_values_useless_abs_aux (config : config)
-    ~(snapshots : bool) (span : Meta.span) ~(changed : bool ref) : cm_fun =
+    ~(end_shared : bool) ~(snapshots : bool) (span : Meta.span) ~(changed : bool ref) : cm_fun =
  fun ctx ->
   let simplify_abs = true in
   let simplify_borrows = true in
@@ -2737,7 +2738,8 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             *)
             if
               abs_is_endable ctx abs
-              && not (abs_mut_borrows_loans_in_fixed span ctx frozen_abs abs)
+              && not (abs_mut_borrows_loans_in_fixed span ~end_shared ctx frozen_abs
+                        abs)
             then raise (FoundAbsId abs.abs_id)
             else EAbs abs :: explore_env ctx env
         | Some _ ->
@@ -2761,7 +2763,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
     | b :: env -> b :: explore_env ctx env
   in
   let rec_call =
-    simplify_dummy_values_useless_abs_aux config span ~snapshots ~changed
+    simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots ~changed
   in
   try
     (* Explore the environment.
@@ -2786,7 +2788,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
       let ctx = update_aproj_loans_to_ended span abs_id sv ctx in
       rec_call ctx
 
-let simplify_dummy_values_useless_abs (config : config)
+let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
     ?(snapshots : bool = true) ?(filter_avalues : bool = true)
     (span : Meta.span) : cm_fun =
  fun ctx0 ->
@@ -2795,7 +2797,7 @@ let simplify_dummy_values_useless_abs (config : config)
   let rec simplify ctx0 =
     let changed = ref false in
     let ctx, cc =
-      simplify_dummy_values_useless_abs_aux config span ~snapshots ~changed ctx0
+      simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots ~changed ctx0
     in
     Invariants.check_invariants span ctx;
     if not !changed then (

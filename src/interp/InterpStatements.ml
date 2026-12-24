@@ -938,7 +938,7 @@ and eval_switch (config : config) (span : Meta.span) (data : switch_data)
          were already useless before the switch. Then the joined context
          doesn't match them. End those abstractions first and try again. *)
       let ctx, cc' =
-        InterpBorrows.simplify_dummy_values_useless_abs config span ctx
+        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config span ctx
       in
       comp (cc_comp cc cc') (eval ~retry:false ctx)
   else comp cc (eval ~retry:false ctx)

@@ -3041,7 +3041,7 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
       Errors.with_recoverable_errors (fun () -> reorganize_join_tgt tgt_ctx)
     with Errors.RFailure ->
       let ctx, cc =
-        InterpBorrows.simplify_dummy_values_useless_abs config span tgt_ctx
+        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config span tgt_ctx
       in
       comp cc (reorganize_join_tgt ctx)
   in
