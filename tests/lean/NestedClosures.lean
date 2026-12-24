@@ -20,70 +20,50 @@ set_option maxRecDepth 2048
 
 namespace nested_closures
 
-/-- [nested_closures::early_return::{closure}]
-    Source: 'tests/src/nested_closures.rs', lines 8:21-14:5 -/
-@[reducible]
-def early_return.closure := alloc.vec.Vec Std.U64
-
-/-- [nested_closures::early_return::{impl core::ops::function::FnMut<(usize,), core::result::Result<(), u8>> for nested_closures::early_return::{closure}<'_0, '_1>}::call_mut]:
-    Source: 'tests/src/nested_closures.rs', lines 8:21-14:5 -/
-def
-  early_return.closure.Insts.CoreOpsFunctionFnMutTupleUsizeResultTupleU8.call_mut
-  (c : early_return.closure) (tupled_args : Std.Usize) :
-  Result ((core.result.Result Unit Std.U8) × early_return.closure ×
-    (early_return.closure → early_return.closure))
-  := do
-  if tupled_args > 9#usize
-  then let back := fun c1 => c1
-       ok (core.result.Result.Err 1#u8, c, back)
-  else
-    let (_, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U64) c
-        0#usize
-    let v := index_mut_back 1#u64
-    let back := fun c1 => c1
-    ok (core.result.Result.Ok (), v, back)
-
 /-- [nested_closures::early_return]: loop body 0:
     Source: 'tests/src/nested_closures.rs', lines 16:4-21:1
     Visibility: public -/
 @[rust_loop_body]
 def early_return_loop.body
-  (n : Std.Usize) (back : early_return.closure → alloc.vec.Vec Std.U64)
-  (assign : early_return.closure) (i : Std.Usize) :
-  Result (ControlFlow ((early_return.closure → alloc.vec.Vec Std.U64) ×
-    early_return.closure × Std.Usize) ((core.result.Result Unit Std.U8) ×
-    (alloc.vec.Vec Std.U64)))
+  (n : Std.Usize) (sizes : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize)
+    ((core.result.Result Unit Std.U8) × (alloc.vec.Vec Std.U64)))
   := do
   if i < n
   then
-    let (r, assign1, call_mut_back) ←
-      early_return.closure.Insts.CoreOpsFunctionFnMutTupleUsizeResultTupleU8.call_mut
-        assign i
+    let (sizes1, r) ←
+      if i > 9#usize
+      then ok (sizes, core.result.Result.Err 1#u8)
+      else
+        do
+        let (_, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            Std.U64) sizes 0#usize
+        let sizes2 := index_mut_back 1#u64
+        ok (sizes2, core.result.Result.Ok ())
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
       let i1 ← i + 1#usize
-      ok (cont (fun c => back (call_mut_back c), assign1, i1))
+      ok (cont (sizes1, i1))
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r1 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           Unit (core.convert.FromSame Std.U8) residual
-      ok (done (r1, back (call_mut_back assign1)))
-  else ok (done (core.result.Result.Ok (), back assign))
+      ok (done (r1, sizes1))
+  else ok (done (core.result.Result.Ok (), sizes))
 
 /-- [nested_closures::early_return]: loop 0:
     Source: 'tests/src/nested_closures.rs', lines 16:4-21:1
     Visibility: public -/
 @[rust_loop]
 def early_return_loop
-  (back : early_return.closure → alloc.vec.Vec Std.U64) (n : Std.Usize)
-  (assign : early_return.closure) (i : Std.Usize) :
+  (sizes : alloc.vec.Vec Std.U64) (n : Std.Usize) (i : Std.Usize) :
   Result ((core.result.Result Unit Std.U8) × (alloc.vec.Vec Std.U64))
   := do
   loop
-    (fun (back1, assign1, i1) => early_return_loop.body n back1 assign1 i1)
-    (back, assign, i)
+    (fun (sizes1, i1) => early_return_loop.body n sizes1 i1)
+    (sizes, i)
 
 /-- [nested_closures::early_return]:
     Source: 'tests/src/nested_closures.rs', lines 7:0-21:1
@@ -93,7 +73,7 @@ def early_return
   (sizes : alloc.vec.Vec Std.U64) (n : Std.Usize) :
   Result ((core.result.Result Unit Std.U8) × (alloc.vec.Vec Std.U64))
   := do
-  early_return_loop (fun c => c) n sizes 0#usize
+  early_return_loop sizes n 0#usize
 
 /-- [nested_closures::each]: loop body 0:
     Source: 'tests/src/nested_closures.rs', lines 24:4-26:5
