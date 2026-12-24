@@ -159,8 +159,7 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
     | VBorrow bc -> (
         let _, ref_ty, kind = ty_as_ref v.ty in
         [%cassert_recover] recover span (ty_no_regions ref_ty)
-          ("Nested borrows are not supported yet: "
-          ^ tvalue_to_string ctx v);
+          ("Nested borrows are not supported yet: " ^ tvalue_to_string ctx v);
         match bc with
         | VSharedBorrow (bid, sid) ->
             (* Push a region abstraction for this borrow *)

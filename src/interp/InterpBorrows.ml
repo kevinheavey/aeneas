@@ -2159,7 +2159,8 @@ let drop_shared_projections (ctx : eval_ctx) (asb : abstract_shared_borrows) :
 (** Drop the shared borrow projections whose loan is in the same abstraction.
     The borrow and the loan can only end together and nothing can be updated
     through them, so such a borrow has no effect. We keep the loan: there may be
-    other borrows. We take the regions to normalize the projection types with. *)
+    other borrows. We take the regions to normalize the projection types with.
+*)
 let drop_self_borrows (ctx : eval_ctx) (avl : (region_set * tavalue) list) :
     tavalue list =
   let key regions pm (proj : symbolic_proj) : marked_norm_symb_proj =
@@ -2293,7 +2294,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
               [%cassert] span
                 (not (ty_has_mut_borrows ctx.type_ctx.type_infos child.ty))
                 "Nested mutable borrows are not supported yet";
-              if not (returned_shared_projections span ctx abs0 child given_back)
+              if
+                not (returned_shared_projections span ctx abs0 child given_back)
               then (
                 (* The caller replaced a shared reference inside the value,
                    for instance because of a join. Keep its loan and the
@@ -2326,8 +2328,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                  that the mutable borrow will give other shared borrows back. *)
               [%cassert] span
                 (not
-                   (ty_has_mut_borrow_for_region_in_set
-                      ctx.type_ctx.type_infos abs0.regions.owned child_av.ty))
+                   (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                      abs0.regions.owned child_av.ty))
                 "Found a case of unsupported nested borrows";
               list_avalues (allow_borrows - 1) push child_av)
             else (
@@ -2384,8 +2386,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
               (* See the case of the borrows below *)
               [%cassert] span
                 (not
-                   (ty_has_mut_borrow_for_region_in_set
-                      ctx.type_ctx.type_infos abs0.regions.owned proj.proj_ty))
+                   (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                      abs0.regions.owned proj.proj_ty))
                 "Nested mutable borrows are not supported yet";
               push
                 {
@@ -2397,7 +2399,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
               List.iter
                 (fun (_, child) ->
                   if child <> AEmpty then
-                    list_avalues 1 push { av with value = ASymbolic (pm, child) })
+                    list_avalues 1 push
+                      { av with value = ASymbolic (pm, child) })
                 borrows)
         | AProjBorrows { proj; loans } ->
             (* For now, we fore all symbolic values containing borrows to be eagerly
@@ -2410,15 +2413,19 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                  borrows inside: they stand on their own. *)
               [%cassert] span
                 (not
-                   (ty_has_mut_borrow_for_region_in_set
-                      ctx.type_ctx.type_infos abs0.regions.owned proj.proj_ty))
+                   (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                      abs0.regions.owned proj.proj_ty))
                 "Nested mutable borrows are not supported yet";
               push
-                { av with value = ASymbolic (pm, AProjBorrows { proj; loans = [] }) };
+                {
+                  av with
+                  value = ASymbolic (pm, AProjBorrows { proj; loans = [] });
+                };
               List.iter
                 (fun (_, child) ->
                   if child <> AEmpty then
-                    list_avalues 0 push { av with value = ASymbolic (pm, child) })
+                    list_avalues 0 push
+                      { av with value = ASymbolic (pm, child) })
                 loans)
         | AEndedProjLoans { proj = _; consumed; borrows } ->
             (* Borrows which gave a value back and have no children are like
@@ -2428,7 +2435,8 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             [%cassert] span
               (List.for_all (fun (_, child) -> child = AEmpty) consumed)
               ("Nested borrows in an ended loan projection are not supported \
-                yet:\n" ^ abs_to_string span ctx abs0);
+                yet:\n"
+              ^ abs_to_string span ctx abs0);
             [%sanity_check] span (borrows = []);
             (* Just ignore *)
             ()
@@ -2690,8 +2698,8 @@ let eliminate_ended_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx
     let keep (v : tavalue) : bool =
       match v.value with
       | ALoan (AEndedSharedLoan (sv, child))
-        when only_shared_borrows_in_value span ctx sv
-             && is_aignored child.value -> false
+        when only_shared_borrows_in_value span ctx sv && is_aignored child.value
+        -> false
       | ASymbolic (_, AEndedProjLoans { proj = _; consumed; borrows })
         when List.for_all (fun (_, proj) -> proj = AEmpty) (consumed @ borrows)
         -> false
@@ -2716,7 +2724,8 @@ let eliminate_ended_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx
    However we ignore the "fixed" abstractions.
 *)
 let rec simplify_dummy_values_useless_abs_aux (config : config)
-    ~(end_shared : bool) ~(snapshots : bool) (span : Meta.span) ~(changed : bool ref) : cm_fun =
+    ~(end_shared : bool) ~(snapshots : bool) (span : Meta.span)
+    ~(changed : bool ref) : cm_fun =
  fun ctx ->
   let simplify_abs = true in
   let simplify_borrows = true in
@@ -2941,8 +2950,9 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             *)
             if
               abs_is_endable ctx abs
-              && not (abs_mut_borrows_loans_in_fixed span ~end_shared ctx frozen_abs
-                        abs)
+              && not
+                   (abs_mut_borrows_loans_in_fixed span ~end_shared ctx
+                      frozen_abs abs)
             then raise (FoundAbsId abs.abs_id)
             else EAbs abs :: explore_env ctx env
         | Some _ ->
@@ -2966,7 +2976,8 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
     | b :: env -> b :: explore_env ctx env
   in
   let rec_call =
-    simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots ~changed
+    simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots
+      ~changed
   in
   try
     (* Explore the environment.
@@ -3035,7 +3046,8 @@ let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
   let rec simplify ctx0 =
     let changed = ref false in
     let ctx, cc =
-      simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots ~changed ctx0
+      simplify_dummy_values_useless_abs_aux config span ~end_shared ~snapshots
+        ~changed ctx0
     in
     Invariants.check_invariants span ctx;
     if not !changed then (

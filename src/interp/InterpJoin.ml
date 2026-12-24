@@ -180,7 +180,8 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
      ASymbolic (PNone, AProjLoans { proj = s1; consumed = []; borrows = [] });
      ASymbolic (PNone, AProjLoans { proj = s2; consumed = []; borrows = [] });
     ]
-      when abs.kind = CopySymbolicValue && abs.can_end
+      when abs.kind = CopySymbolicValue
+           && abs.can_end
            && AbsId.Set.is_empty abs.parents
            && AbsLevelSet.is_empty abs.ended_subabs
            && s1.proj_ty = s.proj_ty && s2.proj_ty = s.proj_ty
@@ -206,7 +207,13 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
         RegionSet.empty copies
     in
     let regions = ty_regions s.proj_ty in
-    let ctx' = { ctx with env = env_filter_abs (fun abs -> not (AbsId.Set.mem abs.abs_id ids)) ctx.env } in
+    let ctx' =
+      {
+        ctx with
+        env =
+          env_filter_abs (fun abs -> not (AbsId.Set.mem abs.abs_id ids)) ctx.env;
+      }
+    in
     let used id =
       let visitor =
         object
@@ -248,7 +255,8 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
 
               method! visit_aproj_loans _ { proj; consumed; borrows } =
                 if proj.sv_id = s.sv_id && consumed = [] && borrows = [] then
-                  loans := (abs.regions.owned, ty_regions proj.proj_ty) :: !loans
+                  loans :=
+                    (abs.regions.owned, ty_regions proj.proj_ty) :: !loans
             end
           in
           visitor#visit_abs () abs)
@@ -286,8 +294,12 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
       in
       let ssubst id = if id = s1 || id = s2 then s.sv_id else id in
       [%ldebug
-        "undoing the copy of " ^ SymbolicValueId.to_string s.sv_id ^ " into "
-        ^ SymbolicValueId.to_string s1 ^ " and " ^ SymbolicValueId.to_string s2];
+        "undoing the copy of "
+        ^ SymbolicValueId.to_string s.sv_id
+        ^ " into "
+        ^ SymbolicValueId.to_string s1
+        ^ " and "
+        ^ SymbolicValueId.to_string s2];
       let subst = { Substitute.empty_id_subst with r_subst; ssubst } in
       { ctx' with env = Substitute.env_subst_ids subst ctx'.env }
   in
@@ -310,9 +322,9 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
     flatten its ADTs, give it the form that it has in [src_ctx].
 
     Joins destructure abstractions: an abstraction introduced by a call which
-    returns a structure has a value of the shape [S { f = _; g = proj_loans s }],
-    and [proj_loans s] after a join. We want to recognize it as an abstraction
-    which is the same in both contexts. *)
+    returns a structure has a value of the shape
+    [S { f = _; g = proj_loans s }], and [proj_loans s] after a join. We want to
+    recognize it as an abstraction which is the same in both contexts. *)
 let flatten_like_source (src_ctx : eval_ctx) (ctx : eval_ctx) : eval_ctx =
   let rec flatten (av : tavalue) : tavalue list =
     match av.value with
@@ -347,8 +359,8 @@ let flatten_like_source (src_ctx : eval_ctx) (ctx : eval_ctx) : eval_ctx =
     As the match maps regions one to one it fails, unless we identify ['b] and
     ['c]. This only adds constraints: the borrows then have to end together. We
     only do this for the regions of shared borrows. *)
-let unify_regions_like (span : Meta.span) (src_ctx : eval_ctx) (ctx : eval_ctx) :
-    eval_ctx =
+let unify_regions_like (span : Meta.span) (src_ctx : eval_ctx) (ctx : eval_ctx)
+    : eval_ctx =
   ignore span;
   let infos = ctx.type_ctx.type_infos in
   let ty_free_regions ty =
@@ -2016,7 +2028,8 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
   (* Apply the sequence of merges to the projected context *)
   let joined_ctx =
     collapse_ctx_no_markers_following_sequence span merge_seq static_aids
-      add_borrows_seq ~recoverable ~with_abs_conts:true fresh_abs_kind joined_ctx
+      add_borrows_seq ~recoverable ~with_abs_conts:true fresh_abs_kind
+      joined_ctx
   in
   [%ltrace
     "After collapsing the context: joined_ctx:\n"

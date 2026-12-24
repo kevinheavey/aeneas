@@ -174,11 +174,12 @@ def count_names (t : Names) : Result Std.Usize := do
     Source: 'tests/src/nested-shared-borrows.rs', lines 144:0-150:1
     Visibility: public -/
 def select_optional (flag : Bool) (input : Option S) : Result Std.U8 := do
-  if flag
-  then match input with
-       | none => ok 9#u8
-       | some s => ok s.r
-  else ok 9#u8
+  let selected ← if flag
+                   then ok input
+                   else ok none
+  match selected with
+  | none => ok 9#u8
+  | some s => ok s.r
 
 /-- [nested_shared_borrows::select_optional_test]:
     Source: 'tests/src/nested-shared-borrows.rs', lines 153:0-159:1

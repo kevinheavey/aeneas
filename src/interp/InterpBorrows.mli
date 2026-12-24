@@ -101,8 +101,8 @@ val promote_reserved_mut_borrow :
 (** Return [true] if a symbolic value appears outside of the abstractions *)
 val concrete_symbolic_in_ctx : eval_ctx -> symbolic_value_id -> bool
 
-(** Drop the projections of values that have no mutable borrow, which only
-    delay the end of shared loans. *)
+(** Drop the projections of values that have no mutable borrow, which only delay
+    the end of shared loans. *)
 val drop_shared_projections :
   eval_ctx -> abstract_shared_borrows -> abstract_shared_borrows
 
@@ -205,4 +205,8 @@ val eliminate_ended_shared_loans : Meta.span -> eval_ctx -> eval_ctx
     contexts fails otherwise. *)
 val simplify_dummy_values_useless_abs :
   ?end_shared:bool ->
-  config -> ?snapshots:bool -> ?filter_avalues:bool -> Meta.span -> cm_fun
+  config ->
+  ?snapshots:bool ->
+  ?filter_avalues:bool ->
+  Meta.span ->
+  cm_fun

@@ -938,13 +938,17 @@ and eval_switch (config : config) (span : Meta.span) (data : switch_data)
          were already useless before the switch. Then the joined context
          doesn't match them. End those abstractions first and try again. *)
       let ctx, cc' =
-        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config span ctx
+        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config
+          span ctx
       in
       let relaxed_joins = ctx.relaxed_joins in
       let ctx_resl, cf =
-        comp (cc_comp cc cc') (eval ~retry:false { ctx with relaxed_joins = true })
+        comp (cc_comp cc cc')
+          (eval ~retry:false { ctx with relaxed_joins = true })
       in
-      ( List.map (fun ((ctx : eval_ctx), res) -> ({ ctx with relaxed_joins }, res)) ctx_resl,
+      ( List.map
+          (fun ((ctx : eval_ctx), res) -> ({ ctx with relaxed_joins }, res))
+          ctx_resl,
         cf )
   else comp cc (eval ~retry:false ctx)
 
@@ -1172,7 +1176,9 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
         (fun (ctx, res) ->
           let ctx = InterpJoin.undo_shared_expansions span ctx0 ctx in
           let ctx =
-            if ctx0.relaxed_joins then InterpJoin.undo_shared_copies span ctx0 ctx else ctx
+            if ctx0.relaxed_joins then
+              InterpJoin.undo_shared_copies span ctx0 ctx
+            else ctx
           in
           (ctx, res))
         ctx_resl

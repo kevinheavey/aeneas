@@ -488,14 +488,14 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
                    v0.ty))
             || not (ty_has_mut_borrows ctx0.type_ctx.type_infos v0.ty))
             ("Nested borrows are not supported yet: can not join\n- "
-            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
+           ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
           [%cassert_recover] M.recover M.span
             ((not
                 (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
                    v1.ty))
             || not (ty_has_mut_borrows ctx1.type_ctx.type_infos v1.ty))
             ("Nested borrows are not supported yet: can not join\n- "
-            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1));
+           ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1));
         (* Match *)
         let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
         { v1 with value = VSymbolic sv }
@@ -639,7 +639,10 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
                the continuations, so this is not checked elsewhere). *)
             let child = match_arec loan0.child loan1.child in
             let given_back = match_arec loan0.given_back loan1.given_back in
-            { value = ALoan (AEndedMutLoan { loan0 with child; given_back }); ty }
+            {
+              value = ALoan (AEndedMutLoan { loan0 with child; given_back });
+              ty;
+            }
         | AMutLoan (pm0, id0, av0), AMutLoan (pm1, id1, av1) ->
             [%ldebug "mut loans"];
             [%ldebug "mut loans: matching children values"];
@@ -1484,7 +1487,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         ((not (symbolic_value_has_ended_regions ctx0.ended_regions sv0))
         && not (symbolic_value_has_ended_regions ctx1.ended_regions sv1))
         ("Can not join values which contain ended borrows:\n- "
-        ^ symbolic_value_to_string ctx0 sv0 ^ "\n- "
+        ^ symbolic_value_to_string ctx0 sv0
+        ^ "\n- "
         ^ symbolic_value_to_string ctx1 sv1);
       [%ldebug "ty: " ^ ty_to_string ctx0 sv0.sv_ty];
       (* If the symbolic values contain regions, we need to introduce abstractions *)
@@ -1767,8 +1771,10 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
         (other.value = VBottom
         || InterpBorrowsCore.lookup_shared_reserved_borrows lid ctx = []
         (* If all the borrows inside are shared, we can end the borrows of this
-           loan: at worst we need them later, and fail then *)
-        || not (ty_has_mut_borrows infos shared_value.ty))
+           loan: at worst we need them later, and fail then. If we may copy the
+           code after the switch instead, that always works. *)
+        || (not !Config.recover_joins)
+           && not (ty_has_mut_borrows infos shared_value.ty))
         ("Can not join a shared loan with a value containing nested borrows:"
        ^ "\n- loan: " ^ BorrowId.to_string lid ^ "\n- shared value: "
         ^ tvalue_to_string ctx shared_value
@@ -2737,7 +2743,7 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
           List.iter
             (fun (v0, v1) -> ignore (match_tavalues ctx0 ctx1 v0 v1))
             (List.combine avalues0 avalues1)
-        with (Distinct _ | Errors.RFailure) when recover ->
+        with Distinct _ | Errors.RFailure when recover ->
           (* The order of the values depends on their ids, which can differ
              between the contexts, but has no meaning. Try to match every value
              with the first one for which this works. *)
@@ -2896,8 +2902,9 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
             (* Fixed values: the values must be equal *)
             [%cassert_recover] S.recover span
               (equal_tvalue_up_to_shared_borrow_ids v0 v1)
-              ("A value which should be fixed is not the same in both contexts:\n- "
-              ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
+              ("A value which should be fixed is not the same in both contexts:\n\
+                - " ^ tvalue_to_string ctx0 v0 ^ "\n- "
+             ^ tvalue_to_string ctx1 v1);
             (* The ids present in the left value must be fixed *)
             let ids, _ = compute_tvalue_ids v0 in
             [%sanity_check_recover] S.recover span
@@ -3001,12 +3008,12 @@ let ctxs_are_equivalent (span : Meta.span) (fixed_ids : ids_sets)
     (try_match_ctxs span ~check_equiv:true fixed_ids lookup_shared_value
        lookup_shared_value ctx0 ctx1)
 
-(** Expand the symbolic structures of [tgt_ctx] which are expanded in
-    [src_ctx], if they contain borrows.
+(** Expand the symbolic structures of [tgt_ctx] which are expanded in [src_ctx],
+    if they contain borrows.
 
     For instance, a loop may read the fields of a structure, while the body of
-    the loop ends with a call which updates the structure as a whole. We can only
-    match the projections in the region abstractions if the structure is
+    the loop ends with a call which updates the structure as a whole. We can
+    only match the projections in the region abstractions if the structure is
     expanded on both sides. *)
 let expand_like_source (span : Meta.span) (src_ctx : eval_ctx) : cm_fun =
  fun tgt_ctx ->
@@ -3168,11 +3175,11 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
      abstraction which is useless by now, such as the one of a call which
      returned no borrow: end those abstractions first and try again. *)
   let ctx, cc =
-    try
-      Errors.with_recoverable_errors (fun () -> reorganize_join_tgt tgt_ctx)
+    try Errors.with_recoverable_errors (fun () -> reorganize_join_tgt tgt_ctx)
     with Errors.RFailure ->
       let ctx, cc =
-        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config span tgt_ctx
+        InterpBorrows.simplify_dummy_values_useless_abs ~end_shared:true config
+          span tgt_ctx
       in
       comp cc (reorganize_join_tgt ctx)
   in

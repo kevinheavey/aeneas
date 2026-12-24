@@ -48,9 +48,7 @@ let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
         ids AbsId.Set.empty
     in
     let env =
-      env_filter_abs
-        (fun abs -> not (AbsId.Map.mem abs.abs_id dropped))
-        ctx.env
+      env_filter_abs (fun abs -> not (AbsId.Map.mem abs.abs_id dropped)) ctx.env
     in
     ctx_map_abs
       (fun abs ->
@@ -94,7 +92,8 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
         match aproj with
         | AProjLoans { proj; consumed = []; borrows = [] }
           when pm <> PNone
-               && (not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
+               && (not
+                     (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
                && (not (InterpBorrows.concrete_symbolic_in_ctx ctx proj.sv_id))
                && lookup_intersecting_aproj_borrows_opt span true env proj ctx
                   = None ->
@@ -1649,8 +1648,8 @@ let collapse_ctx_following_sequence (span : Meta.span)
     (sequence : (abs_id * abs_id * abs_id) list) (static_aids : AbsId.Set.t)
     (shared_borrows_seq :
       (abs_id * int * proj_marker * borrow_or_proj * ty) list)
-    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool) (ctx0 : eval_ctx) :
-    eval_ctx =
+    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool)
+    (ctx0 : eval_ctx) : eval_ctx =
   [%ltrace
     "- ctx0:\n" ^ eval_ctx_to_string ctx0 ^ "\n- sequence:\n"
     ^ String.concat "\n"
@@ -1763,9 +1762,9 @@ let collapse_ctx_no_markers_following_sequence (span : Meta.span)
     (sequence : (abs_id * abs_id * abs_id) list) (static_aids : AbsId.Set.t)
     (shared_borrows_seq :
       (abs_id * int * proj_marker * borrow_or_proj * ty) list)
-    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool) (ctx : eval_ctx) :
-    eval_ctx =
+    (fresh_abs_kind : abs_kind) ~(recoverable : bool) ~(with_abs_conts : bool)
+    (ctx : eval_ctx) : eval_ctx =
   try
-    collapse_ctx_following_sequence span ~recoverable ~with_abs_conts sequence static_aids
-      shared_borrows_seq fresh_abs_kind ctx
+    collapse_ctx_following_sequence span ~recoverable ~with_abs_conts sequence
+      static_aids shared_borrows_seq fresh_abs_kind ctx
   with ValueMatchFailure _ -> [%internal_error] span

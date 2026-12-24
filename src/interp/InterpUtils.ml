@@ -254,7 +254,7 @@ let push_value_to_static_shared_loan (span : Meta.span) (ctx : eval_ctx)
 
 (** Mutably borrow an array without elements from the static region.
 
-    This is what [&mut \[\]] stands for: Rust makes it a constant, and gives a
+    This is what [&mut []] stands for: Rust makes it a constant, and gives a
     reference which can live forever. Nothing can change an array without
     elements, so the value which is given back when the borrow ends carries no
     information, and the abstraction has no computational content. *)
@@ -289,10 +289,7 @@ let push_empty_array_to_static_mut_loan (span : Meta.span) (ctx : eval_ctx)
   in
   let ctx = { ctx with env = EAbs abs :: ctx.env } in
   let borrow : tvalue =
-    {
-      value = VBorrow (VMutBorrow (bid, v));
-      ty = TRef (RErased, v.ty, RMut);
-    }
+    { value = VBorrow (VMutBorrow (bid, v)); ty = TRef (RErased, v.ty, RMut) }
   in
   (ctx, borrow)
 

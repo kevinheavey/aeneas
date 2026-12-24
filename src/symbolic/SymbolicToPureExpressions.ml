@@ -272,9 +272,7 @@ let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
     visitor#visit_ty () ty;
     !count
   in
-  match
-    Charon.GAstUtils.FunDecls.find_opt fid ctx.fun_ctx.llbc_fun_decls
-  with
+  match Charon.GAstUtils.FunDecls.find_opt fid ctx.fun_ctx.llbc_fun_decls with
   | Some ({ body = StructuredBody _; _ } as decl) ->
       (* The traits [Fn*], and the traits without methods *)
       let rec harmless (id : T.TraitDeclId.id) : bool =
@@ -286,7 +284,9 @@ let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
         | Some trait -> (
             match trait.item_meta.lang_item with
             | Some
-                ( RustcLangItemFn | RustcLangItemFnMut | RustcLangItemFnOnce
+                ( RustcLangItemFn
+                | RustcLangItemFnMut
+                | RustcLangItemFnOnce
                 | RustcLangItemSized ) -> true
             | _ ->
                 T.TraitMethodId.Map.is_empty trait.methods
@@ -314,8 +314,7 @@ let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
             | TRef (_, TVar (Free id), RMut), TRef (_, inst_ty, RMut)
               when List.fold_left
                      (fun n ty -> n + occurrences id ty)
-                     0
-                     (sg.output :: sg.inputs)
+                     0 (sg.output :: sg.inputs)
                    = 1
                    && only_called id ->
                 T.RegionId.Set.union regions (TypesUtils.ty_regions inst_ty)
@@ -637,9 +636,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
                 | _ -> false)
               (List.filter_map
                  (fun (gid, v) -> Option.map (fun v -> (gid, v)) v)
-                 (List.combine
-                    (T.RegionGroupId.Map.keys dsg.back_sg)
-                    back_vars))
+                 (List.combine (T.RegionGroupId.Map.keys dsg.back_sg) back_vars))
           in
           let to_pats = List.map (fun (_, v) -> mk_tpat_from_fvar None v) in
           let identities = to_pats identities in

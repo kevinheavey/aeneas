@@ -154,6 +154,8 @@ package «tests» {}
 @[default_target] lean_lib NestedBorrows
 @[default_target] lean_lib NestedReturn
 @[default_target] lean_lib NestedSharedBorrows
+@[default_target] lean_lib NestedSharedJoins
+@[default_target] lean_lib NestedSharedLoops
 @[default_target] lean_lib NextPower
 @[default_target] lean_lib NoNestedBorrows
 @[default_target] lean_lib NonzeroOps
