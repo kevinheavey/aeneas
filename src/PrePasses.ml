@@ -3435,6 +3435,85 @@ let place_counts (body : block) =
   fun i ->
     if i = LocalId.zero then None else Hashtbl.find_opt (Lazy.force counts) i
 
+(** MIR read back from a dependency has already gone through the pass of rustc
+    that leaves at most one dereference in a place. It splits a place such as
+    [self.items[i]] with a temporary that copies a mutable reference:
+    {[
+      x = noretag read self.items;
+      StorageLive ...;
+      y = &mut ( *x ) with_metadata(read x.metadata)
+    ]}
+
+    Such a copy is just another name for the place, so put the place back. We do
+    this only if the temporary is a local that is assigned once, and if all its
+    uses are dereferences or reads of the metadata in the next statement, so
+    that nothing can change the place in between. *)
+let inline_mutable_dereferences (_ : crate) (f : fun_decl) : fun_decl =
+  let recover (body : _ gexpr_body) =
+    let uses = place_counts body.body in
+    let is_input id = LocalId.to_int id <= body.locals.arg_count in
+    let rec split_storage before = function
+      | ({ kind = StorageLive _ | StorageDead _ | Nop; _ } as st : statement)
+        :: rest -> split_storage (st :: before) rest
+      | rest -> (List.rev before, rest)
+    in
+    (* The statement with the place instead of the temporary, and the number of
+       uses that this replaced. *)
+    let replace id place (st : statement) =
+      let count = ref 0 in
+      let visitor =
+        object
+          inherit [_] map_statement as super
+
+          method! visit_place env p =
+            match p.kind with
+            | PlaceProjection
+                ({ kind = PlaceLocal i; _ }, ((Deref | PtrMetadata) as proj))
+              when i = id ->
+                count := !count + 1;
+                { p with kind = PlaceProjection (place, proj) }
+            | _ -> super#visit_place env p
+        end
+      in
+      let st = visitor#visit_statement () st in
+      (st, !count)
+    in
+    let visitor =
+      object (self)
+        inherit [_] map_statement
+
+        method! visit_block env block =
+          let rec walk = function
+            | [] -> []
+            | ({
+                 kind =
+                   Assign
+                     ( { kind = PlaceLocal id; ty = TRef (_, _, RMut) },
+                       Use ((Read place | Copy (place, _)), NoRetag) );
+                 _;
+               } as st)
+              :: rest
+              when not (is_input id) -> (
+                let storage, next = split_storage [] rest in
+                match next with
+                | ({ kind = Assign _ | Call _; _ } as user) :: tail -> (
+                    let user', count = replace id place user in
+                    match uses id with
+                    | Some n when count > 0 && n = count + 1 ->
+                        storage @ walk (user' :: tail)
+                    | _ -> self#visit_statement env st :: walk rest)
+                | _ -> self#visit_statement env st :: walk rest)
+            | st :: rest -> self#visit_statement env st :: walk rest
+          in
+          { block with statements = walk block.statements }
+      end
+    in
+    { body with body = visitor#visit_block () body.body }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (recover b) }
+  | _ -> f
+
 (** With [--consts values], Charon can expose a string literal as a reference to
     a promoted static byte array, via a pair of temporary raw pointers. Recover
     the original string only for this closed expression. Require known immutable
@@ -7617,6 +7696,7 @@ let apply_passes (crate : crate) : crate =
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);
+      ("inline_mutable_dereferences", inline_mutable_dereferences);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
       ("decompose_global_accesses", decompose_global_accesses);
