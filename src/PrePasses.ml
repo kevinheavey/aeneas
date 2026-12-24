@@ -2076,10 +2076,39 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
            else None)
          (LocalId.Map.bindings (count_uses b)))
   in
+  (* The variables whose type implements [Copy]: the function copies them as a
+     whole, or their value is a copy. They only contain scalars and shared
+     borrows. *)
+  let copyable : LocalId.Set.t =
+    let ids = ref LocalId.Set.empty in
+    let add (p : place) =
+      match p.kind with
+      | PlaceLocal id -> ids := LocalId.Set.add id !ids
+      | _ -> ()
+    in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Copy env p =
+          add p;
+          super#visit_Copy env p
+
+        method! visit_Assign env p rv =
+          (match rv with
+          | Use (Copy _, _) -> add p
+          | _ -> ());
+          super#visit_Assign env p rv
+      end
+    in
+    visitor#visit_block () body.body;
+    !ids
+  in
   (* A path can end the lifetime of a variable that the other paths still use.
      For the scalars, this has no effect other than forgetting the value. For
      the shared borrows (for instance, the ones that the guards of a match use),
-     the interpreter ends the loans if it needs to. We remove the end of the
+     alone or in a value of a [Copy] type, the interpreter ends the loans if it
+     needs to. We remove the end of the
      lifetimes of those variables, and use [end_after_last_use] below for the
      ones which are only used in the label. *)
   let keep_live (inner : LocalId.Set.t) (b : block) : block * LocalId.Set.t =
@@ -2097,6 +2126,9 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
         method! visit_StorageDead _ id =
           match List.nth_opt body.locals.locals (LocalId.to_int id) with
           | Some { local_ty = TScalar _ | TRef (_, _, RShared); _ } ->
+              if LocalId.Set.mem id inner then dead := LocalId.Set.add id !dead;
+              Nop
+          | Some _ when LocalId.Set.mem id copyable ->
               if LocalId.Set.mem id inner then dead := LocalId.Set.add id !dead;
               Nop
           | _ -> StorageDead id
@@ -2152,6 +2184,44 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
           | _ -> Mixed)
         Stops exits
     in
+    (* Does a path jump to an enclosing loop or label? *)
+    let jumps_out (b : block) : bool =
+      let check depth i = if i >= depth then raise Found in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+          method! visit_Loop depth b = super#visit_Loop (depth + 1) b
+          method! visit_Break = check
+          method! visit_Continue = check
+        end
+      in
+      try
+        visitor#visit_block 0 b;
+        false
+      with Found -> true
+    in
+    (* Can a path reach the end of the block? *)
+    let rec continues (b : block) : bool =
+      List.for_all
+        (fun (st : statement) ->
+          match st.kind with
+          | Break _
+          | Continue _
+          | Return
+          | Panic _
+          | UnwindResume
+          | UnwindTerminate _
+          | UndefinedBehavior -> false
+          | Switch (_, bs) -> List.exists continues bs
+          | _ -> true)
+        b.statements
+    in
+    (* If all the branches but one leave the block: the index of this branch *)
+    let single_continuing_branch (bs : block list) : int option =
+      match List.filter snd (List.mapi (fun i b -> (i, continues b)) bs) with
+      | [ (i, _) ] when List.length bs > 1 -> Some i
+      | _ -> None
+    in
     let rec visit (b : block) : block * label_exit =
       let statements, exit = visit_list b.statements in
       ({ b with statements }, exit)
@@ -2188,6 +2258,25 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
               in
               visitor#visit_block 0 body;
               keep ()
+          | Switch (data, bs)
+            when rest <> [] && Option.is_some (single_continuing_branch bs) ->
+              (* The rest only runs after this branch: we move it there. This
+                 way we do not join the environments in between, and the rest
+                 knows which branch was taken. *)
+              let i = Option.get (single_continuing_branch bs) in
+              let bs =
+                List.mapi
+                  (fun j (b : block) ->
+                    visit
+                      (if i = j then { b with statements = b.statements @ rest }
+                       else b))
+                  bs
+              in
+              let exit = merge (List.map snd bs) in
+              let bs =
+                if exit = Mixed then List.map (add st) bs else List.map fst bs
+              in
+              ([ { st with kind = Switch (data, bs) } ], exit)
           | Switch (data, bs) -> (
               let bs = List.map visit bs in
               let exit = merge (List.map snd bs) in
@@ -2199,6 +2288,15 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
               | Leaves | Stops ->
                   ([ { st with kind = Switch (data, List.map fst bs) } ], exit)
               | Mixed ->
+                  (* If we resolve the enclosing label as well, the paths which
+                     jump there reach the test of our flag's block. They do not
+                     use the flag, but the join needs a value. *)
+                  let init_for bs =
+                    if List.exists (fun (b, _) -> jumps_out b) bs then
+                      [ set st false ]
+                    else []
+                  in
+                  let init = init_for bs in
                   let st0 =
                     { st with kind = Switch (data, List.map (add st) bs) }
                   in
@@ -2206,7 +2304,7 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
                     visit { b with span = st.span; statements = rest }
                   in
                   if (fst rest).statements = [] && snd rest = Falls then
-                    ([ st0 ], Mixed)
+                    (init @ [ st0 ], Mixed)
                   else
                     let left =
                       ({ b with span = st.span; statements = [] }, Leaves)
@@ -2222,12 +2320,19 @@ let guard_label_exits (span : Meta.span) (body : expr_body) : expr_body =
                         fallback = None;
                       }
                     in
-                    let bs = [ left; rest ] in
                     let bs =
-                      if exit = Mixed then List.map (add st) bs
-                      else List.map fst bs
+                      if exit = Mixed then
+                        (* The test consumed the flag *)
+                        let init = init_for [ rest ] in
+                        let rest = add st rest in
+                        [
+                          add st left;
+                          { rest with statements = init @ rest.statements };
+                        ]
+                      else [ fst left; fst rest ]
                     in
-                    ([ st0; { st with kind = Switch (if_left, bs) } ], exit))
+                    ( init @ [ st0; { st with kind = Switch (if_left, bs) } ],
+                      exit ))
           | _ -> keep ())
     in
     let inner = compute_inner b in
@@ -2718,6 +2823,15 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
     loops. *)
 let update_loops (crate : crate) (f : fun_decl) : fun_decl =
   let lower ~outermost =
+    (* Start with the labels: otherwise we would treat them like actual loops,
+       and introduce variables for the jumps which cross them. *)
+    let f =
+      match f.body with
+      | StructuredBody body ->
+          let body = guard_label_exits f.item_meta.span body in
+          { f with body = StructuredBody body }
+      | _ -> f
+    in
     let f = lower_outer_jumps ~outermost crate f in
     (* If a [loop] was a label, all its exits now meet right after: the reason
        why we left it is in a variable. We must not leave it as a loop, because

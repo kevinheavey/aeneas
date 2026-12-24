@@ -132,6 +132,8 @@ package «tests» {}
 @[default_target] lean_lib LoopSharedField
 @[default_target] lean_lib LongLiteral
 @[default_target] lean_lib LoopArmReturn
+@[default_target] lean_lib LoopLabelArms
+@[default_target] lean_lib LoopStaticBorrows
 @[default_target] lean_lib LoopExitDrops
 @[default_target] lean_lib Loops
 @[default_target] lean_lib LoopsAdts
