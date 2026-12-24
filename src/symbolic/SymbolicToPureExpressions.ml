@@ -100,7 +100,7 @@ let eval_ctx_to_symbolic_assignments_info (ctx : bs_ctx) (ectx : C.eval_ctx) :
     (fvar * string) list =
   let info : (fvar * string) list ref = ref [] in
   let push_info fv name = info := (fv, name) :: !info in
-  let shared_loans = (fst (compute_ctx_ids ectx)).shared_loans_to_values in
+  let shared_loans = lazy (compute_ctx_shared_loans ectx) in
   let visitor =
     object (self)
       inherit [_] C.iter_eval_ctx
@@ -115,7 +115,7 @@ let eval_ctx_to_symbolic_assignments_info (ctx : bs_ctx) (ectx : C.eval_ctx) :
         match v with
         | VLiteral _ | VBottom -> ()
         | VBorrow (VSharedBorrow (bid, _)) ->
-            let v = V.BorrowId.Map.find bid shared_loans in
+            let v = V.BorrowId.Map.find bid (Lazy.force shared_loans) in
             self#visit_tvalue name v
         | VBorrow (VMutBorrow (_, v)) | VLoan (VSharedLoan (_, v)) ->
             self#visit_tvalue name v
