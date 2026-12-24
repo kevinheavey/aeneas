@@ -357,6 +357,9 @@ let eval_loop_symbolic (config : config) (span : span)
   let fp_ctx, fixed_ids =
     compute_loop_entry_fixed_point config span loop_id eval_loop_body ctx
   in
+  (* The fixed point may have destructured abstractions which the loop doesn't
+     change: we want to recognize them below. *)
+  let ctx = InterpJoin.flatten_like_source fp_ctx ctx in
   let input_abs_list =
     List.rev
       (env_filter_map_abs

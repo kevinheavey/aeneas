@@ -8,6 +8,11 @@ open InterpJoinCore
     The first context is the context before the branching. *)
 val undo_shared_expansions : Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
 
+(** If an abstraction of the second context is the same as the one of the first
+    context once we flatten its ADTs, give it the form that it has in the first
+    context. *)
+val flatten_like_source : eval_ctx -> eval_ctx -> eval_ctx
+
 (** Undo, in the context at the end of a branch (the second context), the copies
     of the symbolic values which only contain shared borrows.
 

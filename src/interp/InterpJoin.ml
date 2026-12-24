@@ -306,6 +306,128 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
   ignore span;
   go ctx
 
+(** If an abstraction of [ctx] is the same as the one of [src_ctx] once we
+    flatten its ADTs, give it the form that it has in [src_ctx].
+
+    Joins destructure abstractions: an abstraction introduced by a call which
+    returns a structure has a value of the shape [S { f = _; g = proj_loans s }],
+    and [proj_loans s] after a join. We want to recognize it as an abstraction
+    which is the same in both contexts. *)
+let flatten_like_source (src_ctx : eval_ctx) (ctx : eval_ctx) : eval_ctx =
+  let rec flatten (av : tavalue) : tavalue list =
+    match av.value with
+    | AAdt adt -> List.concat_map flatten adt.fields
+    | AIgnored _ -> []
+    | _ -> [ av ]
+  in
+  let src_abs = env_get_abs src_ctx.env in
+  let update (abs : abs) : abs =
+    match AbsId.Map.find_opt abs.abs_id src_abs with
+    | Some abs0
+      when abs.can_end
+           && List.concat_map flatten abs0.avalues
+              = List.concat_map flatten abs.avalues
+           && { abs0 with cont = None; avalues = [] }
+              = { abs with cont = None; avalues = [] } ->
+        { abs with avalues = abs0.avalues }
+    | _ -> abs
+  in
+  ctx_map_abs update ctx
+
+(** Identify regions of [ctx] if the corresponding regions of [src_ctx] are the
+    same.
+
+    If a loop moves values with shared borrows from a variable to another, their
+    types have the same region in the fixed point, and a different one for each
+    variable after an iteration:
+    {[
+      fixed point:         x -> s0 : Vec<T<'a>>    y -> s1 : Vec<T<'a>>
+      after an iteration:  x -> s2 : Vec<T<'b>>    y -> s3 : Vec<T<'c>>
+    ]}
+    As the match maps regions one to one it fails, unless we identify ['b] and
+    ['c]. This only adds constraints: the borrows then have to end together. We
+    only do this for the regions of shared borrows. *)
+let unify_regions_like (span : Meta.span) (src_ctx : eval_ctx) (ctx : eval_ctx) :
+    eval_ctx =
+  ignore span;
+  let infos = ctx.type_ctx.type_infos in
+  let ty_free_regions ty =
+    let rl = ref [] in
+    let visitor =
+      object
+        inherit [_] iter_ty
+
+        method! visit_region _ r =
+          match r with
+          | RVar (Free rid) ->
+              rl :=
+                ( rid,
+                  not
+                    (ty_has_mut_borrow_for_region_in_set infos
+                       (RegionSet.singleton r) ty) )
+                :: !rl
+          | _ -> ()
+      end
+    in
+    visitor#visit_ty () ty;
+    !rl
+  in
+  (* For every region of [src_ctx], the regions of [ctx] *)
+  let pairs : RegionId.id list RegionId.Map.t ref = ref RegionId.Map.empty in
+  let mutable_ = ref RegionId.Set.empty in
+  let rec visit (v0 : tvalue) (v1 : tvalue) : unit =
+    match (v0.value, v1.value) with
+    | VSymbolic sv0, VSymbolic sv1 ->
+        let rl0 = ty_free_regions sv0.sv_ty in
+        let rl1 = ty_free_regions sv1.sv_ty in
+        if List.length rl0 = List.length rl1 then
+          List.iter2
+            (fun (r0, shared0) (r1, shared1) ->
+              if not (shared0 && shared1) then
+                mutable_ := RegionId.Set.add r1 !mutable_;
+              pairs :=
+                RegionId.Map.update r0
+                  (function
+                    | None -> Some [ r1 ]
+                    | Some l -> Some (if List.mem r1 l then l else l @ [ r1 ]))
+                  !pairs)
+            rl0 rl1
+    | VAdt adt0, VAdt adt1
+      when List.length adt0.fields = List.length adt1.fields ->
+        List.iter2 visit adt0.fields adt1.fields
+    | VBorrow (VMutBorrow (_, v0)), VBorrow (VMutBorrow (_, v1))
+    | VLoan (VSharedLoan (_, v0)), VLoan (VSharedLoan (_, v1)) -> visit v0 v1
+    | _ -> ()
+  in
+  List.iter
+    (fun e ->
+      match e with
+      | EBinding (BVar b, v0) ->
+          List.iter
+            (fun e ->
+              match e with
+              | EBinding (BVar b', v1) when b = b' -> visit v0 v1
+              | _ -> ())
+            ctx.env
+      | _ -> ())
+    src_ctx.env;
+  let subst =
+    RegionId.Map.fold
+      (fun _ rl subst ->
+        match rl with
+        | r :: (_ :: _ as others)
+          when not
+                 (List.exists (fun r -> RegionId.Set.mem r !mutable_) rl
+                 || List.exists (fun r -> List.mem_assoc r subst) rl) ->
+            List.map (fun r' -> (r', r)) others @ subst
+        | _ -> subst)
+      !pairs []
+  in
+  if subst = [] then ctx
+  else
+    let r_subst rid = Option.value (List.assoc_opt rid subst) ~default:rid in
+    { ctx with env = Substitute.env_subst_rids r_subst ctx.env }
+
 (** Auxiliary helper for [reborrow_ashared_loans_symbolic_borrows] *)
 let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
     ~(with_abs_conts : bool) : cm_fun =
@@ -1780,6 +1902,9 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
     "- tgt_ctx after simplify_dummy_values_useless_abs (ii):\n"
     ^ eval_ctx_to_string tgt_ctx];
 
+  (* The fixed point may have destructured an abstraction of the target *)
+  let tgt_ctx = flatten_like_source src_ctx tgt_ctx in
+
   (* Removed the ended shared loans and destructure the shared loans.
      We destructure the shared loans in the abstractions which appear in
      [tgt_ctx] but not [src_ctx]. TODO: generalize. *)
@@ -1927,29 +2052,35 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
 
   (* Check that the source context (i.e., the fixed-point context) matches
      the resulting target context. *)
-  let src_to_joined_maps =
+  let joined_ctx, src_to_joined_maps =
     let open InterpBorrowsCore in
-    let lookup_shared_loan lid ctx : tvalue =
-      match snd (ctx_lookup_loan span ek_all lid ctx) with
-      | Concrete (VSharedLoan (_, v)) -> v
-      | Abstract (ASharedLoan (pm, _, v, _)) ->
-          [%sanity_check] span (pm = PNone);
-          v
-      | _ -> [%craise] span "Unreachable"
-    in
-    let lookup_in_src id = lookup_shared_loan id src_ctx in
-    let lookup_in_joined id = lookup_shared_loan id joined_ctx in
-    (* Match *)
-    let fixed_ids =
-      { empty_ids_sets with aids = ctx_get_frozen_abs_set src_ctx }
-    in
-    match
+    let try_match joined_ctx =
+      let lookup_shared_loan lid ctx : tvalue =
+        match snd (ctx_lookup_loan span ek_all lid ctx) with
+        | Concrete (VSharedLoan (_, v)) -> v
+        | Abstract (ASharedLoan (pm, _, v, _)) ->
+            [%sanity_check] span (pm = PNone);
+            v
+        | _ -> [%craise] span "Unreachable"
+      in
+      let lookup_in_src id = lookup_shared_loan id src_ctx in
+      let lookup_in_joined id = lookup_shared_loan id joined_ctx in
+      (* Match *)
+      let fixed_ids =
+        { empty_ids_sets with aids = ctx_get_frozen_abs_set src_ctx }
+      in
       try_match_ctxs span ~check_equiv:false ~check_kind:false
         ~check_can_end:false fixed_ids lookup_in_src lookup_in_joined src_ctx
         joined_ctx
-    with
-    | Some ctx -> ctx
-    | None -> [%craise_recover] recoverable span "Could not match the contexts"
+    in
+    match try_match joined_ctx with
+    | Some maps -> (joined_ctx, maps)
+    | None -> (
+        let joined_ctx = unify_regions_like span src_ctx joined_ctx in
+        match try_match joined_ctx with
+        | Some maps -> (joined_ctx, maps)
+        | None ->
+            [%craise_recover] recoverable span "Could not match the contexts")
   in
   [%ltrace
     "The match was successful:" ^ "\n\n- src_ctx: "

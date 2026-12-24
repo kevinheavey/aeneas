@@ -480,11 +480,15 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
            projections, even if its type has nested borrows. Still run
            the matcher to register and check its identity mapping. *)
         if sv0 <> sv1 then (
+          (* Shared borrows inside shared borrows are fine: nothing can be
+             updated through them *)
           [%cassert_recover] M.recover M.span
-            (not
-               (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
-                  v0.ty))
-            "Nested borrows are not supported yet.";
+            ((not
+                (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
+                   v0.ty))
+            || not (ty_has_mut_borrows ctx0.type_ctx.type_infos v0.ty))
+            ("Nested borrows are not supported yet: can not join\n- "
+            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
           [%cassert_recover] M.recover M.span
             (not
                (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
@@ -1466,9 +1470,10 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       (* The caller should have checked that the symbolic values don't contain
          nested borrows, but we can check more *)
       [%sanity_check_recover] S.recover span
-        (not
-           (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
-              sv0.sv_ty));
+        ((not
+            (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos
+               sv0.sv_ty))
+        || not (ty_has_mut_borrows ctx0.type_ctx.type_infos sv0.sv_ty));
       (* TODO: the symbolic values may contain bottoms: we're being conservatice,
          and fail (for now) if part of a symbolic value contains a bottom.
          A more general approach would be to introduce a symbolic value
@@ -2682,8 +2687,22 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
     let filter_ignored =
       List.filter (fun (v : tavalue) -> not (is_aignored v.value))
     in
-    let avalues0 = filter_ignored avalues0 in
-    let avalues1 = filter_ignored avalues1 in
+    (* Two shared borrows of the same loan end together: one is enough *)
+    let filter_duplicates (avl : tavalue list) : tavalue list =
+      let seen = ref [] in
+      List.filter
+        (fun (v : tavalue) ->
+          match v.value with
+          | ABorrow (ASharedBorrow (pm, bid, _)) ->
+              if List.mem (pm, bid) !seen then false
+              else (
+                seen := (pm, bid) :: !seen;
+                true)
+          | _ -> true)
+        avl
+    in
+    let avalues0 = filter_duplicates (filter_ignored avalues0) in
+    let avalues1 = filter_duplicates (filter_ignored avalues1) in
     let _ =
       if List.length avalues0 <> List.length avalues1 then
         raise_distinct "Region abstractions with not the same number of values"
@@ -2933,6 +2952,53 @@ let ctxs_are_equivalent (span : Meta.span) (fixed_ids : ids_sets)
     (try_match_ctxs span ~check_equiv:true fixed_ids lookup_shared_value
        lookup_shared_value ctx0 ctx1)
 
+(** Expand the symbolic structures of [tgt_ctx] which are expanded in
+    [src_ctx], if they contain borrows.
+
+    For instance, a loop may read the fields of a structure, while the body of
+    the loop ends with a call which updates the structure as a whole. We can only
+    match the projections in the region abstractions if the structure is
+    expanded on both sides. *)
+let expand_like_source (span : Meta.span) (src_ctx : eval_ctx) : cm_fun =
+ fun tgt_ctx ->
+  let infos = tgt_ctx.type_ctx.type_infos in
+  let rec find (v0 : tvalue) (v1 : tvalue) : symbolic_value option =
+    match (v0.value, v1.value) with
+    | VAdt { variant_id = None; _ }, VSymbolic ({ sv_ty = TAdt _; _ } as sv)
+      when ty_has_borrows (Some span) infos sv.sv_ty -> Some sv
+    | VAdt adt0, VAdt adt1
+      when adt0.variant_id = adt1.variant_id
+           && List.length adt0.fields = List.length adt1.fields ->
+        List.find_map
+          (fun (v0, v1) -> find v0 v1)
+          (List.combine adt0.fields adt1.fields)
+    | VBorrow (VMutBorrow (_, v0)), VBorrow (VMutBorrow (_, v1)) -> find v0 v1
+    | _ -> None
+  in
+  let rec expand : cm_fun =
+   fun ctx ->
+    let sv =
+      List.find_map
+        (function
+          | EBinding (BVar b, v0) ->
+              List.find_map
+                (function
+                  | EBinding (BVar b', v1) when b = b' -> find v0 v1
+                  | _ -> None)
+                ctx.env
+          | _ -> None)
+        src_ctx.env
+    in
+    match sv with
+    | None -> (ctx, fun e -> e)
+    | Some sv ->
+        let ctx, cc =
+          InterpExpansion.expand_symbolic_value_no_branching span sv None ctx
+        in
+        comp cc (expand ctx)
+  in
+  expand tgt_ctx
+
 let prepare_match_ctx_with_target (config : config) (span : Meta.span)
     ~(recoverable : bool) (fresh_abs_kind : abs_kind) (src_ctx : eval_ctx) :
     cm_fun =
@@ -2943,6 +3009,7 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
     ^ eval_ctx_to_string ~span:(Some span) src_ctx
     ^ "\n- tgt_ctx: "
     ^ eval_ctx_to_string ~span:(Some span) tgt_ctx];
+  let tgt_ctx, cc0 = expand_like_source span src_ctx tgt_ctx in
   (* End the loans which lead to mismatches when joining *)
   let rec reorganize_join_tgt : cm_fun =
    fun tgt_ctx ->
@@ -3061,4 +3128,4 @@ let prepare_match_ctx_with_target (config : config) (span : Meta.span)
       comp cc (reorganize_join_tgt ctx)
   in
   Invariants.check_invariants span ctx;
-  (ctx, cc)
+  (ctx, cc_comp cc0 cc)

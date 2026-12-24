@@ -926,6 +926,100 @@ let check_borrow_disappeared (span : Meta.span) (fun_name : string)
               ^ eval_ctx_to_string ~span:(Some span) ctx));
           [%internal_error] span)
 
+(** End the symbolic shared loans of an abstraction whose borrows are all in the
+    same abstraction, together with those borrows.
+
+    This happens with an input of type [&'a mut S<'s, 'l>] where
+    [struct S<'s, 'l> { c: &'s mut T<'l> }] and ['l] is only used for shared
+    borrows. Once we ended ['a] and ['s], the abstraction for ['l] holds the
+    original loans, the borrows we got back, and the loans and borrows between
+    them, at different levels:
+    {[
+      abs('l) {
+        ended_ignored_mut_loan {
+          child = S { ended_ignored_mut_loan { child = proj_loans s0; given_back = s1 <: T<'l> } };
+          given_back = S { ended_ignored_mut_borrow (s0 <: T<'l>, proj_loans s1) } } }
+    ]}
+    Ending a level then requires ending another level first, and conversely. But
+    nothing is given back through shared borrows, so we can end such pairs at
+    any time. *)
+let close_shared_pairs (span : Meta.span) (abs_id : AbsId.id) (ctx : eval_ctx) :
+    eval_ctx =
+  let abs = ctx_lookup_abs ctx abs_id in
+  let owned = abs.regions.owned in
+  let shared_only ty =
+    not (ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos owned ty)
+  in
+  let loans = ref SymbolicValueId.Set.empty in
+  let borrows = ref SymbolicValueId.Set.empty in
+  let mutable_ = ref SymbolicValueId.Set.empty in
+  let collect =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+
+      method! visit_aproj env aproj =
+        (match aproj with
+        | AProjLoans { proj; consumed = []; borrows = [] } ->
+            if shared_only proj.proj_ty then
+              loans := SymbolicValueId.Set.add proj.sv_id !loans
+            else mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
+        | AProjBorrows { proj; loans = [] } ->
+            if shared_only proj.proj_ty then
+              borrows := SymbolicValueId.Set.add proj.sv_id !borrows
+            else mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
+        | AProjLoans { proj; _ } | AProjBorrows { proj; _ } ->
+            mutable_ := SymbolicValueId.Set.add proj.sv_id !mutable_
+        | _ -> ());
+        super#visit_aproj env aproj
+    end
+  in
+  collect#visit_abs () { abs with cont = None };
+  let pairs =
+    SymbolicValueId.Set.diff
+      (SymbolicValueId.Set.inter !loans !borrows)
+      !mutable_
+  in
+  if SymbolicValueId.Set.is_empty pairs then ctx
+  else
+    (* The value must not be used anywhere else *)
+    let others =
+      { ctx with env = env_filter_abs (fun a -> a.abs_id <> abs_id) ctx.env }
+    in
+    let used = ref SymbolicValueId.Set.empty in
+    let visitor =
+      object
+        inherit [_] iter_eval_ctx
+        method! visit_ty _ _ = ()
+        method! visit_abs_cont _ _ = ()
+
+        method! visit_symbolic_value_id _ id =
+          used := SymbolicValueId.Set.add id !used
+      end
+    in
+    visitor#visit_eval_ctx () others;
+    let pairs = SymbolicValueId.Set.diff pairs !used in
+    if SymbolicValueId.Set.is_empty pairs then ctx
+    else
+      let close =
+        object
+          inherit [_] map_abs as super
+          method! visit_ty _ ty = ty
+          method! visit_abs_cont _ cont = cont
+
+          method! visit_aproj env aproj =
+            match aproj with
+            | AProjLoans { proj; consumed = []; borrows = [] }
+              when SymbolicValueId.Set.mem proj.sv_id pairs ->
+                AEndedProjLoans
+                  { proj = proj.sv_id; consumed = []; borrows = [] }
+            | AProjBorrows { proj; loans = [] }
+              when SymbolicValueId.Set.mem proj.sv_id pairs -> AEmpty
+            | _ -> super#visit_aproj env aproj
+        end
+      in
+      fst (ctx_subst_abs span ctx abs_id (close#visit_abs () abs))
+
 (** End a borrow identified by its borrow id in a context.
 
     This function **preserves invariants** provided [allowed_abs] is [None]: if
@@ -1225,6 +1319,8 @@ and end_abs_aux (config : config) (span : Meta.span) ~(snapshots : bool)
         [%craise] span
           ("Can't end abstraction " ^ AbsId.to_string abs.abs_id
          ^ " as it is set as non-endable");
+
+      let ctx = close_shared_pairs span abs_id ctx in
 
       (* End the parent abstractions first - we end them completely (level 0) *)
       let ctx, cc =
@@ -2154,11 +2250,10 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             let ignored = mk_aignored span child_av.ty None in
             let value = ALoan (AMutLoan (pm, bid, ignored)) in
             push { value; ty }
-        | AIgnoredMutLoan (opt_bid, child_av) ->
+        | AIgnoredMutLoan (_, child_av) ->
             [%cassert_recover] recoverable span
               (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
               "Nested mutable borrows are not supported yet";
-            [%sanity_check] span (opt_bid = None);
             (* Loans below it are shared, so they stand on their own *)
             list_avalues 0 push child_av
         | AEndedSharedLoan (sv, child_av) ->
@@ -2223,14 +2318,22 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
             (* Nothing specific to do: keep the value as it is *)
             push av
         | AIgnoredMutBorrow (opt_bid, child_av) ->
-            (* We don't support nested borrows for now *)
-            [%cassert] span
-              (not
-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
-              "Found a case of unsupported nested borrows";
-            [%sanity_check] span (opt_bid = None);
-            (* Just explore the child *)
-            list_avalues (allow_borrows - 1) push_fail child_av
+            if ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty
+            then (
+              (* This is the abstraction of a longer lifetime, for a mutable
+                 borrow of a value which contains shared borrows. Keep those
+                 borrows: they are shared, so they stand on their own. We forget
+                 that the mutable borrow will give other shared borrows back. *)
+              [%cassert] span
+                (not
+                   (ty_has_mut_borrow_for_region_in_set
+                      ctx.type_ctx.type_infos abs0.regions.owned child_av.ty))
+                "Found a case of unsupported nested borrows";
+              list_avalues (allow_borrows - 1) push child_av)
+            else (
+              [%sanity_check] span (opt_bid = None);
+              (* Just explore the child *)
+              list_avalues (allow_borrows - 1) push_fail child_av)
         | AEndedIgnoredMutBorrow
             { child = child_av; given_back; given_back_meta = _ } ->
             (* Just explore the child *)
@@ -2871,6 +2974,41 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
       let ctx = update_aproj_loans_to_ended span abs_id sv ctx in
       rec_call ctx
 
+(** Find a shared loan inside a mutable borrow inside another mutable borrow, in
+    an anonymous value.
+
+    For instance:
+    {[
+      _ -> MB l0 (MB l1 (SL l2 v))    abs { SB l2 }
+    ]}
+    We can not end [l1] because its value is still shared, and joins do not
+    support the nested borrow. As nobody can use the anonymous value anymore, we
+    can end [l2]. *)
+let find_shared_loan_in_dead_nested_borrow (ctx : eval_ctx) : loan_id option =
+  let exception FoundLoan of loan_id in
+  let visitor =
+    object
+      inherit [_] iter_tvalue as super
+
+      method! visit_VMutBorrow depth bid v =
+        super#visit_VMutBorrow (depth + 1) bid v
+
+      method! visit_VSharedLoan depth lid v =
+        if depth >= 2 then raise (FoundLoan lid);
+        super#visit_VSharedLoan depth lid v
+
+      method! visit_VSharedBorrow _ _ _ = ()
+    end
+  in
+  try
+    List.iter
+      (function
+        | EBinding (BDummy _, v) -> visitor#visit_tvalue 0 v
+        | _ -> ())
+      ctx.env;
+    None
+  with FoundLoan lid -> Some lid
+
 let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
     ?(snapshots : bool = true) ?(filter_avalues : bool = true)
     (span : Meta.span) : cm_fun =
@@ -2884,8 +3022,13 @@ let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
     in
     Invariants.check_invariants span ctx;
     if not !changed then (
-      [%ldebug "Done:\n" ^ eval_ctx_to_string ctx];
-      (ctx, cc))
+      match find_shared_loan_in_dead_nested_borrow ctx with
+      | Some lid ->
+          let ctx, cc' = end_loan config span ~snapshots lid ctx in
+          comp (cc_comp cc cc') (simplify ctx)
+      | None ->
+          [%ldebug "Done:\n" ^ eval_ctx_to_string ctx];
+          (ctx, cc))
     else (
       [%ldebug "Not finished:\n" ^ eval_ctx_to_string ctx];
       comp cc (simplify ctx))

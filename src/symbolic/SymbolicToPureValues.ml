@@ -566,10 +566,20 @@ and aborrow_content_to_consumed_aux ~(filter : bool) (ctx : bs_ctx)
   | V.AEndedSharedBorrow | V.AProjSharedBorrow _ ->
       [%craise] ctx.span "Unimplemented"
 
-and aproj_to_consumed_aux (ctx : bs_ctx) (_abs_regions : T.region_set)
+and aproj_to_consumed_aux (ctx : bs_ctx) (abs_regions : T.region_set)
     (abs_level : abs_level) (current_level : abs_level) (aproj : V.aproj)
     (ty : T.ty) : texpr option =
   match aproj with
+  | V.AEndedProjLoans { proj = msv; _ }
+    when abs_level = current_level
+         && not (TypesUtils.ty_has_mut_borrows ctx.type_ctx.type_infos ty) ->
+      (* We only get here with shared borrows inside of an ADT which also
+         contains mutable borrows. Nothing can be updated through shared
+         borrows, so the value we consume is the original one. We don't use
+         the values given back by the ended borrows: they are not in the
+         translated code. *)
+      let msv : V.symbolic_value = { sv_id = msv; sv_ty = ty } in
+      Some (symbolic_value_to_texpr ctx msv)
   | V.AEndedProjLoans { proj = msv; consumed = []; borrows = [] } ->
       if abs_level = current_level then
         (* The symbolic value was left unchanged.
@@ -591,9 +601,16 @@ and aproj_to_consumed_aux (ctx : bs_ctx) (_abs_regions : T.region_set)
            for nested borrows.
         *)
         [%sanity_check] ctx.span
-          (not
-             (TypesUtils.ty_has_nested_borrows (Some ctx.span)
-                ctx.type_ctx.type_infos ty));
+          ((not
+              (TypesUtils.ty_has_nested_borrows (Some ctx.span)
+                 ctx.type_ctx.type_infos ty))
+          (* If this abstraction owns all the mutable borrows, the others are
+             shared: they can not be updated separately. *)
+          || not
+               (TypesUtils.ty_has_mut_borrow_for_region_in_pred
+                  ctx.type_ctx.type_infos
+                  (fun r -> not (T.RegionSet.mem r abs_regions))
+                  ty));
         (* The symbolic value was updated.
 
          We're using the projection type as the type of the symbolic value -
