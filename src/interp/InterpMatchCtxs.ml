@@ -490,10 +490,12 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             ("Nested borrows are not supported yet: can not join\n- "
             ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
           [%cassert_recover] M.recover M.span
-            (not
-               (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
-                  v1.ty))
-            "Nested borrows are not supported yet.");
+            ((not
+                (ety_has_nested_borrows (Some span) ctx1.type_ctx.type_infos
+                   v1.ty))
+            || not (ty_has_mut_borrows ctx1.type_ctx.type_infos v1.ty))
+            ("Nested borrows are not supported yet: can not join\n- "
+            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1));
         (* Match *)
         let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
         { v1 with value = VSymbolic sv }
@@ -1481,7 +1483,9 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       [%cassert_recover] S.recover span
         ((not (symbolic_value_has_ended_regions ctx0.ended_regions sv0))
         && not (symbolic_value_has_ended_regions ctx1.ended_regions sv1))
-        "Unimplemented";
+        ("Can not join values which contain ended borrows:\n- "
+        ^ symbolic_value_to_string ctx0 sv0 ^ "\n- "
+        ^ symbolic_value_to_string ctx1 sv1);
       [%ldebug "ty: " ^ ty_to_string ctx0 sv0.sv_ty];
       (* If the symbolic values contain regions, we need to introduce abstractions *)
       if ty_has_borrows (Some span) ctx0.type_ctx.type_infos sv0.sv_ty then (
@@ -2476,6 +2480,20 @@ struct
     raise (Distinct "match_avalues")
 end
 
+(** Check that two values are equal, but for the ids which number the shared
+    borrows: they only make the borrows unique, and joins refresh them. *)
+let equal_tvalue_up_to_shared_borrow_ids (v0 : tvalue) (v1 : tvalue) : bool =
+  let erase =
+    let visitor =
+      object
+        inherit [_] map_tvalue
+        method! visit_shared_borrow_id _ _ = SharedBorrowId.zero
+      end
+    in
+    visitor#visit_tvalue ()
+  in
+  equal_tvalue (erase v0) (erase v1)
+
 let match_ctxs (span : Meta.span) ~(check_equiv : bool)
     ?(check_kind : bool = true) ?(check_can_end : bool = true)
     ~(recoverable : bool) (fixed_ids : ids_sets)
@@ -2609,7 +2627,14 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
     in
     AbsId.Set.subset aids fixed_ids.aids
     && BorrowId.Set.subset borrow_ids fixed_ids.borrow_ids
-    && UniqueBorrowIdSet.subset unique_borrow_ids fixed_ids.unique_borrow_ids
+    && UniqueBorrowIdSet.subset
+         (UniqueBorrowIdSet.filter
+            (function
+              (* The joins refresh the ids which make the shared borrows unique *)
+              | UShared _ -> false
+              | UMut _ -> true)
+            unique_borrow_ids)
+         fixed_ids.unique_borrow_ids
     && BorrowId.Set.subset loan_ids fixed_ids.loan_ids
     && DummyVarId.Set.subset dids fixed_ids.dids
     && RegionId.Set.subset rids fixed_ids.rids
@@ -2848,7 +2873,10 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
           if DummyVarId.Set.mem b0 fixed_ids.dids then (
             let v1, env1' = pop_dummy b0 env1 in
             (* Fixed values: the values must be equal *)
-            [%sanity_check_recover] S.recover span (equal_tvalue v0 v1);
+            [%cassert_recover] S.recover span
+              (equal_tvalue_up_to_shared_borrow_ids v0 v1)
+              ("A value which should be fixed is not the same in both contexts:\n- "
+              ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1);
             (* The ids present in the left value must be fixed *)
             let ids, _ = compute_tvalue_ids v0 in
             [%sanity_check_recover] S.recover span

@@ -2359,9 +2359,26 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         (* *)
         match aproj with
         | AProjLoans { proj; consumed; borrows } ->
-            (* There can be children in the presence of nested borrows: we
-               don't handle those for now. *)
-            [%sanity_check] span (consumed = []);
+            (* A part of the value may have been given back already. If there are
+               only shared borrows, this doesn't matter: nothing was updated, and
+               the loans below stand on their own. Otherwise, we don't handle
+               this case for now. *)
+            [%cassert] span
+              (consumed = []
+              || not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
+              "Nested mutable borrows are not supported yet";
+            let av =
+              {
+                av with
+                value =
+                  ASymbolic (pm, AProjLoans { proj; consumed = []; borrows });
+              }
+            in
+            List.iter
+              (fun (_, child) ->
+                if child <> AEmpty then
+                  list_avalues 0 push { av with value = ASymbolic (pm, child) })
+              consumed;
             if borrows = [] then push av
             else (
               (* See the case of the borrows below *)

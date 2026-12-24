@@ -355,9 +355,11 @@ let convert_value_to_output_avalues (span : Meta.span) ~(recover : bool)
         (* Check that there are no nested borrows in the symbolic value -
            we don't support this case yet *)
         [%cassert_recover] recover span
-          (not
-             (ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty))
-          "Nested borrows are not supported yet";
+          ((not
+              (ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos
+                 sv.sv_ty))
+          || not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty))
+          ("Nested borrows are not supported yet: " ^ tvalue_to_string ctx v);
 
         (* Check if there is an intersection with the current regions *)
         if ty_has_regions_in_set ctx.type_ctx.type_infos regions proj_ty then
