@@ -219,6 +219,15 @@ awk -v errors="$tmp/lines" '
         for (f in start) if (!(f in found)) { print "Not rejected: " f; bad = 1 }
         exit bad
     }' moved_borrows.rs >&2
+# What is written through a mutable borrow has to arrive: run some functions, and
+# compare with the evaluation of their translations below.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/written_values.llbc" -- \
+    --crate-name written_values --crate-type lib --edition 2024 written_values.rs
+"$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -no-progress-bar \
+    -dest "$tmp/out" "$tmp/written_values.llbc"
+rustc --edition 2024 written_values_run.rs -o "$tmp/written_values_run"
+"$tmp/written_values_run" >"$tmp/values.rust"
+cp WrittenValuesRun.lean "$tmp/out/"
 cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
@@ -252,3 +261,6 @@ done
 "$lean" -DwarningAsError=true SumProofs.lean
 "$lean" -DwarningAsError=true -o SplitPlacesUser.olean SplitPlacesUser.lean
 "$lean" -DwarningAsError=true SplitPlacesProofs.lean
+"$lean" -DwarningAsError=true -o WrittenValues.olean WrittenValues.lean
+"$lean" -DwarningAsError=true WrittenValuesRun.lean >"$tmp/values.lean"
+diff "$tmp/values.rust" "$tmp/values.lean"
