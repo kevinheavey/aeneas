@@ -190,7 +190,6 @@ if grep -nE '^axiom |^opaque |sorry' "$tmp/out"/Sum{Checked,Wrapping}.lean; then
 fi
 cp SumProofs.lean "$tmp/out/"
 cp BorrowedProofs.lean EvaluatedProofs.lean FocusProofs.lean RootProofs.lean ForwardProofs.lean Proofs.lean "$tmp/out/"
-cd "$root/backends/lean"
 # Functions which move the borrows in a table: all of them have to be rejected.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/moved.llbc" -- \
     --crate-name moved_borrows --crate-type lib --edition 2024 moved_borrows.rs
@@ -210,6 +209,7 @@ awk -v errors="$tmp/lines" '
         for (f in start) if (!(f in found)) { print "Not rejected: " f; bad = 1 }
         exit bad
     }' moved_borrows.rs >&2
+cd "$root/backends/lean"
 unset LEAN_PATH
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"

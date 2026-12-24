@@ -1303,6 +1303,7 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        "core.option.Option.ok_or_else";
                        "core.option.Option.filter";
                        "core.iter.traits.iterator.Iterator.enumerate.trait_default";
+                       "core.iter.traits.iterator.Iterator.zip.trait_default";
                        "core.option.Option.and_then";
                      ]
                    && is_builtin id
@@ -1312,8 +1313,11 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        true
                    | _ -> false -> fun_name ^ "_mut"
             | Lean, FromLlbc (FunId id, None), _, _
-              when fun_name
-                   = "core.iter.adapters.enumerate.IteratorEnumerate.next"
+              when List.mem fun_name
+                     [
+                       "core.iter.adapters.enumerate.IteratorEnumerate.next";
+                       "core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next";
+                     ]
                    && is_builtin id
                    &&
                    match opt_dest_result_ty out_ty with

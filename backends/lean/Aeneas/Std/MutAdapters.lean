@@ -93,4 +93,52 @@ theorem core.iter.adapters.enumerate.IteratorEnumerate.next_mut.none {I T : Type
       ∀ later, restore later none = { later with iter := back later.iter none } ⦄ := by
   simp [IteratorEnumerate.next_mut, h]
 
+open core.iter.adapters.zip
+
+/-- `a.zip(b)`, where the items of `a` are mutable borrows, and those of `b`
+are not. -/
+@[expose]
+def core.iter.traits.iterator.Iterator.zip.trait_default_mut
+    {Self U Item0 Item1 IntoIter : Type _}
+    (_ : MutIterator Self Item0)
+    (into : core.iter.traits.collect.IntoIterator U Item1 IntoIter)
+    (self : Self) (other : U) :
+    Result (Zip Self IntoIter × (Zip Self IntoIter → Self)) := do
+  let b ← into.into_iter other
+  ok (⟨self, b⟩, Zip.fst)
+
+/-- If only the first iterator has an item left, then nobody can change this
+item: it goes back as it is. -/
+@[expose]
+def core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut
+    {A B Item_A Item_B : Type _} (IA : MutIterator A Item_A)
+    (IB : core.iter.traits.iterator.Iterator B Item_B) (z : Zip A B) :
+    Result (Option (Item_A × Item_B) × Zip A B ×
+      (Zip A B → Option (Item_A × Item_B) → Zip A B)) := do
+  let (oa, a', back_a) ← IA.next z.fst
+  match oa with
+  | none => ok (none, ⟨a', z.snd⟩, fun later _ =>
+      { later with fst := back_a later.fst none })
+  | some a =>
+    let (ob, b') ← IB.next z.snd
+    match ob with
+    | none =>
+      ok (none, ⟨a', b'⟩, fun later _ =>
+        { later with fst := back_a later.fst (some a) })
+    | some b =>
+      ok (some (a, b), ⟨a', b'⟩, fun later y =>
+        { later with fst := back_a later.fst (y.map Prod.fst) })
+
+theorem core.iter.adapters.zip.next_mut.some {A B Item_A Item_B : Type _}
+    (IA : MutIterator A Item_A) (IB : core.iter.traits.iterator.Iterator B Item_B)
+    (z : Zip A B) (a : Item_A) (b : Item_B) (a' : A) (b' : B)
+    (back_a : A → Option Item_A → A)
+    (ha : IA.next z.fst = ok (some a, a', back_a))
+    (hb : IB.next z.snd = ok (some b, b')) :
+    Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut IA IB z ⦃ r next restore =>
+      r = some (a, b) ∧ next = ⟨a', b'⟩ ∧
+      ∀ later x y, restore later (some (x, y)) =
+        { later with fst := back_a later.fst (some x) } ⦄ := by
+  simp [Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut, ha, hb]
+
 end Aeneas.Std
