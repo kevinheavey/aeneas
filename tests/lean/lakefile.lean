@@ -38,6 +38,7 @@ package «tests» {}
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib CloneTuples
 @[default_target] lean_lib ClosureBorrows
+@[default_target] lean_lib ClosureMutCaptures
 @[default_target] lean_lib Closures
 @[default_target] lean_lib Constants
 @[default_target] lean_lib ConstantsLean

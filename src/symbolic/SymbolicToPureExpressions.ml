@@ -233,6 +233,107 @@ let backward_call_misses_inputs (func : texpr) (args : texpr list) (abs : V.abs)
   let inputs, _ = destruct_arrows func.ty in
   Option.is_some abs.cont && List.length args < List.length inputs
 
+(** Compute the region groups for which a caller has to define the backward
+    function itself.
+
+    Consider:
+    {[
+      fn each(byte: u8, found: &mut impl FnMut(u8)) { found(byte) }
+      fn count(byte: u8, total: &mut u64) {
+        each(byte, &mut |b| *total ^= u64::from(b))
+      }
+    ]}
+    The closure holds a mutable borrow, so the instantiated signature of [each]
+    has a region that its definition doesn't know. The translation of [each]
+    gives back the closure (that is, the new value of [total]) but no backward
+    function for this region.
+
+    If the function can only call the value behind [&mut T] or leave it as it
+    is, this backward function is the identity. We check this as follows:
+    - [&mut T] is the type of one of the inputs, and [T] appears nowhere else
+    - the only traits with methods that the function knows for [T] are [Fn],
+      [FnMut] and [FnOnce], which don't give it another value of type [T]
+
+    We ignore the functions without a body, because the models of the standard
+    library may return this backward function. *)
+let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
+    (sg : T.fun_sig) (inst_sg : LlbcAst.inst_fun_sig) : T.RegionGroupId.Set.t =
+  let occurrences (id : T.TypeVarId.id) (ty : T.ty) : int =
+    let count = ref 0 in
+    let visitor =
+      object
+        inherit [_] T.iter_ty as super
+
+        method! visit_ty env ty =
+          if ty = TVar (Free id) then count := !count + 1
+          else super#visit_ty env ty
+      end
+    in
+    visitor#visit_ty () ty;
+    !count
+  in
+  match
+    Charon.GAstUtils.FunDecls.find_opt fid ctx.fun_ctx.llbc_fun_decls
+  with
+  | Some ({ body = StructuredBody _; _ } as decl) ->
+      (* The traits [Fn*], and the traits without methods *)
+      let rec harmless (id : T.TraitDeclId.id) : bool =
+        match
+          Charon.GAstUtils.TraitDecls.find_opt id
+            ctx.decls_ctx.crate.trait_decls
+        with
+        | None -> false
+        | Some trait -> (
+            match trait.item_meta.lang_item with
+            | Some
+                ( RustcLangItemFn | RustcLangItemFnMut | RustcLangItemFnOnce
+                | RustcLangItemSized ) -> true
+            | _ ->
+                T.TraitMethodId.Map.is_empty trait.methods
+                && List.for_all
+                     (fun (parent : T.trait_param) ->
+                       harmless parent.trait.binder_value.id)
+                     trait.implied_clauses)
+      in
+      let only_called (id : T.TypeVarId.id) : bool =
+        List.for_all
+          (fun (clause : T.trait_param) ->
+            let clause = clause.trait.binder_value in
+            match clause.generics.types with
+            | self :: types ->
+                List.for_all (fun ty -> occurrences id ty = 0) types
+                && (occurrences id self = 0
+                   || (self = TVar (Free id) && harmless clause.id))
+            | [] -> true)
+          decl.generics.trait_clauses
+      in
+      let regions =
+        List.fold_left2
+          (fun regions (ty : T.ty) (inst_ty : T.ty) ->
+            match (ty, inst_ty) with
+            | TRef (_, TVar (Free id), RMut), TRef (_, inst_ty, RMut)
+              when List.fold_left
+                     (fun n ty -> n + occurrences id ty)
+                     0
+                     (sg.output :: sg.inputs)
+                   = 1
+                   && only_called id ->
+                T.RegionId.Set.union regions (TypesUtils.ty_regions inst_ty)
+            | _ -> regions)
+          T.RegionId.Set.empty sg.inputs inst_sg.inputs
+      in
+      T.RegionGroupId.Set.of_list
+        (List.filter_map
+           (fun (rg : T.region_group) ->
+             let given (r : T.region) =
+               match r with
+               | RVar (Free id) -> T.RegionId.Set.mem id regions
+               | _ -> false
+             in
+             if List.for_all given rg.regions then Some rg.id else None)
+           inst_sg.regions_hierarchy)
+  | _ -> T.RegionGroupId.Set.empty
+
 let rec translate_expr (e : S.expr) (ctx : bs_ctx) : texpr =
   [%ldebug "e:\n" ^ bs_ctx_expr_to_string ctx e];
   match e with
@@ -458,7 +559,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
   in
   (* Retrieve the function id, and register the function call in the context
      if necessary. *)
-  let ctx, fun_id, effect_info, args, back_funs, dest_v =
+  let ctx, fun_id, effect_info, args, (back_funs, identities), dest_v =
     match call.call_id with
     | S.Fun (fid, call_id) ->
         (* Regular function call *)
@@ -469,7 +570,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
         let effect_info = get_fun_effect_info ctx fid_t None in
         (* Generate the variables for the backward functions returned by the forward
            function. *)
-        let ctx, ignore_fwd_output, back_funs =
+        let ctx, ignore_fwd_output, back_funs, identities =
           (* We need to compute the signatures of the backward functions. *)
           let sg = Option.get call.sg in
           let inst_sg = Option.get call.inst_sg in
@@ -480,6 +581,11 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
               (List.map (fun _ -> None) sg.inputs)
           in
           let back_tys = compute_back_tys_with_info dsg in
+          let handed_back =
+            match fid with
+            | Fun fid -> compute_handed_back_region_groups ctx fid sg inst_sg
+            | TraitMethod _ -> T.RegionGroupId.Set.empty
+          in
           [%ltrace
             "back_tys:\n "
             ^ String.concat "\n"
@@ -519,9 +625,25 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
                  back_tys)
               ctx
           in
-          let back_funs =
-            List.filter_map (Option.map (mk_tpat_from_fvar None)) back_vars
+          (* The caller defines some of them: see
+             {!compute_handed_back_region_groups} *)
+          let identities, back_funs =
+            List.partition
+              (fun (gid, (v : fvar)) ->
+                T.RegionGroupId.Set.mem gid handed_back
+                &&
+                match v.ty with
+                | TArrow (input, output) -> input = output
+                | _ -> false)
+              (List.filter_map
+                 (fun (gid, v) -> Option.map (fun v -> (gid, v)) v)
+                 (List.combine
+                    (T.RegionGroupId.Map.keys dsg.back_sg)
+                    back_vars))
           in
+          let to_pats = List.map (fun (_, v) -> mk_tpat_from_fvar None v) in
+          let identities = to_pats identities in
+          let back_funs = to_pats back_funs in
 
           (* Update the information about the backward functions *)
           let ctx =
@@ -550,7 +672,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
           in
 
           (* *)
-          (ctx, dsg.fwd_info.ignore_output, back_funs)
+          (ctx, dsg.fwd_info.ignore_output, back_funs, identities)
         in
         (* Compute the pattern for the destination *)
         let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
@@ -576,7 +698,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
         let ctx =
           { ctx with calls = V.FunCallId.Map.add call_id call ctx.calls }
         in
-        (ctx, func, effect_info, args, back_funs, dest)
+        (ctx, func, effect_info, args, (back_funs, identities), dest)
     | S.FnPtrCall -> [%internal_error] ctx.span
     | S.SliceLen ->
         let effect_info =
@@ -584,7 +706,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
         in
         let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
         let dest = mk_tpat_from_fvar dest_mplace dest in
-        (ctx, Unop SliceLen, effect_info, args, [], dest)
+        (ctx, Unop SliceLen, effect_info, args, ([], []), dest)
     | S.Unop E.Not -> (
         match args with
         | [ arg ] ->
@@ -601,7 +723,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
             in
             let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
             let dest = mk_tpat_from_fvar dest_mplace dest in
-            (ctx, Unop (Not ty), effect_info, args, [], dest)
+            (ctx, Unop (Not ty), effect_info, args, ([], []), dest)
         | _ -> [%craise] ctx.span "Unreachable")
     | S.Unop (E.Neg overflow) -> (
         match args with
@@ -618,7 +740,12 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
             in
             let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
             let dest = mk_tpat_from_fvar dest_mplace dest in
-            (ctx, Unop (Neg (overflow, int_ty)), effect_info, args, [], dest)
+            ( ctx,
+              Unop (Neg (overflow, int_ty)),
+              effect_info,
+              args,
+              ([], []),
+              dest )
         | _ -> [%craise] ctx.span "Unreachable")
     | S.Unop (E.Cast kind) -> begin
         let arg_ty =
@@ -686,7 +813,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
         let effect_info = { can_fail; can_diverge = false; is_rec = false } in
         let ctx, dest = fresh_var_for_symbolic_value call.dest ctx in
         let dest = mk_tpat_from_fvar dest_mplace dest in
-        (ctx, Unop (Cast kind), effect_info, args, [], dest)
+        (ctx, Unop (Cast kind), effect_info, args, ([], []), dest)
       end
     | S.Unop (E.VTableLookup _) ->
         (* We shouldn't get there: the interpreter fails on vtable lookups *)
@@ -758,7 +885,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
                   Shr (om, ty0, ty1)
               | Expressions.Cmp -> Cmp (get_single_int_ty ())
             in
-            (ctx, Binop binop, effect_info, args, [], dest)
+            (ctx, Binop binop, effect_info, args, ([], []), dest)
         | _ -> [%craise] ctx.span "Unreachable")
   in
   let func = { id = FunOrOp fun_id; generics } in
@@ -864,8 +991,20 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
        else call_e.ty
      in
      dest_v.ty = call_ty);
+  let ctx, identities =
+    List.fold_left_map
+      (fun ctx (f : tpat) ->
+        let ty, _ = dest_arrow_ty ctx.span f.ty in
+        let ctx, v = fresh_var (Some "back") ty ctx in
+        let pat = mk_tpat_from_fvar None v in
+        (ctx, (f, mk_closed_lambda ctx.span pat (mk_texpr_from_fvar v))))
+      ctx identities
+  in
   (* Translate the next expression *)
   let next_e = translate_expr e ctx in
+  let next_e =
+    mk_closed_checked_lets __FILE__ __LINE__ ctx false identities next_e
+  in
   (* Put together *)
   [%add_loc] mk_closed_checked_let ctx effect_info.can_fail dest_v call_e next_e
 
