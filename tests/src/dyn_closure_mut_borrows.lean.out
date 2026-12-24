@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/dyn_closure_mut_borrows.llbc
+[[91mError[39m] Unimplemented: conversion to a dynamic trait of a value which contains mutable borrows
+Source: 'tests/src/dyn_closure_mut_borrows.rs', lines 5:37-5:57
+Compiler source: interp/InterpExpressions.ml, line 1053
+

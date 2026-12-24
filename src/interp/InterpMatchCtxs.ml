@@ -1144,8 +1144,16 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
   let match_distinct_adts (_ : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) (ty : ety) (ty0 : ty) (adt0 : adt_value) (ty1 : ty)
       (adt1 : adt_value) : tvalue =
+    (* The regions of [ty] are erased, and the analysis needs regions *)
+    let infos = ctx0.type_ctx.type_infos in
+    let has_mut_borrows =
+      let _, fresh_region = RegionId.fresh_stateful_generator () in
+      let _, ty = ty_refresh_regions (Some span) fresh_region ty in
+      ty_has_mut_borrows infos ty
+    in
     [%cassert_recover] S.recover span
-      (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
+      ((not has_mut_borrows)
+      || not (ety_has_nested_borrows (Some span) infos ty))
       "Nested borrows are not supported yet.";
 
     let v0 : tvalue = { value = VAdt adt0; ty = ty0 } in

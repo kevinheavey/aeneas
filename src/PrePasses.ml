@@ -7242,6 +7242,34 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
         generics.regions regions
   | _ -> regions
 
+(** Check that there are no mutable borrows in a type *)
+let only_shared_borrows (crate : crate) (ty : ty) : bool =
+  let exception Found in
+  let visitor =
+    object
+      inherit [_] iter_ty as super
+
+      method! visit_TRef env r ty kind =
+        if kind = RMut then raise Found;
+        super#visit_TRef env r ty kind
+
+      method! visit_type_decl_ref env (r : type_decl_ref) =
+        (match TypeDecls.find_opt r.id crate.type_decls with
+        | Some d ->
+            if
+              List.exists
+                (fun (p : region_param) -> p.mutability = LtMutable)
+                d.generics.regions
+            then raise Found
+        | None -> ());
+        super#visit_type_decl_ref env r
+    end
+  in
+  try
+    visitor#visit_ty () ty;
+    true
+  with Found -> false
+
 (** Fill in erased lifetime arguments on closure types in function signatures.
 
     For example, the user may write:
@@ -7267,6 +7295,17 @@ let restore_phantom_closure_args (crate : crate) (f : fun_decl)
     never a capture. Also note that the closure type may be nested inside
     another type, such as [Map<Range<i32>, f::closure<'_>>], so we have to be
     quite general.
+
+    Charon also erases the lifetimes of the types that it derives for library
+    types. Here, the last argument of [Flatten] is [Iter<'_, u32>]:
+    {[
+      fn f<'a>(v : Option<&'a Vec<u32>>) -> impl Iterator<Item = u32> + 'a {
+        v.into_iter().flatten().map(|x| *x)
+      }
+    ]}
+    We name them in the same way if there is a single region parameter. We only
+    do so if all borrows of the output are shared: these give nothing back, so
+    nothing would depend on the lifetime if it was ['static].
 
     This complements {!ClosureRegions}, which repairs the generated closure
     methods rather than the function creating the closure.
@@ -7315,6 +7354,35 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
       in
       let inputs = List.map (visitor#visit_ty ()) f.signature.inputs in
       let output = visitor#visit_ty () f.signature.output in
+      let output =
+        match f.generics.regions with
+        | [ rp ]
+          when !Config.opt_backend = Some Lean
+               && only_shared_borrows crate output ->
+            let visitor =
+              object
+                inherit [_] map_ty as super
+
+                (* Only look inside the arguments of a type: a later pass
+                   handles the constants, such as [&'_ [u8; 0]] *)
+                method! visit_TAdt _ x = super#visit_TAdt true x
+
+                (* Their regions are always erased *)
+                method! visit_TFnPtr _ x = TFnPtr x
+                method! visit_TFnDef _ x = TFnDef x
+                method! visit_TDynTrait _ x = TDynTrait x
+
+                method! visit_RErased in_adt =
+                  if in_adt && Option.is_none (fun_decl_global_initializer f)
+                  then (
+                    updated := true;
+                    RVar (Free rp.index))
+                  else RErased
+              end
+            in
+            visitor#visit_ty false output
+        | _ -> output
+      in
       if !updated then begin
         let signature = { f.signature with inputs; output } in
         let f = { f with signature } in

@@ -321,7 +321,13 @@ let convert_value_to_output_avalues (span : Meta.span) ~(recover : bool)
             ty = proj_ty;
           } )
     | VBorrow bc, TRef (rid, ref_ty, _) ->
-        [%cassert_recover] recover span (ty_no_regions ref_ty)
+        (* If all borrows are shared, the outer one keeps the whole value. In the
+           abstractions of the inner regions, we forget the borrows inside: they
+           give nothing back (see
+           {!InterpBorrows.drop_shared_projections}). *)
+        [%cassert_recover] recover span
+          (ty_no_regions ref_ty
+          || not (ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty))
           "Nested borrows are not supported yet";
         if keep_region rid then
           match bc with

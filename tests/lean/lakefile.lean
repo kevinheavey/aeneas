@@ -245,3 +245,5 @@ package «tests» {}
 @[default_target] lean_lib LazyCell
 @[default_target] lean_lib LoopLocalClosures
 @[default_target] lean_lib ClosureIterators
+@[default_target] lean_lib DynClosureBorrows
+@[default_target] lean_lib JoinedNestedBorrows

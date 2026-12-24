@@ -1040,14 +1040,23 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
 
           (* Collect the shared borrows *)
           let sborrows = ref [] in
+          (* The symbolic values which contain shared borrows, for instance the
+             slice behind [inputs : &[&str]] *)
+          let symbolic = ref SymbolicValueId.Map.empty in
           let collector =
             object (self)
               inherit [_] iter_tvalue as super
               method! visit_ty _ _ = ()
               method! visit_tvalue _ v = super#visit_tvalue v.ty v
 
-              method! visit_VSymbolic ty _ =
-                [%cassert] span (ty_no_regions ty) "Unimplemented"
+              method! visit_VSymbolic _ sv =
+                [%cassert] span
+                  (not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty))
+                  "Unimplemented: conversion to a dynamic trait of a value \
+                   which contains mutable borrows";
+                if not (ty_no_regions sv.sv_ty) then
+                  symbolic :=
+                    SymbolicValueId.Map.add sv.sv_id sv.sv_ty !symbolic
 
               method! visit_VSharedBorrow ty bid _ =
                 let inner_ty =
@@ -1080,6 +1089,7 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
                 method! visit_TFnPtr _ x = TFnPtr x
                 method! visit_TFnDef _ x = TFnDef x
                 method! visit_RErased _ = RVar (Free rid)
+                method! visit_RVar _ _ = RVar (Free rid)
 
                 method! visit_TDynTrait _ pred =
                   (* Don't dive into the dyn trait type *)
@@ -1102,6 +1112,22 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
                   : tavalue))
               !sborrows
           in
+          let projections =
+            List.filter_map
+              (fun (sv_id, ty) : tavalue option ->
+                let proj_ty = replace_regions ty in
+                (* The borrows for ['static] never end *)
+                if
+                  ty_has_regions_in_set ctx.type_ctx.type_infos
+                    (RegionSet.singleton (RVar (Free rid)))
+                    proj_ty
+                then
+                  let proj : symbolic_proj = { sv_id; proj_ty } in
+                  let aproj = AProjBorrows { proj; loans = [] } in
+                  Some { value = ASymbolic (PNone, aproj); ty = proj_ty }
+                else None)
+              (SymbolicValueId.Map.bindings !symbolic)
+          in
           let lid = ctx.fresh_borrow_id () in
           let loan : tavalue =
             {
@@ -1119,7 +1145,7 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
               parents = AbsId.Set.empty;
               regions = { owned = RegionSet.singleton (RVar (Free rid)) };
               ended_subabs = AbsLevelSet.empty;
-              avalues = borrows @ [ loan ];
+              avalues = borrows @ projections @ [ loan ];
               cont =
                 Some
                   {
