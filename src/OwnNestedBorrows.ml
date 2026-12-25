@@ -818,6 +818,7 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
     table as if they owned the values behind them: see the comments at the top
     of the file. *)
 let own_nested_borrows (crate : crate) : crate =
+  let name_to_string = Print.name_to_string (Print.crate_to_fmt_env crate) in
   let is_vec id =
     match TypeDecls.find_opt id crate.type_decls with
     | Some { item_meta = { name; _ }; _ } -> (
@@ -946,7 +947,9 @@ let own_nested_borrows (crate : crate) : crate =
         if FunDeclId.TreeMap.mem id !kept then (
           [%ltrace
             "Not considering the nested borrows of function "
-            ^ FunDeclId.to_string id ^ " as owned: " ^ msg];
+            ^ FunDeclId.to_string id ^ " ("
+            ^ name_to_string (FunDecls.find id crate.fun_decls).item_meta.name
+            ^ ") as owned: " ^ msg];
           kept := FunDeclId.TreeMap.remove id !kept)
       in
       let discard_impl id =

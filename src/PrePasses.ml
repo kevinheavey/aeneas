@@ -4697,6 +4697,66 @@ let place_counts (body : block) =
   fun i ->
     if i = LocalId.zero then None else Hashtbl.find_opt (Lazy.force counts) i
 
+(** The methods [index] and [index_mut] of the implementations of [SliceIndex].
+    They only compute an address. *)
+let is_slice_index (crate : crate) (id : FunDeclId.id) : bool =
+  match FunDecls.find_opt id crate.fun_decls with
+  | Some { item_meta = { name; is_local = false; _ }; _ } -> (
+      match (name, List.rev name) with
+      | ( PeIdent ("core", _)
+          :: PeIdent ("slice", _)
+          :: PeIdent ("index", _)
+          :: PeImpl _ :: _,
+          PeIdent (("index" | "index_mut"), _) :: _ ) -> true
+      | _ -> false)
+  | _ -> false
+
+(** The locals in a statement, or in a part of one *)
+let statement_locals visit x : LocalId.Set.t =
+  let ids = ref LocalId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_statement
+      method! visit_PlaceLocal _ id = ids := LocalId.Set.add id !ids
+    end
+  in
+  visit visitor x;
+  !ids
+
+let mentions_local (id : LocalId.id) (st : statement) : bool =
+  LocalId.Set.mem id (statement_locals (fun v -> v#visit_statement ()) st)
+
+(** Does this statement only assign other locals than those, check something, or
+    compute the address of an element? Then the places which start from those
+    locals still have the same value afterwards. *)
+let keeps_locals (crate : crate) (ids : LocalId.Set.t) (st : statement) : bool =
+  let is_other (p : place) =
+    match p.kind with
+    | PlaceLocal i -> not (LocalId.Set.mem i ids)
+    | _ -> false
+  in
+  let moves (rv : rvalue) =
+    let found = ref false in
+    let visitor =
+      object
+        inherit [_] iter_statement
+
+        method! visit_Move _ p =
+          let moved = statement_locals (fun v -> v#visit_place ()) p in
+          if not (LocalId.Set.disjoint moved ids) then found := true
+      end
+    in
+    visitor#visit_rvalue () rv;
+    !found
+  in
+  match st.kind with
+  | StorageLive i | StorageDead i -> not (LocalId.Set.mem i ids)
+  | Nop | Assert _ -> true
+  | Assign (dest, rv) -> is_other dest && not (moves rv)
+  | Call ({ func = FnOpRegular { kind = Fun fid; _ }; _ }, dest, _) ->
+      is_other dest && is_slice_index crate fid
+  | _ -> false
+
 (** MIR read back from a dependency has already gone through the pass of rustc
     that leaves at most one dereference in a place. It splits a place such as
     [self.items[i]] with a temporary that copies a mutable reference:
@@ -4708,16 +4768,24 @@ let place_counts (body : block) =
 
     Such a copy is just another name for the place, so put the place back. We do
     this only if the temporary is a local that is assigned once, and if all its
-    uses are dereferences or reads of the metadata in the next statement, so
-    that nothing can change the place in between. *)
-let inline_mutable_dereferences (_ : crate) (f : fun_decl) : fun_decl =
+    uses are dereferences or reads of the metadata in one statement. The
+    statements in between can't change the place: they only assign other locals,
+    check something or compute the address of an element, as for the two copies
+    of [self.items] in [self.items[i] |= x]. *)
+let inline_mutable_dereferences (crate : crate) (f : fun_decl) : fun_decl =
   let recover (body : _ gexpr_body) =
     let uses = place_counts body.body in
     let is_input id = LocalId.to_int id <= body.locals.arg_count in
-    let rec split_storage before = function
-      | ({ kind = StorageLive _ | StorageDead _ | Nop; _ } as st : statement)
-        :: rest -> split_storage (st :: before) rest
-      | rest -> (List.rev before, rest)
+    (* Find the next statement which mentions the temporary *)
+    let split id place (ss : statement list) =
+      let in_place = statement_locals (fun v -> v#visit_place ()) place in
+      let rec go before = function
+        | (st : statement) :: rest
+          when (not (mentions_local id st)) && keeps_locals crate in_place st ->
+            go (st :: before) rest
+        | rest -> (List.rev before, rest)
+      in
+      go [] ss
     in
     (* The statement with the place instead of the temporary, and the number of
        uses that this replaced. *)
@@ -4756,13 +4824,13 @@ let inline_mutable_dereferences (_ : crate) (f : fun_decl) : fun_decl =
                } as st)
               :: rest
               when not (is_input id) -> (
-                let storage, next = split_storage [] rest in
+                let between, next = split id place rest in
                 match next with
                 | ({ kind = Assign _ | Call _; _ } as user) :: tail -> (
                     let user', count = replace id place user in
                     match uses id with
                     | Some n when count > 0 && n = count + 1 ->
-                        storage @ walk (user' :: tail)
+                        walk (between @ (user' :: tail))
                     | _ -> self#visit_statement env st :: walk rest)
                 | _ -> self#visit_statement env st :: walk rest)
             | st :: rest -> self#visit_statement env st :: walk rest
@@ -4774,6 +4842,212 @@ let inline_mutable_dereferences (_ : crate) (f : fun_decl) : fun_decl =
   in
   match f.body with
   | StructuredBody b -> { f with body = StructuredBody (recover b) }
+  | _ -> f
+
+(** In MIR from a dependency, [rows[i][j] = x] with [rows: &mut [&mut [T]]]
+    first copies the mutable reference [rows[i]], so that Charon indexes [rows]
+    through a shared borrow. After {!inline_mutable_dereferences}, we have:
+    {[
+      a = &( *rows );
+      b = index(i, move a);
+      c = &mut ( ** b );
+    ]}
+    We can't write through a shared borrow: index [rows] through a mutable one.
+    We do this only if the last statement is the only one which uses [b]. In
+    [rows[i][j] |= x], other statements read [rows] before the last one: move
+    the mutable borrow and the call after them. *)
+let index_mutably_before_writes (crate : crate) (f : fun_decl) : fun_decl =
+  (* [index_mut] in the implementation which contains this [index] *)
+  let index_mut_of (fid : FunDeclId.id) : FunDeclId.id option =
+    let is_named name id =
+      match FunDecls.find_opt id crate.fun_decls with
+      | Some d -> (
+          match List.rev d.item_meta.name with
+          | PeIdent (n, _) :: _ -> n = name
+          | _ -> false)
+      | None -> false
+    in
+    if not (is_slice_index crate fid && is_named "index" fid) then None
+    else
+      match (FunDecls.find fid crate.fun_decls).src with
+      | TraitImplFun (impl, _, _, _) ->
+          Option.bind (TraitImpls.find_opt impl.id crate.trait_impls)
+            (fun (impl : trait_impl) ->
+              TraitMethodId.Map.values impl.methods
+              |> List.map (fun (m : fun_decl_ref binder) -> m.binder_value.id)
+              |> List.find_opt (is_named "index_mut"))
+      | _ -> None
+  in
+  let update (body : _ gexpr_body) =
+    let uses = place_counts body.body in
+    (* The borrows and the calls which define locals *)
+    let borrows = Hashtbl.create 16 in
+    let calls = Hashtbl.create 16 in
+    let collect =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_statement env st =
+          (match st.kind with
+          | Assign ({ kind = PlaceLocal a; _ }, RvRef (p, BShared, _)) ->
+              Hashtbl.replace borrows a (p, st)
+          | Call
+              ( {
+                  func = FnOpRegular { kind = Fun fid; _ };
+                  args = [ _; Move { kind = PlaceLocal a; _ } ];
+                  _;
+                },
+                { kind = PlaceLocal b; _ },
+                _ ) ->
+              Option.iter
+                (fun fid -> Hashtbl.replace calls b (a, fid))
+                (index_mut_of fid)
+          | _ -> ());
+          super#visit_statement env st
+      end
+    in
+    collect#visit_block () body.body;
+    if Hashtbl.length calls = 0 then body
+    else
+      let count id (st : statement) =
+        Option.value ~default:0
+          (place_counts { body.body with statements = [ st ] } id)
+      in
+      (* The locals which become mutable borrows, and the new callees *)
+      let locals = ref LocalId.Set.empty in
+      let callees = ref LocalId.Map.empty in
+      (* [st] writes through [p] or borrows it mutably *)
+      let rec write (st : statement) (p : place) =
+        match p.kind with
+        | PlaceProjection
+            ( {
+                kind = PlaceProjection ({ kind = PlaceLocal b; _ }, Deref);
+                ty = TRef (_, _, RMut);
+              },
+              Deref ) -> (
+            match Hashtbl.find_opt calls b with
+            | Some (a, fid)
+              when uses b = Some (count b st + 1) && uses a = Some 2 -> (
+                match Hashtbl.find_opt borrows a with
+                | Some (p, st) ->
+                    locals := LocalId.Set.add a (LocalId.Set.add b !locals);
+                    callees := LocalId.Map.add b fid !callees;
+                    write st p
+                | None -> ())
+            | _ -> ())
+        | PlaceProjection (p, _) -> write st p
+        | _ -> ()
+      in
+      let find =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_statement env st =
+            (match st.kind with
+            | Assign (dest, rv) -> (
+                write st dest;
+                match rv with
+                | RvRef (p, (BMut | BTwoPhaseMut), _) -> write st p
+                | _ -> ())
+            | _ -> ());
+            super#visit_statement env st
+        end
+      in
+      find#visit_block () body.body;
+      if LocalId.Set.is_empty !locals then body
+      else
+        let make_mut = function
+          | TRef (r, ty, _) -> TRef (r, ty, RMut)
+          | ty -> ty
+        in
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_block env block =
+              let defines (st : statement) =
+                match st.kind with
+                | Assign ({ kind = PlaceLocal id; _ }, _)
+                | Call (_, { kind = PlaceLocal id; _ }, _) ->
+                    LocalId.Set.mem id !locals
+                | _ -> false
+              in
+              let rec walk pending = function
+                | [] -> List.rev pending
+                | st :: rest when defines st -> walk (st :: pending) rest
+                | st :: rest ->
+                    let ids =
+                      List.fold_left
+                        (fun ids st ->
+                          LocalId.Set.union ids
+                            (statement_locals
+                               (fun v -> v#visit_statement ())
+                               st))
+                        LocalId.Set.empty pending
+                    in
+                    let used =
+                      List.exists
+                        (fun (p : statement) ->
+                          match p.kind with
+                          | Assign ({ kind = PlaceLocal id; _ }, _)
+                          | Call (_, { kind = PlaceLocal id; _ }, _) ->
+                              mentions_local id st
+                          | _ -> false)
+                        pending
+                    in
+                    if pending <> [] && (used || not (keeps_locals crate ids st))
+                    then List.rev_append pending (st :: walk [] rest)
+                    else st :: walk pending rest
+              in
+              super#visit_block env
+                { block with statements = walk [] block.statements }
+
+            method! visit_place env p =
+              match p.kind with
+              | PlaceLocal id when LocalId.Set.mem id !locals ->
+                  { p with ty = make_mut p.ty }
+              | _ -> super#visit_place env p
+
+            method! visit_Assign env dest rv =
+              match (dest.kind, rv) with
+              | PlaceLocal id, RvRef (p, BShared, meta)
+                when LocalId.Set.mem id !locals ->
+                  super#visit_Assign env dest (RvRef (p, BMut, meta))
+              | _ -> super#visit_Assign env dest rv
+
+            method! visit_Call env call dest unwind =
+              let call =
+                match (dest.kind, call.func) with
+                | PlaceLocal b, FnOpRegular ptr -> (
+                    match LocalId.Map.find_opt b !callees with
+                    | Some fid ->
+                        {
+                          call with
+                          func = FnOpRegular { ptr with kind = Fun fid };
+                        }
+                    | None -> call)
+                | _ -> call
+              in
+              super#visit_Call env call dest unwind
+          end
+        in
+        let update_local (l : local) =
+          if LocalId.Set.mem l.index !locals then
+            { l with local_ty = make_mut l.local_ty }
+          else l
+        in
+        {
+          body with
+          body = visitor#visit_block () body.body;
+          locals =
+            {
+              body.locals with
+              locals = List.map update_local body.locals.locals;
+            };
+        }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (update b) }
   | _ -> f
 
 (** Charon computes the metadata of a borrow like [&mut *x[i]] by indexing [x] a
@@ -14196,6 +14470,7 @@ let apply_passes (crate : crate) : crate =
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);
       ("inline_mutable_dereferences", inline_mutable_dereferences);
+      ("index_mutably_before_writes", index_mutably_before_writes);
       ("remove_metadata_calls", remove_metadata_calls);
       ("reuse_matched_elements", reuse_matched_elements);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
