@@ -65,7 +65,8 @@
       rows.iter_mut().for_each(|row| row[0] = 1)
     ]}
     Here [row] has type [&mut &mut [u32]]: the closure becomes one on
-    [&mut [u32]], if it only writes through the inner borrow too. *)
+    [&mut [u32]], if it only writes through the inner borrow too. In
+    [rows.iter().map(|row| row.len())] it has type [&&mut [u32]]. *)
 
 open Types
 open TypesUtils
@@ -161,7 +162,8 @@ type position = Outside | UnderMut | Inside
 
 (** Mark the mutable borrows inside the slices, arrays and vectors which are
     themselves behind a mutable borrow. With [nested], also mark the mutable
-    borrows which are directly behind another one, or in a tuple behind one. *)
+    borrows which are directly behind another one, or in a tuple behind one, and
+    those behind a shared borrow: nobody can replace these. *)
 let mark_input ?(nested = false) (is_vec : type_decl_id -> bool) (ty : ty) : ty
     =
   let rec visit (pos : position) (ty : ty) : ty =
@@ -169,6 +171,7 @@ let mark_input ?(nested = false) (is_vec : type_decl_id -> bool) (ty : ty) : ty
     | TRef (_, ty, RMut) when pos = Inside || (nested && pos = UnderMut) ->
         TRef (mark, visit Inside ty, RMut)
     | TRef (r, ty, RMut) -> TRef (r, visit UnderMut ty, RMut)
+    | TRef (r, ty, RShared) when nested -> TRef (r, visit UnderMut ty, RShared)
     | TSlice (ty, r) -> TSlice (visit (enter pos) ty, r)
     | TArray (ty, n, r) -> TArray (visit (enter pos) ty, n, r)
     | TAdt ({ builtin = Some TTuple; generics; _ } as tref) ->
@@ -312,6 +315,8 @@ let keeps_places (d : fun_decl) : bool =
         | "any"
         | "all"
         | "count"
+        | "sum"
+        | "position"
         | "collect"
         | "with_min_len"
         | "with_max_len"
