@@ -589,7 +589,12 @@ let evaluate_function_symbolic ?(keep_backward = fun _ -> true)
   let ctx, input_svs, inst_sg =
     initialize_symbolic_context_for_fun decls_ctx marked_ids fdef
   in
-  let ctx = { ctx with promoted_locals = compute_promoted_locals fdef } in
+  let ctx =
+    {
+      ctx with
+      promoted_locals = compute_promoted_locals ctx.crate.type_decls fdef;
+    }
+  in
   [%ltrace "initial context:\n" ^ eval_ctx_to_string ctx];
 
   let regions_hierarchy =

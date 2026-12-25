@@ -326,15 +326,41 @@ let ty_is_empty_array (ty : ty) : bool =
     syntactic, and ignores the projections and the lifetimes: it may select too
     many locals.
 
-    For an array without elements we also follow the mutable references. *)
-let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
+    For an array without elements we also follow the mutable references. We also
+    look for references in the fields of structures and enumerations, as in
+    [struct Name { bytes: &'static [u8] }], and follow what is written through a
+    mutable reference, as in [names.push(b"ab")], also if the caller gave us
+    that reference. *)
+let compute_promoted_locals (type_decls : type_decl TypeDecls.t) (f : fun_decl)
+    : LocalId.Set.t =
   match f.body with
   | StructuredBody body ->
       let exception Found in
       let has_ref ~(any : bool) (ty : ty) =
+        let visited = ref TypeDeclId.TreeSet.empty in
         let visitor =
-          object
+          object (self)
             inherit [_] iter_ty as super
+
+            method! visit_type_decl_ref env (r : type_decl_ref) =
+              super#visit_type_decl_ref env r;
+              if r.builtin = None && not (TypeDeclId.TreeSet.mem r.id !visited)
+              then begin
+                visited := TypeDeclId.TreeSet.add r.id !visited;
+                match TypeDecls.find_opt r.id type_decls with
+                | Some { kind = Struct fields; _ } ->
+                    List.iter
+                      (fun (f : field) -> self#visit_ty env f.field_ty)
+                      fields
+                | Some { kind = Enum variants; _ } ->
+                    List.iter
+                      (fun (v : variant) ->
+                        List.iter
+                          (fun (f : field) -> self#visit_ty env f.field_ty)
+                          v.fields)
+                      variants
+                | _ -> ()
+              end
 
             method! visit_TRef env r ty kind =
               if any || kind = RShared then raise Found
@@ -400,16 +426,34 @@ let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
                     others := LocalId.Set.add id !others;
                     add_flow id (find_locals (fun v -> v#visit_rvalue () rv)))
                   (base p));
+            (* What we write to a mutable borrow ends up in the borrowed place *)
+            (match rv with
+            | RvRef (src, (BMut | BTwoPhaseMut | BUniqueImmutable), _) ->
+                Option.iter
+                  (fun id ->
+                    Option.iter
+                      (fun dest -> add_flow id (LocalId.Set.singleton dest))
+                      (base p))
+                  (base src)
+            | _ -> ());
             super#visit_Assign env p rv
 
           method! visit_Call env call dest unwind =
+            let args =
+              find_locals (fun v -> List.iter (v#visit_operand ()) call.args)
+            in
             Option.iter
               (fun id ->
                 others := LocalId.Set.add id !others;
-                add_flow id
-                  (find_locals (fun v ->
-                       List.iter (v#visit_operand ()) call.args)))
+                add_flow id args)
               (base dest);
+            (* The function can store its arguments, as [Vec::push] does *)
+            List.iter
+              (function
+                | Move ({ ty = TRef (_, _, RMut); _ } as p) ->
+                    Option.iter (fun id -> add_flow id args) (base p)
+                | _ -> ())
+              call.args;
             super#visit_Call env call dest unwind
         end
       in
@@ -436,12 +480,24 @@ let compute_promoted_locals (f : fun_decl) : LocalId.Set.t =
           in
           if LocalId.Set.equal step seen then seen else reach ~any step
         in
+        (* The caller sees the return value and what the function writes through
+           its inputs *)
         let from_return ~any arrays =
-          match find LocalId.zero with
-          | Some l when has_ref ~any l.local_ty ->
-              LocalId.Set.inter arrays
-                (reach ~any (LocalId.Set.singleton l.index))
-          | _ -> LocalId.Set.empty
+          let is_seen (l : local) =
+            if l.index = LocalId.zero then has_ref ~any l.local_ty
+            else
+              LocalId.to_int l.index <= body.locals.arg_count
+              &&
+              match l.local_ty with
+              | TRef (_, ty, RMut) -> has_ref ~any ty
+              | _ -> false
+          in
+          let seen =
+            List.filter is_seen body.locals.locals
+            |> List.map (fun (l : local) -> l.index)
+            |> LocalId.Set.of_list
+          in
+          LocalId.Set.inter arrays (reach ~any seen)
         in
         let is_empty id =
           match find id with
@@ -1066,8 +1122,8 @@ let compute_ctxs_ids (ctxl : eval_ctx list) : ids_sets * ids_to_values =
 let compute_ctx_ids (ctx : eval_ctx) : ids_sets * ids_to_values =
   compute_ctxs_ids [ ctx ]
 
-(** Same as the field [shared_loans_to_values] of {!compute_ctx_ids}, without the
-    other sets, which take much longer to compute. *)
+(** Same as the field [shared_loans_to_values] of {!compute_ctx_ids}, without
+    the other sets, which take much longer to compute. *)
 let compute_ctx_shared_loans (ctx : eval_ctx) : tvalue BorrowId.Map.t =
   let shared_loans = ref BorrowId.Map.empty in
   let visitor =
