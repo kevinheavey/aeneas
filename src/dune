@@ -114,6 +114,7 @@
   PureMicroPassesPrettyNames
   PureTypeCheck
   PureUtils
+  ReadOnlyBorrows
   RegionsHierarchy
   ReorderDecls
   SCC

@@ -1,6 +1,7 @@
 //@ [!lean] skip
 //@ [lean] known-failure
-//! As in loop_static_borrows.rs, but the borrow in the value is mutable.
+//! As in loop_static_borrows.rs, but the borrow in the value is mutable, and
+//! [clear] writes through it.
 pub enum Bytes {
     Fixed(&'static mut [u8]),
     Owned(Vec<u8>),
@@ -11,6 +12,12 @@ impl Bytes {
         match self {
             Bytes::Fixed(b) => b,
             Bytes::Owned(b) => b,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        if let Bytes::Fixed(b) = self {
+            b[0] = 0;
         }
     }
 }

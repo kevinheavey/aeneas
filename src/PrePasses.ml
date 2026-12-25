@@ -11008,6 +11008,7 @@ let apply_passes (crate : crate) : crate =
   let crate = simplify_trait_calls crate in
   let crate = resolve_lifetime_assoc_types crate in
   let crate = OwnNestedBorrows.own_nested_borrows crate in
+  let crate = ReadOnlyBorrows.share_read_only_borrows crate in
   let crate =
     let crate' =
       NestedClosures.copy_captured_closures crate

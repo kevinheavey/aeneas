@@ -47,5 +47,5 @@ example (h : table.rows.val[file.val]? = none) :
 
 example (row : Slice Std.U8) (h : table.rows.val[file.val]? = some row) :
     entry table file (some index) = ok row.val[index.val]? := by
-  simp [entry, Slice.index_usize, core.slice.Slice.get, h]
-  cases row.val[index.val]? <;> rfl
+  cases found : row.val[index.val]? <;>
+    simp [entry, Slice.index_usize, core.slice.Slice.get, h, found]
