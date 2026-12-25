@@ -5528,6 +5528,219 @@ let decompose_global_accesses (crate : crate) (f : fun_decl) : fun_decl =
   in
   { f with body }
 
+(** Does this type mention a borrow, outside of the fields of a structure? *)
+let rec contains_visible_borrow (ty : ty) : bool =
+  match ty with
+  | TRef _ -> true
+  | TArray (ty, _, _) | TSlice (ty, _) -> contains_visible_borrow ty
+  | TAdt { builtin = Some TTuple; generics; _ } ->
+      List.exists contains_visible_borrow generics.types
+  | _ -> false
+
+(** Read a constant in a loop in place, if the loop only copies it in order to
+    borrow or read parts of it:
+    {[
+      let names = NAMES;
+      let name = &names[i];
+
+        ~~>
+
+      let name = &NAMES[i];
+    ]}
+    We only do so for constants whose values contain borrows: see
+    {!borrow_globals_before_loops}. *)
+let read_globals_in_place (_ : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      let rec root (p : place) : LocalId.id option =
+        match p.kind with
+        | PlaceLocal id -> Some id
+        | PlaceProjection (p, _) -> root p
+        | PlaceGlobal _ -> None
+      in
+      let add id n map =
+        LocalId.Map.add id
+          (n + Option.value ~default:0 (LocalId.Map.find_opt id map))
+          map
+      in
+      (* The constants, all the occurrences of the locals, and those that we can
+         replace *)
+      let globals = ref LocalId.Map.empty in
+      let all = ref LocalId.Map.empty in
+      let replaced = ref LocalId.Map.empty in
+      let replace p =
+        Option.iter (fun id -> replaced := add id 1 !replaced) (root p)
+      in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+          method! visit_Loop _ block = super#visit_Loop true block
+          method! visit_PlaceLocal _ id = all := add id 1 !all
+
+          method! visit_Assign in_loop dest rv =
+            (match (dest.kind, rv) with
+            | PlaceLocal id, Use ((Read p | Copy (p, _)), _)
+              when in_loop
+                   && (match (p.kind, p.ty) with
+                      | PlaceGlobal _, TRef _ -> false
+                      | PlaceGlobal _, ty -> contains_visible_borrow ty
+                      | _ -> false)
+                   && not (LocalId.Map.mem id !globals) ->
+                globals := LocalId.Map.add id p !globals;
+                replaced := add id 1 !replaced
+            | _ -> ());
+            super#visit_Assign in_loop dest rv
+
+          method! visit_RvRef in_loop p kind metadata =
+            if kind = BShared then replace p;
+            super#visit_RvRef in_loop p kind metadata
+
+          method! visit_operand in_loop op =
+            (match op with
+            | Copy (p, _) | Read p -> replace p
+            | _ -> ());
+            super#visit_operand in_loop op
+
+          method! visit_PlaceMention in_loop p =
+            replace p;
+            super#visit_PlaceMention in_loop p
+        end
+      in
+      visitor#visit_block false body.body;
+      let globals =
+        LocalId.Map.filter
+          (fun id _ ->
+            LocalId.Map.find_opt id !all = LocalId.Map.find_opt id !replaced)
+          !globals
+      in
+      if LocalId.Map.is_empty globals then f
+      else
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_statement_kind env st =
+              match st with
+              | Assign ({ kind = PlaceLocal id; _ }, _)
+              | StorageLive id
+              | StorageDead id
+                when LocalId.Map.mem id globals -> Nop
+              | _ -> super#visit_statement_kind env st
+
+            method! visit_place env p =
+              match p.kind with
+              | PlaceLocal id when LocalId.Map.mem id globals ->
+                  LocalId.Map.find id globals
+              | _ -> super#visit_place env p
+          end
+        in
+        let block = visitor#visit_block () body.body in
+        { f with body = StructuredBody { body with body = block } }
+  | _ -> f
+
+(** Borrow the constants whose values contain borrows before the loops which
+    read them:
+    {[
+      const NAMES: [&[u8]; 3] = [b"a", b"bc", b"def"];
+
+      while i < 3 { .. NAMES[i] .. }
+
+        ~~>
+
+      let names = &NAMES;
+      while i < 3 { .. names[i] .. }
+    ]}
+    Reading such a constant introduces loans for the borrows inside of it. In a
+    loop, every iteration would do so, and we don't find a loop invariant. The
+    value of a constant is known before the program runs, so it doesn't matter
+    when we borrow it.
+
+    This pass has to come after {!decompose_global_accesses}. *)
+let borrow_globals_before_loops (_ : crate) (f : fun_decl) : fun_decl =
+  (* [&T], where [T] is not itself a borrow: we can translate reading a [&T] in
+     a loop *)
+  let needs_update (ty : ty) : bool =
+    match ty with
+    | TRef (_, ty, RShared) | ty -> contains_visible_borrow ty
+  in
+  match f.body with
+  | StructuredBody body ->
+      let num_locals = List.length body.locals.locals in
+      let borrows = ref [] in
+      let visitor =
+        object
+          inherit [_] map_statement as super
+          method! visit_Loop _ block = super#visit_Loop true block
+
+          method! visit_Assign in_loop dest rv =
+            match rv with
+            | RvRef (({ kind = PlaceGlobal gref; ty } as p), BShared, _)
+              when in_loop && needs_update ty ->
+                let local =
+                  match List.assoc_opt gref !borrows with
+                  | Some (local, _) -> local
+                  | None ->
+                      let index =
+                        LocalId.of_int (num_locals + List.length !borrows)
+                      in
+                      let local =
+                        {
+                          kind = PlaceLocal index;
+                          ty = ty_erase_regions dest.ty;
+                        }
+                      in
+                      borrows := (gref, (local, (p, rv))) :: !borrows;
+                      local
+                in
+                Assign (dest, Use (Read local, NoRetag))
+            | _ -> super#visit_Assign in_loop dest rv
+        end
+      in
+      let block = visitor#visit_block false body.body in
+      if !borrows = [] then f
+      else
+        let borrows = List.rev_map snd !borrows in
+        let span = f.item_meta.span in
+        let locals =
+          List.map
+            (fun ((local : place), _) ->
+              let index =
+                match local.kind with
+                | PlaceLocal index -> index
+                | _ -> [%internal_error] span
+              in
+              {
+                index;
+                local_ty = local.ty;
+                name = None;
+                span;
+                is_mutable = true;
+                borrowck_constraints = [];
+                drop_flag_for = None;
+              })
+            borrows
+        in
+        let statements =
+          List.map
+            (fun (local, (_, rv)) ->
+              {
+                span;
+                statement_id = StatementId.zero;
+                kind = Assign (local, rv);
+                comments_before = [];
+              })
+            borrows
+        in
+        let body =
+          {
+            body with
+            body = { block with statements = statements @ block.statements };
+            locals = { body.locals with locals = body.locals.locals @ locals };
+          }
+        in
+        { f with body = StructuredBody body }
+  | _ -> f
+
 (** Charon introduces vtables for the traits which support dyn. We do not want
     to translate the corresponding type and global declarations. Moreover, the
     presence of those declarations leads to mutually recursive groups of traits
@@ -13987,7 +14200,9 @@ let apply_passes (crate : crate) : crate =
       ("reuse_matched_elements", reuse_matched_elements);
       ("recover_literal_and_slice_metadata", recover_literal_and_slice_metadata);
       ("simplify_panics", simplify_panics);
+      ("read_globals_in_place", read_globals_in_place);
       ("decompose_global_accesses", decompose_global_accesses);
+      ("borrow_globals_before_loops", borrow_globals_before_loops);
       ("refresh_statement_ids", refresh_statement_ids);
     ]
   in

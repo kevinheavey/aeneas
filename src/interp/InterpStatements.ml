@@ -621,6 +621,16 @@ let rec evaluated_global span ctx subst (c : constant_expr) : tvalue =
       { value = VLiteral (constant_expr_as_literal c); ty }
   | _ -> [%craise] span "Unsupported evaluated global constant"
 
+(** Are the borrows in this type all shared and static, and visible in it, as in
+    [[(&'static [u8], u32); 3]]? The fields of a structure don't count. *)
+let rec only_static_shared_refs (ty : ty) : bool =
+  match ty with
+  | TRef (RStatic, ty, RShared) | TArray (ty, _, _) | TSlice (ty, _) ->
+      only_static_shared_refs ty
+  | TAdt { builtin = Some TTuple; generics; _ } ->
+      List.for_all only_static_shared_refs generics.types
+  | ty -> ty_no_regions ty
+
 (** Helper: introduce a fresh symbolic value for a global.
 
     We return the value as well as its type with regions. Note that we currently
@@ -640,14 +650,16 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
         [%add_loc] Subst.make_subst_from_generics (Some span) global.generics
           generics Self
       in
-      let ty = Subst.erase_regions_substitute_types subst global.ty in
+      let ty = Subst.ty_substitute subst global.ty in
       (* Decompose *)
       let inner_ty =
         match ty with
         | TRef (_, ty, RShared) -> ty
         | _ -> [%internal_error] span
       in
-      [%cassert] span (ty_no_regions inner_ty) "Unimplemented";
+      [%cassert] span
+        (ty_no_regions inner_ty || only_static_shared_refs inner_ty)
+        "Unimplemented";
       (* We introduce a borrow whose corresponding loan is in a region
          abstraction owning the static region, allowing the borrow to live as
          long as needed. *)
@@ -670,9 +682,9 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
          environment still uses the erased type. *)
       let init = Charon.GAstUtils.init_fun_id_of_global global in
       let supported = function
-        | TArray (TRef (RStatic, inner, RShared), _, _) ->
-            Option.is_some init && ty_no_regions inner
-        | ty -> ty_no_regions ty
+        | ty ->
+            ty_no_regions ty
+            || (Option.is_some init && only_static_shared_refs ty)
       in
       [%cassert] span (supported global.ty) "Unimplemented";
       let ty = Subst.ty_substitute subst global.ty in
