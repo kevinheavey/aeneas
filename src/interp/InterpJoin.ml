@@ -161,6 +161,7 @@ let undo_shared_copies ?(only_new = false) (span : Meta.span) (ctx0 : eval_ctx)
     (ctx : eval_ctx) : eval_ctx =
   let infos = ctx.type_ctx.type_infos in
   let keep = if only_new then ctx_get_abs_ids ctx0 else AbsId.Set.empty in
+  let original_ctx = ctx in
   (* A finished call may still hold the copy it got *)
   let ctx =
     if only_new then drop_unused_shared_loans ~keep ctx
@@ -321,7 +322,10 @@ let undo_shared_copies ?(only_new = false) (span : Meta.span) (ctx0 : eval_ctx)
     first copies
   in
   ignore span;
-  go ctx
+  let ctx' = go ctx in
+  (* If there was nothing to undo, then don't drop anything either: the other
+     branches still have those loans *)
+  if only_new && ctx' == ctx then original_ctx else ctx'
 
 let undo_copies_out_of_shared_values (span : Meta.span) (ctx0 : eval_ctx)
     (ctx : eval_ctx) : eval_ctx =
@@ -546,6 +550,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   let mk_value_with_fresh_sids_no_shared_loans (rids : region_set)
       (nrid : RegionId.id) (v : tvalue) : tvalue * tavalue list =
     let loans = ref [] in
+    let fresh_tys = ref SymbolicValueId.Map.empty in
     let owned = RegionSet.singleton (RVar (Free nrid)) in
     let infos = ctx.type_ctx.type_infos in
     (* Remove the shared loans *)
@@ -571,6 +576,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
             ctx.fresh_region_id sv.sv_ty
         in
         let ty = Substitute.ty_subst_rids span subst ty in
+        fresh_tys := SymbolicValueId.Map.add nid ty !fresh_tys;
         (* Even an &mut in a field of this value is frozen by the outer
            shared reference. Keep the enclosing shared projection around
            both ends of its reborrow. A bare mutable loan would consume a
@@ -609,6 +615,21 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
           sbsubst = (fun _ -> ctx.fresh_shared_borrow_id ());
         }
         v
+    in
+    (* The regions of the fresh symbolic values are those of their loans *)
+    let v =
+      let visitor =
+        object
+          inherit [_] map_tvalue
+          method! visit_ty _ ty = ty
+
+          method! visit_symbolic_value _ sv =
+            match SymbolicValueId.Map.find_opt sv.sv_id !fresh_tys with
+            | Some sv_ty -> { sv with sv_ty }
+            | None -> sv
+        end
+      in
+      visitor#visit_tvalue () v
     in
     (v, List.rev !loans)
   in

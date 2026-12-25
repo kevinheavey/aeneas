@@ -20,6 +20,46 @@ set_option maxRecDepth 2048
 
 namespace copies_of_shared_borrows
 
+/-- Trait implementation: [core::clone::impls::{impl core::clone::Clone for &'_0 T}]
+    Source: '/rustc/library/core/src/clone.rs', lines 780:4-780:44
+    Name pattern: [core::clone::Clone<&'0 @T>] -/
+@[reducible, rust_trait_impl "core::clone::Clone<&'0 @T>"]
+def Shared0T.Insts.CoreCloneClone (T : Type _) : core.clone.Clone T := {
+  clone := core.clone.impls.CloneShared.clone
+}
+
+/-- Trait implementation: [core::marker::{impl core::marker::Copy for &'_0 T}]
+    Source: '/rustc/library/core/src/marker.rs', lines 489:0-489:33
+    Name pattern: [core::marker::Copy<&'0 @T>] -/
+@[reducible, rust_trait_impl "core::marker::Copy<&'0 @T>"]
+def Shared0T.Insts.CoreMarkerCopy (T : Type _) : core.marker.Copy T := {
+  cloneInst := Shared0T.Insts.CoreCloneClone T
+}
+
+/-- Trait implementation: [core::slice::iter::{impl core::iter::traits::exact_size::ExactSizeIterator<&'_ T> for core::slice::iter::Iter<'_0, T>}]
+    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 140:8-140:50; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
+    Name pattern: [core::iter::traits::exact_size::ExactSizeIterator<core::slice::iter::Iter<'0, @T>, &'_ @T>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::exact_size::ExactSizeIterator<core::slice::iter::Iter<'0, @T>, &'_ @T>"]
+def core.slice.iter.Iter.Insts.CoreIterTraitsExact_sizeExactSizeIteratorSharedT
+  (T : Type _) : core.iter.traits.exact_size.ExactSizeIterator
+  (core.slice.iter.Iter T) T := {
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+}
+
+/-- Trait implementation: [core::slice::iter::{impl core::iter::traits::double_ended::DoubleEndedIterator<&'_ T> for core::slice::iter::Iter<'a, T>}]
+    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 431:8-431:56; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
+    Name pattern: [core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>"]
+def
+  core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+  (T : Type _) : core.iter.traits.double_ended.DoubleEndedIterator
+  (core.slice.iter.Iter T) T := {
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+  next_back := core.slice.iter.IteratorSliceIter.next_back
+}
+
 /-- [copies_of_shared_borrows::Script]
     Source: 'tests/src/copies_of_shared_borrows.rs', lines 6:0-8:1
     Visibility: public -/
@@ -209,5 +249,193 @@ def indexed
   core.option.Option.is_some_and
     indexed.closure.Insts.CoreOpsFunctionFnOnceTupleShared3U32Bool last
     (script, sections, i)
+
+/-- [copies_of_shared_borrows::Mode]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 38:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Mode where
+| Inactive : Mode
+| All : Std.U32 → Mode
+| Dense : alloc.vec.Vec (Slice Std.U8) → Mode
+
+/-- [copies_of_shared_borrows::Tracking]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 44:0-44:38
+    Visibility: public -/
+@[reducible]
+def Tracking := Mode
+
+/-- [copies_of_shared_borrows::active]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 48:0-50:1
+    Visibility: public -/
+def active (tracking : Tracking) : Result Bool := do
+  let b : Bool ←
+    match tracking with
+    | Mode.Inactive => ok true
+    | Mode.All _ => ok false
+    | Mode.Dense _ => ok false
+  ok (¬ b)
+
+/-- [copies_of_shared_borrows::requested]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 52:0-54:1 -/
+def requested (arg : Str) : Result (Option Std.Usize) := do
+  let i ← core.str.Str.len arg
+  if i > 3#usize
+  then ok (some i)
+  else ok none
+
+/-- [copies_of_shared_borrows::last_mode::{closure}]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 59:43-59:73 -/
+@[reducible]
+def last_mode.closure (T0 : Type _) := Unit
+
+/-- [copies_of_shared_borrows::last_mode::{impl core::ops::function::FnMut<(&'_2 &'_3 str,), bool> for copies_of_shared_borrows::last_mode::{closure}<'_0, '_1, '_2, '_3, T0>}::call_mut]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 59:43-59:73 -/
+def
+  last_mode.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3StrBool.call_mut
+  {T0 : Type _} (coreopsfunctionFnT0TupleShared0StrBoolInst :
+  core.ops.function.Fn T0 Str Bool) (c : last_mode.closure T0)
+  (tupled_args : Str) :
+  Result (Bool × (last_mode.closure T0))
+  := do
+  let o ← requested tupled_args
+  let b := core.option.Option.is_some o
+  ok (b, ())
+
+/-- [copies_of_shared_borrows::last_mode::{impl core::ops::function::FnOnce<(&'_2 &'_3 str,), bool> for copies_of_shared_borrows::last_mode::{closure}<'_0, '_1, '_2, '_3, T0>}::call_once]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 59:43-59:73 -/
+def
+  last_mode.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared3StrBool.call_once
+  {T0 : Type _} (coreopsfunctionFnT0TupleShared0StrBoolInst :
+  core.ops.function.Fn T0 Str Bool) (c : last_mode.closure T0) (s : Str) :
+  Result Bool
+  := do
+  let (b, _) ←
+    last_mode.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3StrBool.call_mut
+      coreopsfunctionFnT0TupleShared0StrBoolInst () s
+  ok b
+
+/-- Trait implementation: [copies_of_shared_borrows::last_mode::{impl core::ops::function::FnOnce<(&'_2 &'_3 str,), bool> for copies_of_shared_borrows::last_mode::{closure}<'_0, '_1, '_2, '_3, T0>}]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 59:43-59:73 -/
+@[reducible]
+def last_mode.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared3StrBool {T0
+  : Type _} (coreopsfunctionFnT0TupleShared0StrBoolInst : core.ops.function.Fn
+  T0 Str Bool) : core.ops.function.FnOnce (last_mode.closure T0) Str Bool := {
+  call_once :=
+    last_mode.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared3StrBool.call_once
+    coreopsfunctionFnT0TupleShared0StrBoolInst
+}
+
+/-- Trait implementation: [copies_of_shared_borrows::last_mode::{impl core::ops::function::FnMut<(&'_2 &'_3 str,), bool> for copies_of_shared_borrows::last_mode::{closure}<'_0, '_1, '_2, '_3, T0>}]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 59:43-59:73 -/
+@[reducible]
+def last_mode.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3StrBool {T0
+  : Type _} (coreopsfunctionFnT0TupleShared0StrBoolInst : core.ops.function.Fn
+  T0 Str Bool) : core.ops.function.FnMut (last_mode.closure T0) Str Bool := {
+  FnOnceInst :=
+    last_mode.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared3StrBool
+    coreopsfunctionFnT0TupleShared0StrBoolInst
+  call_mut :=
+    last_mode.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3StrBool.call_mut
+    coreopsfunctionFnT0TupleShared0StrBoolInst
+}
+
+/-- [copies_of_shared_borrows::last_mode]: loop body 0:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 1:0-76:5
+    Visibility: public -/
+@[rust_loop_body]
+def last_mode_loop.body
+  {T0 : Type _} (coreopsfunctionFnT0TupleSharedStrBoolInst :
+  core.ops.function.Fn T0 Str Bool) (separate_value : T0) (last : Std.Usize)
+  (iter : core.iter.adapters.enumerate.Enumerate
+  (core.iter.adapters.copied.Copied (core.slice.iter.Iter Str)))
+  (mode : Std.Usize) (operand : Bool) :
+  Result (ControlFlow ((core.iter.adapters.enumerate.Enumerate
+    (core.iter.adapters.copied.Copied (core.slice.iter.Iter Str))) × Std.Usize
+    × Bool) Std.Usize)
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.enumerate.IteratorEnumerate.next
+      (core.iter.traits.iterator.IteratorCopied
+      (core.iter.traits.iterator.IteratorSliceIter Str)
+      (Shared0T.Insts.CoreMarkerCopy Str)) iter
+  match o with
+  | none => ok (done mode)
+  | some p =>
+    let («at», arg) := p
+    if operand
+    then if «at» = last
+         then ok (done mode)
+         else ok (cont (iter1, mode, false))
+    else
+      let i ← core.str.Str.len arg
+      if i = 2#usize
+      then ok (done mode)
+      else
+        let o1 ← requested arg
+        let mode1 ←
+          match o1 with
+          | none => ok mode
+          | some request => ok request
+        let operand1 : Bool ←
+          if «at» != last
+          then
+            coreopsfunctionFnT0TupleSharedStrBoolInst.call separate_value arg
+          else ok false
+        if «at» = last
+        then ok (done mode1)
+        else ok (cont (iter1, mode1, operand1))
+
+/-- [copies_of_shared_borrows::last_mode]: loop 0:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 1:0-76:5
+    Visibility: public -/
+@[rust_loop]
+def last_mode_loop
+  {T0 : Type _} (coreopsfunctionFnT0TupleSharedStrBoolInst :
+  core.ops.function.Fn T0 Str Bool)
+  (iter : core.iter.adapters.enumerate.Enumerate
+  (core.iter.adapters.copied.Copied (core.slice.iter.Iter Str)))
+  (separate_value : T0) (last : Std.Usize) (mode : Std.Usize) (operand : Bool)
+  :
+  Result Std.Usize
+  := do
+  loop
+    (fun (iter1, mode1, operand1) => last_mode_loop.body
+      coreopsfunctionFnT0TupleSharedStrBoolInst separate_value last iter1 mode1
+      operand1)
+    (iter, mode, operand)
+
+/-- [copies_of_shared_borrows::last_mode]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 58:0-78:1
+    Visibility: public -/
+def last_mode
+  {T0 : Type _} (coreopsfunctionFnT0TupleShared0StrBoolInst :
+  core.ops.function.Fn T0 Str Bool) (args : Slice Str) (separate_value : T0) :
+  Result Std.Usize
+  := do
+  let i ← core.slice.Slice.iter args
+  let (o, _) ←
+    core.slice.iter.IteratorSliceIter.rposition
+      (last_mode.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3StrBool
+      coreopsfunctionFnT0TupleShared0StrBoolInst)
+      (core.slice.iter.Iter.Insts.CoreIterTraitsExact_sizeExactSizeIteratorSharedT
+      Str)
+      (core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+      Str) i ()
+  match o with
+  | none => ok 0#usize
+  | some last =>
+    let c ←
+      core.iter.traits.iterator.Iterator.copied.default
+        (core.iter.traits.iterator.IteratorSliceIter Str)
+        (Shared0T.Insts.CoreMarkerCopy Str)
+        (core.iter.traits.iterator.IteratorSliceIter Str) i
+    let iter ←
+      core.iter.traits.iterator.Iterator.enumerate.trait_default
+        (core.iter.traits.iterator.IteratorCopied
+        (core.iter.traits.iterator.IteratorSliceIter Str)
+        (Shared0T.Insts.CoreMarkerCopy Str)) c
+    last_mode_loop coreopsfunctionFnT0TupleShared0StrBoolInst iter
+      separate_value last 0#usize false
 
 end copies_of_shared_borrows
