@@ -1316,15 +1316,48 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                        "core.option.Option.ok_or";
                        "core.option.Option.ok_or_else";
                        "core.option.Option.filter";
+                       "core.option.Option.unwrap";
+                       "core.option.Option.expect";
+                       "core.option.Option.unwrap_or";
+                       "core.option.Option.or";
+                       "core.result.Result.expect";
+                       "core.result.Result.ok";
                        "core.iter.traits.iterator.Iterator.enumerate.trait_default";
                        "core.iter.traits.iterator.Iterator.zip.trait_default";
                        "core.option.Option.and_then";
                      ]
                    && is_builtin id
                    &&
+                   match
+                     (* Some of these functions can't fail *)
+                     Option.value (opt_dest_result_ty out_ty) ~default:out_ty
+                   with
+                   | TAdt (TTuple, { types = [ _; TArrow _ ]; _ }) -> true
+                   | _ -> false -> fun_name ^ "_mut"
+            (* The closure changes what the option borrows: the function gives
+               the option back, after its own result. *)
+            | Lean, FromLlbc (FunId id, None), _, _
+              when List.mem fun_name
+                     [
+                       "core.option.Option.is_some_and";
+                       "core.option.Option.is_none_or";
+                       "core.result.Result.is_ok_and";
+                     ]
+                   && is_builtin id
+                   &&
                    match opt_dest_result_ty out_ty with
-                   | Some (TAdt (TTuple, { types = [ _; TArrow _ ]; _ })) ->
-                       true
+                   | Some
+                       (TAdt (TTuple, { types = [ TLiteral TBool; TAdt _ ]; _ }))
+                     -> true
+                   | _ -> false -> fun_name ^ "_mut"
+            | Lean, FromLlbc (FunId id, None), _ :: res_ty :: _, _
+              when fun_name = "core.option.Option.map_or"
+                   && is_builtin id
+                   &&
+                   (* The result can itself be a pair *)
+                   match opt_dest_result_ty out_ty with
+                   | Some (TAdt (TTuple, { types = [ ty; TAdt _ ]; _ })) ->
+                       ty = res_ty
                    | _ -> false -> fun_name ^ "_mut"
             | Lean, FromLlbc (FunId id, None), _, _
               when List.mem fun_name
