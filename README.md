@@ -274,6 +274,21 @@ keep several roots. This proves properties of the selected functions
 only. The caller and the values captured at the call site need their
 own checks. See [the regression test](tests/lean_control/focus.rs).
 
+## Comparison with Rust
+
+A wrong translation is worse than a rejected one, and Lean can't notice it. Two tests therefore run
+the Rust code, evaluate its translation and compare all values that both return or write through
+mutable borrows. They need the pinned Charon and the built Lean library.
+
+- [`written_values.rs`](tests/lean_control/written_values.rs) has examples of iterators, tables,
+  closures and loops that write through mutable borrows. `tests/lean_control/check.sh` runs it. Add a
+  case for each new form that Aeneas accepts.
+- [`random_borrows.py`](tests/random_borrows.py) generates such functions. Without options it runs two
+  fixed seeds in one to two minutes. Before another project moves to a new version, run it for longer
+  with new seeds, for example `tests/random_borrows.py --seeds 100-160`. It also reports how many
+  functions are rejected, which is no failure. It covers slices, tables of slices, structures that
+  own or borrow them, closures, traits and loops, but neither `dyn` nor parallel iterators.
+
 ## Project Structure
 
 - `src`: the OCaml sources. Note that we rely on [Dune](https://github.com/ocaml/dune)
