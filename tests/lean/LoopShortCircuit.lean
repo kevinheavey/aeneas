@@ -366,8 +366,8 @@ def extend_loop.body
                                 else ok false
               ok (s2, b8)
           if b5
-          then let segments1 := deref_mut_back s1
-               ok (cont (iter2, segments1))
+          then let v := deref_mut_back s1
+               ok (cont (iter2, v))
           else
             let segments1 := deref_mut_back s1
             let segments2 ←

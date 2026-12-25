@@ -1752,8 +1752,8 @@ let ctx_compute_trait_decl_name (ctx : extraction_ctx) (trait_decl : trait_decl)
 (** Charon implements [Fn], etc. for the type of each function that is used as a
     value. We don't put the function in the name of the implementation, only the
     trait and its arguments. Is there another function with the same ones? *)
-let is_ambiguous_fn_item_impl (ctx : extraction_ctx) (impl : LlbcAst.trait_impl) :
-    bool =
+let is_ambiguous_fn_item_impl (ctx : extraction_ctx) (impl : LlbcAst.trait_impl)
+    : bool =
   let key (impl : LlbcAst.trait_impl) =
     match impl.impl_trait.generics.types with
     | TFnDef _ :: args ->

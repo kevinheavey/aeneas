@@ -266,3 +266,5 @@ package «tests» {}
 @[default_target] lean_lib LoopsAfterPartlyEnded
 @[default_target] lean_lib PartlyMoved
 @[default_target] lean_lib CallbacksWithMutArgs
+@[default_target] lean_lib LabelsWithJoins
+@[default_target] lean_lib SlicePatternsTwice
