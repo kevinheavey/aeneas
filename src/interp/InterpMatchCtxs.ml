@@ -3182,15 +3182,26 @@ let expand_like_source (span : Meta.span) (src_ctx : eval_ctx) : cm_fun =
   in
   let rec expand : cm_fun =
    fun ctx ->
+    (* The values of each variable, in the order of the environment *)
+    let values =
+      List.fold_right
+        (fun (e : env_elem) values ->
+          match e with
+          | EBinding (BVar b, v) ->
+              Expressions.LocalId.Map.update b.index
+                (fun vs -> Some ((b, v) :: Option.value vs ~default:[]))
+                values
+          | _ -> values)
+        ctx.env Expressions.LocalId.Map.empty
+    in
     let sv =
       List.find_map
         (function
           | EBinding (BVar b, v0) ->
-              List.find_map
-                (function
-                  | EBinding (BVar b', v1) when b = b' -> find v0 v1
-                  | _ -> None)
-                ctx.env
+              Option.bind
+                (Expressions.LocalId.Map.find_opt b.index values)
+                (List.find_map (fun (b', v1) ->
+                     if b = b' then find v0 v1 else None))
           | _ -> None)
         src_ctx.env
     in
