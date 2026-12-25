@@ -1468,34 +1468,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
 
         let own = own_locals original in
 
-        (* Keep those which one of the exits still uses in a statement that we
-           move after the loop: the exits must agree on the locals which have a
-           value. *)
-        let rec keep_used dead still_live =
-          let ids = LocalId.Set.of_list (List.map fst dead) in
-          let used = ref LocalId.Set.empty in
-          let _ =
-            map_exits
-              (fun ~ret_set:_ path _ ->
-                let _, moved =
-                  split_exit ~move_ret:false ~own outside ids path
-                in
-                used := LocalId.Set.union (used_by moved) !used;
-                [])
-              loop
-          in
-          let kept, dead =
-            List.partition (fun (id, _) -> LocalId.Set.mem id !used) dead
-          in
-          if kept = [] then (dead, still_live)
-          else keep_used dead (kept @ still_live)
-        in
-        let dead, still_live = keep_used dead still_live in
-        let after_dead = List.map snd still_live @ after_dead in
-        let dead_ids = LocalId.Set.of_list (List.map fst dead) in
-
-        (* Analyze the exits *)
-        let split ~move_ret ~ret_set path (jump : statement) =
+        let split ~move_ret ~dead_ids ~ret_set path (jump : statement) =
           let move_ret =
             move_ret
             &&
@@ -1505,6 +1478,31 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
           let before, moved = split_exit ~move_ret ~own outside dead_ids path in
           (before, moved, ret_set || List.exists initializes_carried before)
         in
+
+        (* Keep those which one of the exits still uses in a statement that we
+           move after the loop: the exits must agree on the locals which have a
+           value. *)
+        let rec keep_used ~move_ret (dead, still_live) =
+          let ids = LocalId.Set.of_list (List.map fst dead) in
+          let used = ref LocalId.Set.empty in
+          let _ =
+            map_exits
+              (fun ~ret_set path jump ->
+                let _, moved, _ =
+                  split ~move_ret ~dead_ids:ids ~ret_set path jump
+                in
+                used := LocalId.Set.union (used_by moved) !used;
+                [])
+              loop
+          in
+          let kept, dead =
+            List.partition (fun (id, _) -> LocalId.Set.mem id !used) dead
+          in
+          if kept = [] then (dead, still_live)
+          else keep_used ~move_ret (dead, kept @ still_live)
+        in
+
+        (* Analyze the exits *)
         let find exits (moved, (jump : statement), has_ret) =
           List.find_index
             (fun (moved', (jump' : statement), has_ret') ->
@@ -1513,26 +1511,32 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
             exits
         in
         let compute_exits ~move_ret =
+          let dead, still_live = keep_used ~move_ret (dead, still_live) in
+          let dead_ids = LocalId.Set.of_list (List.map fst dead) in
           let exits = ref [] in
           let _ =
             map_exits
               (fun ~ret_set path jump ->
-                let _, moved, has_ret = split ~move_ret ~ret_set path jump in
+                let _, moved, has_ret =
+                  split ~move_ret ~dead_ids ~ret_set path jump
+                in
                 let exit = (moved, jump, has_ret) in
                 if find !exits exit = None then exits := !exits @ [ exit ];
                 [])
               loop
           in
-          !exits
+          (dead, still_live, !exits)
         in
         (* If we need to save the return value on one of the paths, we might as
          well do it on all of them *)
-        let move_ret, exits =
-          let exits = compute_exits ~move_ret:true in
+        let move_ret, (dead, still_live, exits) =
+          let ((_, _, exits) as res) = compute_exits ~move_ret:true in
           if List.exists (fun (_, _, has_ret) -> has_ret) exits then
             (false, compute_exits ~move_ret:false)
-          else (true, exits)
+          else (true, res)
         in
+        let dead_ids = LocalId.Set.of_list (List.map fst dead) in
+        let after_dead = List.map snd still_live @ after_dead in
         let is_regular ((_, jump, _) : _ * statement * _) =
           is_regular_jump jump
         in
@@ -1611,7 +1615,9 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
         let loop =
           map_exits
             (fun ~ret_set path jump ->
-              let before, moved, has_ret = split ~move_ret ~ret_set path jump in
+              let before, moved, has_ret =
+                split ~move_ret ~dead_ids ~ret_set path jump
+              in
               let exit =
                 List.nth exits (Option.get (find exits (moved, jump, has_ret)))
               in

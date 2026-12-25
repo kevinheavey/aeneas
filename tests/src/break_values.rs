@@ -61,3 +61,18 @@ pub fn owned(rows: &[Vec<u32>], key: u32) -> Vec<u32> {
     };
     v
 }
+
+/// The value reads a variable which the other exits of the inner loop end
+pub fn last_index(b: &mut [u64], t: &[u64]) -> Option<u64> {
+    'outer: {
+        for i in 0..3usize {
+            for x in b.iter_mut() {
+                *x = i as u64;
+                if *x & 3 == 2 {
+                    break 'outer Some(t[i]);
+                }
+            }
+        }
+        None
+    }
+}

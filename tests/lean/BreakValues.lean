@@ -264,4 +264,91 @@ def owned
   := do
   owned_loop0 rows key 0#usize
 
+/-- [break_values::last_index]: loop body 1:
+    Source: 'tests/src/break_values.rs', lines 69:12-78:1
+    Visibility: public -/
+@[rust_loop_body]
+def last_index_loop0_loop0.body
+  (i : Std.Usize) (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64))
+    (Bool × (core.slice.iter.IterMut Std.U64)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (false, let im := next_back iter1 none
+                             back im))
+  | some _ =>
+    let x ← lift (UScalar.cast .U64 i)
+    let i1 ← lift (x &&& 3#u64)
+    if i1 = 2#u64
+    then ok (done (true, let im := next_back iter1 (some x)
+                         back im))
+    else ok (cont (iter1, fun im => let im1 := next_back im (some x)
+                                    back im1))
+
+/-- [break_values::last_index]: loop 1:
+    Source: 'tests/src/break_values.rs', lines 69:12-78:1
+    Visibility: public -/
+@[rust_loop]
+def last_index_loop0_loop0
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (i : Std.Usize) :
+  Result (Bool × (core.slice.iter.IterMut Std.U64))
+  := do
+  loop
+    (fun (iter1, back1) => last_index_loop0_loop0.body i iter1 back1)
+    (iter, back)
+
+/-- [break_values::last_index]: loop body 0:
+    Source: 'tests/src/break_values.rs', lines 68:8-78:1
+    Visibility: public -/
+@[rust_loop_body]
+def last_index_loop0.body
+  (t : Slice Std.U64) (iter : core.ops.range.Range Std.Usize)
+  (b : Slice Std.U64) :
+  Result (ControlFlow ((core.ops.range.Range Std.Usize) × (Slice Std.U64))
+    ((Option Std.U64) × (Slice Std.U64)))
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok (done (none, b))
+  | some i =>
+    let (iter2, iter_mut_back) ← core.slice.Slice.iter_mut b
+    let (b1, back) ← last_index_loop0_loop0 iter2 (fun im => im) i
+    if b1
+    then
+      let i1 ← Slice.index_usize t i
+      let s := iter_mut_back back
+      ok (done (some i1, s))
+    else let s := iter_mut_back back
+         ok (cont (iter1, s))
+
+/-- [break_values::last_index]: loop 0:
+    Source: 'tests/src/break_values.rs', lines 68:8-78:1
+    Visibility: public -/
+@[rust_loop]
+def last_index_loop0
+  (iter : core.ops.range.Range Std.Usize) (b : Slice Std.U64)
+  (t : Slice Std.U64) :
+  Result ((Option Std.U64) × (Slice Std.U64))
+  := do
+  loop
+    (fun (iter1, b1) => last_index_loop0.body t iter1 b1)
+    (iter, b)
+
+/-- [break_values::last_index]:
+    Source: 'tests/src/break_values.rs', lines 66:0-78:1
+    Visibility: public -/
+@[reducible]
+def last_index
+  (b : Slice Std.U64) (t : Slice Std.U64) :
+  Result ((Option Std.U64) × (Slice Std.U64))
+  := do
+  last_index_loop0 { start := 0#usize, «end» := 3#usize } b t
+
 end break_values
