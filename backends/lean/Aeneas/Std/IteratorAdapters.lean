@@ -629,6 +629,36 @@ def Vec.retain {T F : Type} (pred : core.ops.function.FnMut F T Bool)
   if h : ys.length ≤ Usize.max then ok (.from ys h)
   else fail .maximumSizeExceeded
 
+/-- Not a function of the library. Aeneas unfolds `retain` with it if the closure
+    writes to what it captures: it takes the elements out of the vector. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::take_all" (keepParams := [true, false])]
+def Vec.take_all {T : Type _} (v : Vec T) : Result (Vec T × Vec T) :=
+  ok (v, Vec.new T)
+
+/-- Not a function of the library either: remove the first element. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::take_first" (keepParams := [true, false])]
+def Vec.take_first {T : Type _} (v : Vec T) : Result (Option T × Vec T) :=
+  match h : v.val with
+  | [] => ok (none, v)
+  | x :: xs => ok (some x, Vec.from xs (by have := v.property; simp_all; omega))
+
+theorem Vec.take_first_nil {T : Type _} (v : Vec T) (h : v.val = []) :
+    v.take_first = ok (none, v) := by
+  unfold Vec.take_first
+  split <;> simp_all
+
+theorem Vec.take_first_cons {T : Type _} (v : Vec T) (x : T) (xs : List T)
+    (h : v.val = x :: xs) :
+    ∃ rest : Vec T, rest.val = xs ∧ v.take_first = ok (some x, rest) := by
+  unfold Vec.take_first
+  split
+  · simp_all
+  · rename_i y ys e
+    have := h.symm.trans e
+    simp only [List.cons.injEq] at this
+    obtain ⟨rfl, rfl⟩ := this
+    exact ⟨_, by simp, rfl⟩
+
 theorem retainList_filter {T F : Type} (pred : core.ops.function.FnMut F T Bool)
     (f : F) (p : T → Bool) (stable : ∀ x, pred.call_mut f x = ok (p x, f)) (xs : List T) :
     retainList pred f xs = ok (xs.filter p) := by

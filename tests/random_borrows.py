@@ -171,7 +171,7 @@ class Generator:
             if c["s"] and "s.rows" in c["tables"] and "s.inner.xs" in c["slices"]:
                 kinds += ["method", "method", "method_row"]
         if self.iterators and depth < 3 and c["slices"]:
-            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value", "search", "lazy", "update", "update"] * 2
+            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value", "search", "lazy", "retain", "update", "update"] * 2
         if c["loop"]:
             kinds += ["leave"] * 2
         if depth > 0:
@@ -343,6 +343,17 @@ class Generator:
                     body = self.scope(c, slices=rest, nums=nums + [x], s=False, loop=True)
                 return self.nest(f"for {x if 'filter' in adapter else 'mut ' + x} in {one}.{adapter}",
                                  self.body(body, depth) if len(nums) > 1 or nums != ["7u64"] else [])
+            case "retain":
+                items, num = self.fresh("v"), r.choice(c["nums"])
+                mutable = r.random() < 0.4
+                less = self.scope(c, slices=rest, refs=(refs + [x]) if mutable else refs, loop=False)
+                writes = [self.write(less) for _ in range(r.randint(1, 2))] + ([] if mutable else [f"{num} = u64::wrapping_add({num}, *{x});"])
+                if r.random() < 0.5:
+                    writes.insert(1, f"if {self.cond(less)} {{ return {r.choice(['true', 'false'])}; }}")
+                return self.nest("", [f"let mut {items}: Vec<u64> = Vec::new();", *self.nest(f"for {x} in {one}.iter()", [f"{items}.push(*{x});"]),
+                                      f"{items}.{'retain_mut' if mutable else 'retain'}(|{x}| {{", *[f"    {line}" for line in writes],
+                                      f"    {self.cond(less)}", "});", f"{num} = {items}.len() as u64;",
+                                      f"if {items}.len() > 1 {{ {r.choice(c['nums'])} = {items}[1]; }}"])
             case "value":
                 label = self.fresh("'l")
                 less = self.scope(c, index=index + [i], loop=True)

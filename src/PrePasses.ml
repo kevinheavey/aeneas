@@ -7236,6 +7236,25 @@ type search = Try | Any | All | Find | FindMap
       }
     ]}
 
+    And we replace [Vec::retain] and [Vec::retain_mut]:
+
+    {[
+      retain(move v, move f);
+
+        ~~>
+
+      items = Vec::take_all(v); /* leaves the empty vector */
+      loop {
+        match Vec::take_first(&mut items) {
+          None => break,
+          Some(x) => { r = &x; ...; /* body */ if ret { push(v, x) } }
+        }
+      }
+    ]}
+
+    The library moves the items inside the vector. Nobody can see this: the
+    closure can't use the vector, and we do not model unwinding.
+
     We also replace [Iterator::map] directly followed by a [collect] into a
     vector, if somebody uses what the closure wrote, or if the elements hold
     mutable borrows:
@@ -7586,10 +7605,11 @@ let inline_closures (crate : crate) : crate =
 
       (* The functions [Vec::new] and [Vec::push] for elements of a given type:
          declare them if they are missing *)
-      let vec_functions : (unit -> region) -> ty -> (fn_ptr * fn_ptr) option =
+      let vec_functions : (unit -> region) -> ty -> (string -> fn_ptr) option =
         let find name =
           let pattern = NameMatcher.parse_pattern name in
-          FunDecls.values crate.fun_decls
+          List.map snd (FunDeclId.TreeMap.bindings !declared)
+          @ FunDecls.values crate.fun_decls
           |> List.find_opt (fun (d : fun_decl) ->
                  ExtractName.match_name crate pattern d.item_meta.name)
         in
@@ -7636,17 +7656,33 @@ let inline_closures (crate : crate) : crate =
                  name = "A";
                }
              in
-             ( declare "new"
-                 { empty_generic_params with types = [ elem ] }
-                 [] vec_ty,
-               declare "push"
-                 {
-                   empty_generic_params with
-                   regions = [ region ];
-                   types = [ elem; allocator ];
-                 }
-                 [ TRef (RVar (Free region.index), vec_ty, RMut); elem_ty ]
-                 mk_unit_ty ))
+             let vec_ref = TRef (RVar (Free region.index), vec_ty, RMut) in
+             let on_borrow =
+               {
+                 empty_generic_params with
+                 regions = [ region ];
+                 types = [ elem; allocator ];
+               }
+             in
+             function
+             | "new" ->
+                 declare "new"
+                   { empty_generic_params with types = [ elem ] }
+                   [] vec_ty
+             | "push" ->
+                 declare "push" on_borrow [ vec_ref; elem_ty ] mk_unit_ty
+             (* The library doesn't have these two: see [retain] *)
+             | "take_all" -> declare "take_all" on_borrow [ vec_ref ] vec_ty
+             | "take_first" ->
+                 declare "take_first" on_borrow [ vec_ref ]
+                   (TAdt
+                      {
+                        id = option_decl.def_id;
+                        generics =
+                          { empty_generic_args with types = [ elem_ty ] };
+                        builtin = None;
+                      })
+             | _ -> raise Unsupported)
         in
         let global =
           lazy
@@ -7727,10 +7763,17 @@ let inline_closures (crate : crate) : crate =
           | ( TAdt { id; generics = { types = [ elem ]; _ }; builtin = None },
               Some vec )
             when id = vec.def_id ->
-              let new_, push = Lazy.force decls in
+              let known = Hashtbl.create 4 in
               Some
-                ( instantiate fresh_region elem new_,
-                  instantiate fresh_region elem push )
+                (fun name ->
+                  match Hashtbl.find_opt known name with
+                  | Some f -> f
+                  | None ->
+                      let f =
+                        instantiate fresh_region elem (Lazy.force decls name)
+                      in
+                      Hashtbl.add known name f;
+                      f)
           | _ -> None
       in
 
@@ -7757,6 +7800,30 @@ let inline_closures (crate : crate) : crate =
           match f.kind with
           | Fun id -> List.assoc_opt id functions
           | TraitMethod _ -> None
+      in
+
+      let is_retain : fn_ptr -> bool =
+        let patterns =
+          List.map
+            (fun name ->
+              NameMatcher.parse_pattern
+                ("alloc::vec::{alloc::vec::Vec<@T>}::" ^ name))
+            [ "retain"; "retain_mut" ]
+        in
+        let functions =
+          FunDecls.values crate.fun_decls
+          |> List.filter_map (fun (d : fun_decl) ->
+                 if
+                   List.exists
+                     (fun p -> ExtractName.match_name crate p d.item_meta.name)
+                     patterns
+                 then Some d.def_id
+                 else None)
+        in
+        fun f ->
+          match f.kind with
+          | Fun id -> List.mem id functions
+          | TraitMethod _ -> false
       in
 
       (* If a function is [Entry::or_insert_with] of a map, return the variants
@@ -8000,13 +8067,15 @@ let inline_closures (crate : crate) : crate =
               | `MapNext of fn_ptr
               | `Collect of fn_ptr * (fn_ptr * fn_ptr)
               | `Entry of (variant_id * fn_ptr) * (variant_id * fn_ptr)
+              | `Retain of string -> fn_ptr
               | `Option of bool ]) : statement list =
           let span = st.span in
           let mk kind = { st with kind; comments_before = [] } in
           (* [Iterator::for_each] or [Iterator::map] followed by [collect] *)
           let is_for_each =
             match target with
-            | `ForEach _ | `Search _ | `MapNext _ | `Collect _ -> true
+            | `ForEach _ | `Search _ | `MapNext _ | `Retain _ | `Collect _ ->
+                true
             | `Entry _ | `Option _ -> false
           in
           let arg, closure =
@@ -8123,13 +8192,14 @@ let inline_closures (crate : crate) : crate =
              match target with
              | `Search (Try, _) -> true
              | `Search _ -> in_adapter
-             | `Entry _ | `Option _ -> false
+             | `Entry _ | `Retain _ | `Option _ -> false
              | `ForEach _ | `MapNext _ | `Collect _ -> true
            in
            let arg_ty =
              match (target, arg_ty) with
              | `Search _, TRef (_, ty, RMut) -> ty
-             | `Entry _, _ -> mk_unit_ty (* always a mutable borrow *)
+             | (`Entry _ | `Retain _), _ ->
+                 mk_unit_ty (* always a mutable borrow *)
              | _ -> arg_ty
            in
            let captures_place =
@@ -8154,7 +8224,7 @@ let inline_closures (crate : crate) : crate =
                || List.exists contains_mut_borrow (output :: arg_ty :: captured)
                ));
           (match target with
-          | `Collect _ ->
+          | `Collect _ | `Retain _ ->
               (* The library has a model for the closures which only return
                  values, and whose state nobody uses afterwards *)
               let used_later (p : place) =
@@ -8171,7 +8241,9 @@ let inline_closures (crate : crate) : crate =
               in
               require
                 (contains_mut_borrow (List.hd locals).local_ty
-                || contains_mut_borrow arg_ty
+                || (match target with
+                   | `Retain _ -> false (* always a mutable borrow *)
+                   | _ -> contains_mut_borrow arg_ty)
                 || List.exists
                      (function
                        | `Local (_, (p : place)) -> contains_mut_borrow p.ty
@@ -8261,12 +8333,13 @@ let inline_closures (crate : crate) : crate =
               when is_bool || is_entry -> mk_unit_ty
             | _ -> raise Unsupported
           in
-          (* The closure of [find] only borrows the items *)
-          let item_ty =
+          (* The closures of [find] and [retain] only borrow the items *)
+          let item_borrow, item_ty =
             match (target, item_ty) with
-            | `Search (Find, _), TRef (_, ty, RShared) -> ty
-            | `Search (Find, _), _ -> raise Unsupported
-            | _ -> item_ty
+            | `Search (Find, _), TRef (_, ty, RShared) -> (Some RShared, ty)
+            | `Retain _, TRef (_, ty, kind) -> (Some kind, ty)
+            | (`Search (Find, _) | `Retain _), _ -> raise Unsupported
+            | _ -> (None, item_ty)
           in
           let option_ref : type_decl_ref =
             {
@@ -8405,6 +8478,43 @@ let inline_closures (crate : crate) : crate =
             | All -> bool_value true
             | Find | FindMap -> none ()
           in
+          (* [retain]: put the item back into the vector *)
+          let keep_item functions =
+            let vec_ty =
+              match arg_ty with
+              | TRef (_, ty, RMut) -> ty
+              | _ -> raise Unsupported
+            in
+            let vec_ref =
+              fresh_local span (TRef (fresh_region (), vec_ty, RMut))
+            in
+            let unit = fresh_local span mk_unit_ty in
+            let value =
+              {
+                kind = PlaceProjection (item, Field (Some some, FieldId.zero));
+                ty = item_ty;
+              }
+            in
+            ( vec_ref,
+              [
+                mk
+                  (Assign
+                     ( vec_ref,
+                       RvRef
+                         ( { kind = PlaceProjection (it, Deref); ty = vec_ty },
+                           BMut,
+                           Constant mk_unit_const ) ));
+                mk
+                  (Call
+                     ( {
+                         call with
+                         func = FnOpRegular (functions "push");
+                         args = [ Move vec_ref; Move value ];
+                       },
+                       unit,
+                       unwind ));
+              ] )
+          in
           let exit_closure depth (st : statement) : statement list =
             match (target, dest.ty) with
             | `ForEach _, _ -> cleanup @ [ { st with kind = Continue depth } ]
@@ -8430,6 +8540,34 @@ let inline_closures (crate : crate) : crate =
                            block
                              ((mk (Assign (dest, found search)) :: cleanup)
                              @ [ mk (Break depth) ]);
+                         ] ));
+                ]
+            | `Retain functions, _ ->
+                let block statements : block =
+                  { span; block_id = BlockId.zero; statements }
+                in
+                let case b : constant_expr =
+                  { kind = CBool b; ty = TScalar TBool }
+                in
+                require (ret'.ty = TScalar TBool);
+                let vec_ref, push = keep_item functions in
+                [
+                  mk
+                    (Switch
+                       ( {
+                           scrutinee = SwitchValue (Move ret');
+                           branches =
+                             [
+                               (case false, BranchId.of_int 0);
+                               (case true, BranchId.of_int 1);
+                             ];
+                           fallback = None;
+                         },
+                         [
+                           block (cleanup @ [ mk (Continue depth) ]);
+                           block
+                             (push @ dead [ vec_ref ] @ cleanup
+                             @ [ mk (Continue depth) ]);
                          ] ));
                 ]
             | `Collect (_, (_, push)), _ ->
@@ -8657,17 +8795,21 @@ let inline_closures (crate : crate) : crate =
                    [ mk_block none_case; mk_block some_case ] ))
           in
           let borrow_item, closure_args =
-            match target with
-            | `Search (Find, _) ->
+            match item_borrow with
+            | Some kind ->
                 let borrow =
-                  fresh_local span (TRef (fresh_region (), item_ty, RShared))
+                  fresh_local span (TRef (fresh_region (), item_ty, kind))
+                in
+                let kind =
+                  match kind with
+                  | RShared -> BShared
+                  | RMut -> BMut
                 in
                 ( [
                     mk
                       (Assign
                          ( borrow,
-                           RvRef (item_value, BShared, Constant mk_unit_const)
-                         ));
+                           RvRef (item_value, kind, Constant mk_unit_const) ));
                   ],
                   [ Move borrow ] )
             | _ when is_bool || is_entry -> ([], [])
@@ -8761,6 +8903,50 @@ let inline_closures (crate : crate) : crate =
                              Aggregate (AggregatedAdt (unit_ref, None, None), [])
                            ));
                     ])
+            | `Retain functions, _ ->
+                let vec_ty =
+                  match arg_ty with
+                  | TRef (_, ty, RMut) -> ty
+                  | _ -> raise Unsupported
+                in
+                let vec = { kind = PlaceProjection (it, Deref); ty = vec_ty } in
+                let items = fresh_local span vec_ty in
+                (* Call a method with a mutable borrow of a vector *)
+                let on_borrow name p dest =
+                  let vec_ref =
+                    fresh_local span (TRef (fresh_region (), vec_ty, RMut))
+                  in
+                  [
+                    mk
+                      (Assign (vec_ref, RvRef (p, BMut, Constant mk_unit_const)));
+                    mk
+                      (Call
+                         ( {
+                             call with
+                             func = FnOpRegular (functions name);
+                             args = [ Move vec_ref ];
+                           },
+                           dest,
+                           unwind ));
+                    mk (StorageDead (place_id vec_ref));
+                  ]
+                in
+                let loop =
+                  on_borrow "take_first" items item
+                  @ [ match_item (cleanup @ [ mk (Break 0) ]) [] ]
+                  @ call_closure
+                in
+                mk (Assign (it, Use (arg, NoRetag)))
+                :: on_borrow "take_all" vec items
+                @ [ { st with kind = Loop (mk_block loop) } ]
+                @ dead (items :: it :: locals)
+                @ [
+                    mk
+                      (Assign
+                         ( dest,
+                           Aggregate (AggregatedAdt (unit_ref, None, None), [])
+                         ));
+                  ]
             | `Entry ((occupied_id, into_mut), (vacant_id, _)), _ ->
                 let entry_ref =
                   match arg_ty with
@@ -8919,7 +9105,9 @@ let inline_closures (crate : crate) : crate =
                       Option.map
                         (fun vec ->
                           (`Collect (next, vec), before, call, Some id, between))
-                        (vec_functions fresh_region dest.ty)))
+                        (Option.map
+                           (fun f -> (f "new", f "push"))
+                           (vec_functions fresh_region dest.ty))))
           | _ -> None
         in
 
@@ -9220,7 +9408,8 @@ let inline_closures (crate : crate) : crate =
               | None -> None
               | Some next ->
                   let new_, push =
-                    unwrap (vec_functions fresh_region dest.ty)
+                    let f = unwrap (vec_functions fresh_region dest.ty) in
+                    (f "new", f "push")
                   in
                   let item_ty =
                     match dest.ty with
@@ -9321,11 +9510,17 @@ let inline_closures (crate : crate) : crate =
                        the loop *)
                     let used_after =
                       let uses = lazy (uses_in b.statements) in
-                      let is_local id =
-                        List.exists
-                          (fun (st : statement) -> st.kind = StorageLive id)
-                          b.statements
+                      let declared = ref LocalId.Set.empty in
+                      let visitor =
+                        object
+                          inherit [_] iter_statement
+
+                          method! visit_StorageLive _ id =
+                            declared := LocalId.Set.add id !declared
+                        end
                       in
+                      visitor#visit_block () b;
+                      let is_local id = LocalId.Set.mem id !declared in
                       fun id ->
                         used_after id
                         || (Lazy.force uses id > 0 && not (is_local id))
@@ -9354,6 +9549,17 @@ let inline_closures (crate : crate) : crate =
                             match option_function f with
                             | Some wrap ->
                                 Some (`Option wrap, before, call, None, [])
+                            | None when is_retain f ->
+                                let vec_ty =
+                                  match call.args with
+                                  | [ Move { ty = TRef (_, ty, RMut); _ }; _ ]
+                                    -> ty
+                                  | _ -> raise Unsupported
+                                in
+                                let functions =
+                                  unwrap (vec_functions fresh_region vec_ty)
+                                in
+                                Some (`Retain functions, before, call, None, [])
                             | None when entry_functions f <> None ->
                                 let occupied, vacant =
                                   Option.get (entry_functions f)
@@ -9401,6 +9607,9 @@ let inline_closures (crate : crate) : crate =
                                 | `ForEach next | `Search (_, next) -> [ next ]
                                 | `Collect (next, (new_, push)) ->
                                     [ next; new_; push ]
+                                | `Retain functions ->
+                                    List.map functions
+                                      [ "take_all"; "take_first"; "push" ]
                                 | `Entry ((_, into_mut), (_, insert)) ->
                                     [ into_mut; insert ]
                                 | `Option _ -> []
