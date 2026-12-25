@@ -1768,6 +1768,19 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
     | HOL4 -> raw_destruct_lets_no_interleave span e
     | FStar | Coq | Lean -> raw_destruct_lets e
   in
+  (* A table such as [const NAMES: [&[u8]; 94]] has one let-binding for each
+     element. With [let], the time Lean needs grows exponentially with their
+     number. Lean turns such a [let] into a [have] by itself afterwards, so the
+     definition stays the same. *)
+  let is_table =
+    backend () = Lean
+    && List.compare_length_with lets 8 >= 0
+    && List.for_all (fun (monadic, _, _) -> not monadic) lets
+    &&
+    match (fst (destruct_apps next_e)).e with
+    | Qualif { id = AdtCons { adt_id = TBuiltin TArray; _ }; _ } -> true
+    | _ -> false
+  in
   (* Extract the let-bindings *)
   let extract_let (ctx : extraction_ctx) (monadic : bool) (lv : tpat)
       (re : texpr) : extraction_ctx =
@@ -1826,7 +1839,7 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
                   F.pp_print_space fmt ()
               | HOL4 -> ()
             else (
-              F.pp_print_string fmt "let";
+              F.pp_print_string fmt (if is_table then "have" else "let");
               F.pp_print_space fmt ());
             let ctx = extract_tpat span ctx fmt ~is_let:true ~inside:false lv in
             (* Comparisons have type Prop in Lean. In a branch like
