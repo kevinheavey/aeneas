@@ -172,8 +172,18 @@ def messages
   let s ← alloc.fmt.format a4
   core.hint.must_use s
 
+/-- [hash_map_read::map_contains]:
+    Source: 'tests/src/hash_map_read.rs', lines 68:0-70:1
+    Visibility: public -/
+def map_contains
+  (m : std.collections.hash.map.HashMap Std.U32 Std.U64) (k : Std.U32) :
+  Result Bool
+  := do
+  std.collections.hash.map.HashMap.contains_key (core.borrow.Borrow.Blanket
+    Std.U32) core.cmp.EqU32 m k
+
 /-- [hash_map_read::check]:
-    Source: 'tests/src/hash_map_read.rs', lines 69:0-81:1
+    Source: 'tests/src/hash_map_read.rs', lines 73:0-85:1
     Visibility: public -/
 def check : Result Unit := do
   let o ← narrow 65535#u32

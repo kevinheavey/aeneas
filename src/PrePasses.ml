@@ -7303,9 +7303,10 @@ let only_shared_borrows (crate : crate) (ty : ty) : bool =
         v.into_iter().flatten().map(|x| *x)
       }
     ]}
-    We name them in the same way if there is a single region parameter. We only
-    do so if all borrows of the output are shared: these give nothing back, so
-    nothing would depend on the lifetime if it was ['static].
+    We name them if all borrows of the output are shared. If we know the
+    lifetime, we take it. Otherwise we take the last region parameter, which is
+    the one of [&self] in a method. It may be the wrong one, but the shared
+    borrows give nothing back, so the translation doesn't depend on it.
 
     This complements {!ClosureRegions}, which repairs the generated closure
     methods rather than the function creating the closure.
@@ -7355,17 +7356,43 @@ let fix_closure_signature_regions (crate : crate) (f : fun_decl) : fun_decl =
       let inputs = List.map (visitor#visit_ty ()) f.signature.inputs in
       let output = visitor#visit_ty () f.signature.output in
       let output =
-        match f.generics.regions with
-        | [ rp ]
+        match List.rev f.generics.regions with
+        | rp :: _
           when !Config.opt_backend = Some Lean
                && only_shared_borrows crate output ->
+            let named (id : type_decl_id) name =
+              match TypeDecls.find_opt id crate.type_decls with
+              | Some d when not d.item_meta.is_local ->
+                  ExtractName.match_name crate
+                    (NameMatcher.parse_pattern name)
+                    d.item_meta.name
+              | _ -> false
+            in
+            (* The items of a flattened [slice::Iter<'r, T>] are [&'r T] *)
+            let name_items (r : type_decl_ref) : type_decl_ref =
+              match r.generics.types with
+              | [ outer; item; elem; TAdt inner ]
+                when named r.id "core::iter::adapters::flatten::Flatten"
+                     && named inner.id "core::slice::iter::Iter" -> (
+                  match inner.generics with
+                  | { regions = [ region ]; types = [ ty ]; _ }
+                    when elem = TRef (RErased, ty, RShared) ->
+                      let elem = TRef (region, ty, RShared) in
+                      let types = [ outer; item; elem; TAdt inner ] in
+                      { r with generics = { r.generics with types } }
+                  | _ -> r)
+              | _ -> r
+            in
             let visitor =
               object
                 inherit [_] map_ty as super
 
                 (* Only look inside the arguments of a type: a later pass
                    handles the constants, such as [&'_ [u8; 0]] *)
-                method! visit_TAdt _ x = super#visit_TAdt true x
+                method! visit_TAdt _ x =
+                  let y = name_items x in
+                  if x <> y then updated := true;
+                  super#visit_TAdt true y
 
                 (* Their regions are always erased *)
                 method! visit_TFnPtr _ x = TFnPtr x

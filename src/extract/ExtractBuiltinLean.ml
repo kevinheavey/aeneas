@@ -3830,6 +3830,13 @@ let lean_builtin_funs =
        @K, @V, @A>}::or_insert"
       "std.collections.hash.map.Entry.or_insert"
       ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/HashMap.lean", line: 200 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+       @V, @S, @A>}::contains_key"
+      "std.collections.hash.map.HashMap.contains_key"
+      ~keep_params:(Some [ true; true; false; false; true; false ])
+      ~keep_trait_clauses:(Some [ false; false; false; true; false; true ]);
     (* file: "Aeneas/Std/HashMap.lean", line: 112 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \

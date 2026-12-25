@@ -302,6 +302,12 @@ let keeps_places (d : fun_decl) : bool =
         | "try_for_each"
         | "map"
         | "filter_map"
+        (* The same functions of bald-par, which also pass a token to the
+           closure *)
+        | "for_each_par"
+        | "try_for_each_par"
+        | "map_par"
+        | "filter_map_par"
         | "find_map"
         | "any"
         | "all"

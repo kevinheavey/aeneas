@@ -40,6 +40,32 @@ pub fn total(v: Option<&Vec<Part>>) -> u32 {
     sum
 }
 
+pub struct Names<'l> {
+    pub list: Option<Vec<&'l [u8]>>,
+    pub map: Vec<(&'l [u8], u32)>,
+}
+impl<'l> Names<'l> {
+    /// The same with two lifetimes, and with closures
+    pub fn keys(&self) -> impl Iterator<Item = &&'l [u8]> + '_ {
+        let listed = self.list.as_ref().map(|list| list.iter());
+        let walked = self
+            .list
+            .is_none()
+            .then(|| self.map.iter().map(|(key, _)| key));
+        listed
+            .into_iter()
+            .flatten()
+            .chain(walked.into_iter().flatten())
+    }
+}
+pub fn key_lengths(names: &Names<'_>) -> usize {
+    let mut n = 0;
+    for key in names.keys() {
+        n = n * 10 + key.len();
+    }
+    n
+}
+
 #[verify::test]
 pub fn results() {
     let mut out = Vec::new();
@@ -50,6 +76,18 @@ pub fn results() {
     assert!(twice(&mut out, Some(&[&[1, 2], &[2]])) == 2);
     assert!(out.len() == 6 && out[4] == 2);
     assert!(total(None) == 0);
+    let mut list: Vec<&[u8]> = Vec::new();
+    list.push(&[1]);
+    list.push(&[1, 2, 3]);
+    let mut map: Vec<(&[u8], u32)> = Vec::new();
+    map.push((&[4, 5], 9));
+    let mut names = Names {
+        list: Some(list),
+        map,
+    };
+    assert!(key_lengths(&names) == 13);
+    names.list = None;
+    assert!(key_lengths(&names) == 2);
     let mut v = Vec::new();
     v.push(Part { size: None });
     v.push(Part { size: Some(6) });

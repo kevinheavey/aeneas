@@ -173,8 +173,270 @@ def total (v : Option (alloc.vec.Vec Part)) : Result Std.U32 := do
   let iter ← sizes v
   total_loop iter 0#u32
 
+/-- [joined_nested_borrows::Names]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 43:0-46:1
+    Visibility: public -/
+structure Names where
+  list : Option (alloc.vec.Vec (Slice Std.U8))
+  map : alloc.vec.Vec ((Slice Std.U8) × Std.U32)
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:41-54:55 -/
+@[reducible]
+def Names.keys.closure_1.closure := Unit
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{impl core::ops::function::FnMut<(&'_11 (&'_12 [u8], u32),), &'_13 &'_14 [u8]> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14>}::call_mut]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:41-54:55 -/
+def
+  Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8.call_mut
+  (c : Names.keys.closure_1.closure)
+  (tupled_args : ((Slice Std.U8) × Std.U32)) :
+  Result ((Slice Std.U8) × Names.keys.closure_1.closure)
+  := do
+  let (key, _) := tupled_args
+  ok (key, ())
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{impl core::ops::function::FnOnce<(&'_11 (&'_12 [u8], u32),), &'_13 &'_14 [u8]> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14>}::call_once]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:41-54:55 -/
+def
+  Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8.call_once
+  (c : Names.keys.closure_1.closure) (p : ((Slice Std.U8) × Std.U32)) :
+  Result (Slice Std.U8)
+  := do
+  let (s, _) ←
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8.call_mut
+      () p
+  ok s
+
+/-- Trait implementation: [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{impl core::ops::function::FnOnce<(&'_11 (&'_12 [u8], u32),), &'_13 &'_14 [u8]> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14>}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:41-54:55 -/
+@[reducible]
+def
+  Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8
+  : core.ops.function.FnOnce Names.keys.closure_1.closure ((Slice Std.U8) ×
+  Std.U32) (Slice Std.U8) := {
+  call_once :=
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8.call_once
+}
+
+/-- Trait implementation: [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{impl core::ops::function::FnMut<(&'_11 (&'_12 [u8], u32),), &'_13 &'_14 [u8]> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14>}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:41-54:55 -/
+@[reducible]
+def
+  Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8
+  : core.ops.function.FnMut Names.keys.closure_1.closure ((Slice Std.U8) ×
+  Std.U32) (Slice Std.U8) := {
+  FnOnceInst :=
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8
+  call_mut :=
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8.call_mut
+}
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:18-54:56 -/
+@[reducible]
+def Names.keys.closure_1 := Names
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{impl core::ops::function::FnOnce<(), core::iter::adapters::map::Map<core::slice::iter::Iter<'_2, (&'_3 [u8], u32)>, joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'_4, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_5, '_6, '_7, '_8>>> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10>}::call_once]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:18-54:56 -/
+def
+  Names.keys.closure_1.Insts.CoreOpsFunctionFnOnceTupleMapIter1PairShared2SliceU8U32closure.call_once
+  (c : Names.keys.closure_1) (_ : Unit) :
+  Result (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+    Std.U32)) Names.keys.closure_1.closure)
+  := do
+  let s := alloc.vec.Vec.deref c.map
+  let i ← core.slice.Slice.iter s
+  core.iter.traits.iterator.Iterator.map.default
+    (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8
+    i ()
+
+/-- Trait implementation: [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{impl core::ops::function::FnOnce<(), core::iter::adapters::map::Map<core::slice::iter::Iter<'_2, (&'_3 [u8], u32)>, joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}::{closure}<'_4, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_5, '_6, '_7, '_8>>> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure#1}<'l, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10>}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 54:18-54:56 -/
+@[reducible]
+def
+  Names.keys.closure_1.Insts.CoreOpsFunctionFnOnceTupleMapIter1PairShared2SliceU8U32closure
+  : core.ops.function.FnOnce Names.keys.closure_1 Unit
+  (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+  Std.U32)) Names.keys.closure_1.closure) := {
+  call_once :=
+    Names.keys.closure_1.Insts.CoreOpsFunctionFnOnceTupleMapIter1PairShared2SliceU8U32closure.call_once
+}
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 50:44-50:62 -/
+@[reducible]
+def Names.keys.closure := Unit
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{impl core::ops::function::FnOnce<(&'_2 alloc::vec::Vec<&'_3 [u8]>,), core::slice::iter::Iter<'_4, &'_5 [u8]>> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure}<'l, '_1, '_2, '_3, '_4, '_5>}::call_once]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 50:44-50:62 -/
+def
+  Names.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared1VecShared2SliceU8Iter3Shared4SliceU8.call_once
+  (c : Names.keys.closure) (tupled_args : alloc.vec.Vec (Slice Std.U8)) :
+  Result (core.slice.iter.Iter (Slice Std.U8))
+  := do
+  let s := alloc.vec.Vec.deref tupled_args
+  core.slice.Slice.iter s
+
+/-- Trait implementation: [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{impl core::ops::function::FnOnce<(&'_2 alloc::vec::Vec<&'_3 [u8]>,), core::slice::iter::Iter<'_4, &'_5 [u8]>> for joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys::{closure}<'l, '_1, '_2, '_3, '_4, '_5>}]
+    Source: 'tests/src/joined_nested_borrows.rs', lines 50:44-50:62 -/
+@[reducible]
+def
+  Names.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared1VecShared2SliceU8Iter3Shared4SliceU8
+  : core.ops.function.FnOnce Names.keys.closure (alloc.vec.Vec (Slice Std.U8))
+  (core.slice.iter.Iter (Slice Std.U8)) := {
+  call_once :=
+    Names.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared1VecShared2SliceU8Iter3Shared4SliceU8.call_once
+}
+
+/-- [joined_nested_borrows::{joined_nested_borrows::Names<'l>}::keys]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 49:4-59:5
+    Visibility: public -/
+def Names.keys
+  (self : Names) :
+  Result (core.iter.adapters.chain.Chain (core.iter.adapters.flatten.Flatten
+    (core.option.IntoIter (core.slice.iter.Iter (Slice Std.U8)))
+    (core.slice.iter.Iter (Slice Std.U8)) (Slice Std.U8) (core.slice.iter.Iter
+    (Slice Std.U8))) (core.iter.adapters.flatten.Flatten (core.option.IntoIter
+    (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+    Std.U32)) Names.keys.closure_1.closure)) (core.iter.adapters.map.Map
+    (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure) (Slice Std.U8) (core.iter.adapters.map.Map
+    (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure)))
+  := do
+  let o ← core.option.Option.as_ref self.list
+  let listed ←
+    core.option.Option.map
+      Names.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared1VecShared2SliceU8Iter3Shared4SliceU8
+      o ()
+  let b := core.option.Option.is_none self.list
+  let walked ←
+    core.bool.Bool.then
+      Names.keys.closure_1.Insts.CoreOpsFunctionFnOnceTupleMapIter1PairShared2SliceU8U32closure
+      b self
+  let ii ← core.option.IntoIter.into_iter listed
+  let f ←
+    core.iter.traits.iterator.Iterator.flatten.default
+      (core.iter.traits.iterator.IteratorIntoIterOption (core.slice.iter.Iter
+      (Slice Std.U8))) (core.iter.traits.collect.IntoIterator.Blanket
+      (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8))) ii
+  let ii1 ← core.option.IntoIter.into_iter walked
+  let f1 ←
+    core.iter.traits.iterator.Iterator.flatten.default
+      (core.iter.traits.iterator.IteratorIntoIterOption
+      (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+      Std.U32)) Names.keys.closure_1.closure))
+      (core.iter.traits.collect.IntoIterator.Blanket
+      (core.iter.traits.iterator.IteratorMap
+      (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+      Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8))
+      ii1
+  core.iter.traits.iterator.Iterator.chain.default
+    (core.iter.traits.iterator.IteratorFlatten
+    (core.iter.traits.iterator.IteratorIntoIterOption (core.slice.iter.Iter
+    (Slice Std.U8))) (core.iter.traits.collect.IntoIterator.Blanket
+    (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8)))
+    (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8)))
+    (core.iter.traits.collect.IntoIterator.Blanket
+    (core.iter.traits.iterator.IteratorFlatten
+    (core.iter.traits.iterator.IteratorIntoIterOption
+    (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+    Std.U32)) Names.keys.closure_1.closure))
+    (core.iter.traits.collect.IntoIterator.Blanket
+    (core.iter.traits.iterator.IteratorMap
+    (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8))
+    (core.iter.traits.iterator.IteratorMap
+    (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8)))
+    f f1
+
+/-- [joined_nested_borrows::key_lengths]: loop body 0:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 63:4-65:5
+    Visibility: public -/
+@[rust_loop_body]
+def key_lengths_loop.body
+  (iter : core.iter.adapters.chain.Chain (core.iter.adapters.flatten.Flatten
+  (core.option.IntoIter (core.slice.iter.Iter (Slice Std.U8)))
+  (core.slice.iter.Iter (Slice Std.U8)) (Slice Std.U8) (core.slice.iter.Iter
+  (Slice Std.U8))) (core.iter.adapters.flatten.Flatten (core.option.IntoIter
+  (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+  Std.U32)) Names.keys.closure_1.closure)) (core.iter.adapters.map.Map
+  (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+  Names.keys.closure_1.closure) (Slice Std.U8) (core.iter.adapters.map.Map
+  (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+  Names.keys.closure_1.closure))) (n : Std.Usize) :
+  Result (ControlFlow ((core.iter.adapters.chain.Chain
+    (core.iter.adapters.flatten.Flatten (core.option.IntoIter
+    (core.slice.iter.Iter (Slice Std.U8))) (core.slice.iter.Iter (Slice
+    Std.U8)) (Slice Std.U8) (core.slice.iter.Iter (Slice Std.U8)))
+    (core.iter.adapters.flatten.Flatten (core.option.IntoIter
+    (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+    Std.U32)) Names.keys.closure_1.closure)) (core.iter.adapters.map.Map
+    (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure) (Slice Std.U8) (core.iter.adapters.map.Map
+    (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+    Names.keys.closure_1.closure))) × Std.Usize) Std.Usize)
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.chain.Chain.next
+      (core.iter.traits.iterator.IteratorFlatten
+      (core.iter.traits.iterator.IteratorIntoIterOption (core.slice.iter.Iter
+      (Slice Std.U8))) (core.iter.traits.collect.IntoIterator.Blanket
+      (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8)))
+      (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8)))
+      (core.iter.traits.iterator.IteratorFlatten
+      (core.iter.traits.iterator.IteratorIntoIterOption
+      (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+      Std.U32)) Names.keys.closure_1.closure))
+      (core.iter.traits.collect.IntoIterator.Blanket
+      (core.iter.traits.iterator.IteratorMap
+      (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+      Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8))
+      (core.iter.traits.iterator.IteratorMap
+      (core.iter.traits.iterator.IteratorSliceIter ((Slice Std.U8) × Std.U32))
+      Names.keys.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared10PairShared11SliceU8U32Shared12Shared13SliceU8))
+      iter
+  match o with
+  | none => ok (done n)
+  | some key =>
+    let i ← n * 10#usize
+    let i1 := Slice.len key
+    let n1 ← i + i1
+    ok (cont (iter1, n1))
+
+/-- [joined_nested_borrows::key_lengths]: loop 0:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 63:4-65:5
+    Visibility: public -/
+@[rust_loop]
+def key_lengths_loop
+  (iter : core.iter.adapters.chain.Chain (core.iter.adapters.flatten.Flatten
+  (core.option.IntoIter (core.slice.iter.Iter (Slice Std.U8)))
+  (core.slice.iter.Iter (Slice Std.U8)) (Slice Std.U8) (core.slice.iter.Iter
+  (Slice Std.U8))) (core.iter.adapters.flatten.Flatten (core.option.IntoIter
+  (core.iter.adapters.map.Map (core.slice.iter.Iter ((Slice Std.U8) ×
+  Std.U32)) Names.keys.closure_1.closure)) (core.iter.adapters.map.Map
+  (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+  Names.keys.closure_1.closure) (Slice Std.U8) (core.iter.adapters.map.Map
+  (core.slice.iter.Iter ((Slice Std.U8) × Std.U32))
+  Names.keys.closure_1.closure))) (n : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (iter1, n1) => key_lengths_loop.body iter1 n1)
+    (iter, n)
+
+/-- [joined_nested_borrows::key_lengths]:
+    Source: 'tests/src/joined_nested_borrows.rs', lines 61:0-67:1
+    Visibility: public -/
+def key_lengths (names : Names) : Result Std.Usize := do
+  let iter ← Names.keys names
+  key_lengths_loop iter 0#usize
+
 /-- [joined_nested_borrows::results]:
-    Source: 'tests/src/joined_nested_borrows.rs', lines 44:0-57:1
+    Source: 'tests/src/joined_nested_borrows.rs', lines 70:0-95:1
     Visibility: public -/
 def results : Result Unit := do
   let out ← lengths (alloc.vec.Vec.new Std.Usize) none
@@ -212,11 +474,23 @@ def results : Result Unit := do
   massert (i7 = 2#usize)
   let i8 ← total none
   massert (i8 = 0#u32)
+  let s7 ← lift (Array.to_slice (Array.make 1#usize [ 1#u8 ]))
+  let list ← alloc.vec.Vec.push (alloc.vec.Vec.new (Slice Std.U8)) s7
+  let s8 ← lift (Array.to_slice (Array.make 3#usize [ 1#u8, 2#u8, 3#u8 ]))
+  let list1 ← alloc.vec.Vec.push list s8
+  let s9 ← lift (Array.to_slice (Array.make 2#usize [ 4#u8, 5#u8 ]))
+  let map ←
+    alloc.vec.Vec.push (alloc.vec.Vec.new ((Slice Std.U8) × Std.U32)) (s9,
+      9#u32)
+  let i9 ← key_lengths { list := (some list1), map }
+  massert (i9 = 13#usize)
+  let i10 ← key_lengths { list := none, map }
+  massert (i10 = 2#usize)
   let v ←
     alloc.vec.Vec.push (alloc.vec.Vec.new Part) ({ size := none } : Part)
   let v1 ← alloc.vec.Vec.push v ({ size := (some 6#u32) } : Part)
-  let i9 ← total (some v1)
-  massert (i9 = 7#u32)
+  let i11 ← total (some v1)
+  massert (i11 = 7#u32)
 
 /- Unit test for [joined_nested_borrows::results] -/
 #guard (results).reducesTo ()

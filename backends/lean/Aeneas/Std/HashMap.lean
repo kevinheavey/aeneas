@@ -197,4 +197,13 @@ theorem HashMap.entry_or_insert.spec [DecidableEq K] (eq : core.cmp.Eq K) (m : H
     · simp [Entry.or_insert, first, List.getElem?_eq_getElem lt, ← key]
     · exact find_set q w k entries n found
 
+@[expose, rust_fun
+  "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, @V, @S, @A>}::contains_key"
+  (keepParams := [true,true,false,false,true,false])
+  (keepTraitClauses := [false,false,false,true,false,true])]
+def HashMap.contains_key (borrow : core.borrow.Borrow K Q) (eq : core.cmp.Eq Q)
+    (m : HashMap K V) (q : Q) : Result Bool := do
+  let found ← search borrow eq q m.entries
+  ok found.isSome
+
 end Aeneas.Std.std.collections.hash.map

@@ -65,6 +65,10 @@ pub fn messages(a: &str, b: &String, c: &Cow<'_, str>) -> String {
     format!("{a} {b} {c}")
 }
 
+pub fn map_contains(m: &HashMap<u32, u64>, k: u32) -> bool {
+    m.contains_key(&k)
+}
+
 #[verify::test]
 pub fn check() {
     assert!(narrow(0xffff) == Some(0xffff));
