@@ -1464,7 +1464,11 @@ and extract_adt_cons (span : Meta.span) (ctx : extraction_ctx)
   let _ =
     extract_adt_g_value span
       (fun ctx inside e ->
-        extract_texpr span ctx fmt ~inside ~inside_do e;
+        (match e.e with
+        | Lambda _ when adt_cons.adt_id = TTuple ->
+            let xl, e = raw_destruct_lambdas e in
+            extract_Lambda span ctx fmt ~in_tuple:true ~inside xl e
+        | _ -> extract_texpr span ctx fmt ~inside ~inside_do e);
         ctx)
       fmt ctx is_single_pat ~inside adt_cons.variant_id args e_ty
   in
@@ -1588,7 +1592,8 @@ and extract_scalar_val_projector (span : Meta.span) (ctx : extraction_ctx)
   | _ -> [%internal_error] span
 
 and extract_Lambda (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
-    ~(inside : bool) (xl : tpat list) (e : texpr) : unit =
+    ?(in_tuple : bool = false) ~(inside : bool) (xl : tpat list) (e : texpr) :
+    unit =
   (* Open a box for the abs expression *)
   F.pp_open_hovbox fmt ctx.indent_incr;
   (* Open parentheses *)
@@ -1604,9 +1609,27 @@ and extract_Lambda (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
            its type (or its universe) from, for instance in a branch which gives
            back nothing: [(none, fun (o : Option U32) => x)] *)
         let used = texpr_get_fvars e in
+        (* Lean reads [x.f] from left to right: it has to know the type of [x]
+           already, for instance in [(b, fun x => x.f)] *)
+        let projected = ref FVarId.Set.empty in
+        let visitor =
+          object
+            inherit [_] iter_expr as super
+
+            method! visit_App env f arg =
+              (match (f.e, arg.e) with
+              | Qualif { id = Proj _; _ }, FVar id ->
+                  projected := FVarId.Set.add id !projected
+              | _ -> ());
+              super#visit_App env f arg
+          end
+        in
+        visitor#visit_texpr () e;
         fun (x : tpat) ->
           match x.pat with
-          | POpen (v, _) -> not (FVarId.Set.mem v.id used)
+          | POpen (v, _) ->
+              (not (FVarId.Set.mem v.id used))
+              || (in_tuple && FVarId.Set.mem v.id !projected)
           | _ -> false)
     | _ -> fun _ -> false
   in
@@ -1759,7 +1782,20 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
           | Lean -> false
           | _ -> monadic
         in
+        (* Lean has to know the type of a match before it can decompose the
+           result *)
+        let with_type =
+          match (backend (), lv.ty, lv.pat, re.e) with
+          | Lean, TAdt (TTuple, _), PAdt _, Switch _ -> not monadic
+          | _ -> false
+        in
+        if with_type then F.pp_print_string fmt "(";
         extract_texpr span ctx fmt ~inside:false ~inside_do:inside_do_rhs re;
+        if with_type then (
+          F.pp_print_string fmt " :";
+          F.pp_print_space fmt ();
+          extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false lv.ty;
+          F.pp_print_string fmt ")");
         F.pp_close_box fmt ();
         (ctx, end_let)
     in
@@ -3829,6 +3865,29 @@ let closure_method_adapter (ctx : extraction_ctx) (impl : trait_impl)
   in
   Option.map (fun adapter -> trait_name ^ "." ^ adapter) adapter
 
+(** The same for a structure which holds mutable borrows, if the methods of its
+    implementation leave them at their places (see {!KeptBorrows}): the state
+    that the method gives back then contains the values behind the borrows, and
+    the definition of the trait knows nothing about their backward functions.
+
+    Return the number of inputs of the method, and the number of its outputs
+    without those functions. *)
+let method_with_kept_borrows (ctx : extraction_ctx) (impl : trait_impl)
+    (f : fun_decl) : (int * int) option =
+  match (backend (), opt_dest_result_ty f.signature.output) with
+  | Lean, Some output ->
+      let is_back ty = fst (destruct_arrows ty) <> [] in
+      let outputs = try_destruct_tuple impl.item_meta.span output in
+      let kept = List.filter (fun ty -> not (is_back ty)) outputs in
+      if
+        List.length kept < List.length outputs
+        && kept <> []
+        && KeptBorrows.implementation_keeps_borrows ctx.crate
+             ctx.trans_ctx.type_ctx.type_infos impl.def_id
+      then Some (List.length f.signature.inputs, List.length kept)
+      else None
+  | _ -> None
+
 (** Small helper.
 
     Extract the items for a method in a trait impl. *)
@@ -3885,6 +3944,17 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
       if restore_unit then Some "core.ops.function.FnOnce.restoreUnit"
       else closure_method_adapter ctx impl trans.f
     in
+    let kept_borrows =
+      if Option.is_some adapter then None
+      else method_with_kept_borrows ctx impl trans.f
+    in
+    let names prefix n = List.init n (fun i -> prefix ^ string_of_int i) in
+    Option.iter
+      (fun (inputs, _) ->
+        F.pp_print_string fmt
+          ("fun " ^ String.concat " " (names "x" inputs) ^ " =>");
+        F.pp_print_space fmt ())
+      kept_borrows;
     Option.iter
       (fun adapter ->
         F.pp_print_string fmt adapter;
@@ -3895,7 +3965,18 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
     extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty
       ~explicit:(Some trans.f.signature.explicit_info)
       fn.binder_value.fun_generics;
-    if Option.is_some adapter then F.pp_print_string fmt ")"
+    if Option.is_some adapter then F.pp_print_string fmt ")";
+    Option.iter
+      (fun (inputs, outputs) ->
+        F.pp_print_space fmt ();
+        F.pp_print_string fmt
+          (String.concat " " (names "x" inputs)
+          ^ " >>= fun ("
+          ^ String.concat ", " (names "y" outputs)
+          ^ ", _) => ok ("
+          ^ String.concat ", " (names "y" outputs)
+          ^ ")"))
+      kept_borrows
   in
 
   extract_trait_impl_item ctx fmt fun_name ty

@@ -230,6 +230,17 @@ for f in effect rest own not_fused; do
         exit 1
     fi
 done
+# These implementations replace the borrows of a structure: we must not adapt
+# their methods to the trait. Lean then rejects them.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/replaced_borrows.llbc" -- \
+    --crate-name replaced_borrows --crate-type lib --edition 2024 replaced_borrows.rs
+"$aeneas" -backend lean -strict-joins -no-progress-bar -dest "$tmp/replaced" \
+    "$tmp/replaced_borrows.llbc" >"$tmp/log" 2>&1 || true
+if ! grep -q 'Swap.Insts.*Sink Swap' "$tmp/replaced/ReplacedBorrows.lean" ||
+    grep -q '>>=' "$tmp/replaced/ReplacedBorrows.lean"; then
+    echo "replaced_borrows.rs: an implementation was accepted" >&2
+    exit 1
+fi
 # What is written through a mutable borrow has to arrive: run some functions, and
 # compare with the evaluation of their translations below.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/written_values.llbc" -- \

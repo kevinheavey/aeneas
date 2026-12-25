@@ -163,7 +163,7 @@ def replay0_loop.body
   match o with
   | none =>
     ok (done (s, i3,
-      fun w1 =>
+      fun (w1 : W) =>
         {
           offsets := { w.offsets with offsets := (back w1.offsets.offsets) },
           edges := { w1.edges with n := i },

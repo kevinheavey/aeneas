@@ -704,9 +704,11 @@ let simplify_let_bindings_visitor (ctx : ctx) (def : fun_decl) =
                   };
               ty = _;
             },
-            x ) ->
+            x )
+        when monadic ->
           [%ldebug "Case: result"];
-          (* return/fail case *)
+          (* return/fail case. Without the bind, the result is a value: for
+             instance, a function item without parameters. *)
           if variant_id = result_ok_id then
             (* Return case - note that the simplification we just perform
                  might have unlocked the tuple simplification below *)

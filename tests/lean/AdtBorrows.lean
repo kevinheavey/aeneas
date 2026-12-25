@@ -358,9 +358,9 @@ def MutList.push
   let back :=
     fun ml =>
       let (x1, ml1) :=
-        match ml with
-        | MutList.Cons t ml2 => (t, ml2)
-        | _ => (x, self)
+        (match ml with
+         | MutList.Cons t ml2 => (t, ml2)
+         | _ => (x, self) : (T × (MutList T)))
       (ml1, x1)
   ok (MutList.Cons x self, back)
 

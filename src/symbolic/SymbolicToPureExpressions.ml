@@ -252,12 +252,15 @@ let backward_call_misses_inputs (func : texpr) (args : texpr list) (abs : V.abs)
     is, this backward function is the identity. We check this as follows:
     - [&mut T] is the type of one of the inputs, and [T] appears nowhere else
     - the only traits with methods that the function knows for [T] are [Fn],
-      [FnMut] and [FnOnce], which don't give it another value of type [T]
+      [FnMut] and [FnOnce], which don't give it another value of type [T], or
+      traits whose implementation leaves the borrows at their places (see
+      {!KeptBorrows})
 
     We ignore the functions without a body, because the models of the standard
     library may return this backward function. *)
 let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
-    (sg : T.fun_sig) (inst_sg : LlbcAst.inst_fun_sig) : T.RegionGroupId.Set.t =
+    (sg : T.fun_sig) (inst_sg : LlbcAst.inst_fun_sig)
+    (generics : T.generic_args) : T.RegionGroupId.Set.t =
   let occurrences (id : T.TypeVarId.id) (ty : T.ty) : int =
     let count = ref 0 in
     let visitor =
@@ -296,16 +299,24 @@ let compute_handed_back_region_groups (ctx : bs_ctx) (fid : T.FunDeclId.id)
                      trait.implied_clauses)
       in
       let only_called (id : T.TypeVarId.id) : bool =
-        List.for_all
-          (fun (clause : T.trait_param) ->
+        List.for_all2
+          (fun (clause : T.trait_param) (given : T.poly_trait_ref) ->
             let clause = clause.trait.binder_value in
+            let keeps_borrows () =
+              match given.binder_value.kind with
+              | TraitImpl impl ->
+                  KeptBorrows.implementation_keeps_borrows ctx.decls_ctx.crate
+                    ctx.type_ctx.type_infos impl.id
+              | _ -> false
+            in
             match clause.generics.types with
             | self :: types ->
                 List.for_all (fun ty -> occurrences id ty = 0) types
                 && (occurrences id self = 0
-                   || (self = TVar (Free id) && harmless clause.id))
+                   || self = TVar (Free id)
+                      && (harmless clause.id || keeps_borrows ()))
             | [] -> true)
-          decl.generics.trait_clauses
+          decl.generics.trait_clauses generics.trait_refs
       in
       let regions =
         List.fold_left2
@@ -582,7 +593,9 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
           let back_tys = compute_back_tys_with_info dsg in
           let handed_back =
             match fid with
-            | Fun fid -> compute_handed_back_region_groups ctx fid sg inst_sg
+            | Fun fid ->
+                compute_handed_back_region_groups ctx fid sg inst_sg
+                  call.generics
             | TraitMethod _ -> T.RegionGroupId.Set.empty
           in
           [%ltrace

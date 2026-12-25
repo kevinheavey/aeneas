@@ -86,6 +86,7 @@
   InterpStatements
   InterpUtils
   Invariants
+  KeptBorrows
   LeanKeywords
   LlbcAst
   LlbcAstUtils

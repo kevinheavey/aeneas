@@ -59,9 +59,10 @@ def cons
   let back :=
     fun l =>
       let (i, l1) :=
-        match l with
-        | List.Cons (LCell.mk i1 l2) => (i1, l2)
-        | _ => ((LCell.mk value next).value, (LCell.mk value next).next)
+        (match l with
+         | List.Cons (LCell.mk i1 l2) => (i1, l2)
+         | _ => ((LCell.mk value next).value, (LCell.mk value next).next) :
+          (Std.I32 × List))
       ((LCell.mk i l1).value, (LCell.mk i l1).next)
   ok (List.Cons (LCell.mk (LCell.mk value next).value
     (LCell.mk value next).next), back)

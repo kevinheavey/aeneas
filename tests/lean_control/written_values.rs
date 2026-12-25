@@ -737,4 +737,56 @@ pub mod flat {
         }
         decode(b"x%[bc]%y%[a]%[a", v);
     }
+    /// A trait which a structure with mutable borrows implements
+    pub fn sinks(v: &mut Vec<u64>) {
+        trait Sink {
+            fn put(&mut self, x: u64);
+            fn full(&mut self) -> bool;
+        }
+        struct Writer<'a> {
+            rows: &'a mut [u64],
+            next: usize,
+            sum: &'a mut u64,
+            last: Option<&'a mut u64>,
+        }
+        impl Writer<'_> {
+            fn add(&mut self, x: u64) {
+                *self.sum += x;
+            }
+        }
+        impl Sink for Writer<'_> {
+            fn put(&mut self, x: u64) {
+                self.rows[self.next] = x;
+                self.next += 1;
+                self.add(x);
+                if let Some(last) = &mut self.last {
+                    **last = x;
+                }
+            }
+            fn full(&mut self) -> bool {
+                self.add(1000);
+                self.next == self.rows.len()
+            }
+        }
+        fn fill<S: Sink>(sink: &mut S, xs: &[u64]) -> usize {
+            let mut n = 0;
+            for &x in xs {
+                if sink.full() {
+                    return n;
+                }
+                sink.put(x);
+                n += 1;
+            }
+            100
+        }
+        let (mut sum, mut last) = (0, 0);
+        let mut w = Writer { rows: &mut v[..4], next: 0, sum: &mut sum, last: Some(&mut last) };
+        let a = fill(&mut w, &[10, 20, 30]);
+        *w.sum += 5;
+        let b = fill(&mut w, &[40, 50]);
+        let next = w.next;
+        v.push(sum);
+        v.push(last);
+        v.push((a * 1000 + b * 10 + next) as u64);
+    }
 }
