@@ -156,7 +156,7 @@ class Generator:
             if c["s"] and "s.rows" in c["tables"] and "s.inner.xs" in c["slices"]:
                 kinds += ["method", "method", "method_row"]
         if self.iterators and depth < 3 and c["slices"]:
-            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value"] * 2
+            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value", "search", "lazy"] * 2
         if c["loop"]:
             kinds += ["leave"] * 2
         if depth > 0:
@@ -287,6 +287,32 @@ class Generator:
                 body += [self.write(less)] if r.random() < 0.5 else []
                 return self.nest("", [f"let {y}: Result<(), u64> = {one}.iter_mut().try_for_each(|{x}| {{", *[f"    {line}" for line in body],
                                       "    Ok(())", "});", f"if let Err(e) = {y} {{ {r.choice(c['nums'])} = e; }}"])
+            case "search":
+                less = self.scope(c, slices=rest, refs=refs + [x], loop=False)
+                writes = [self.write(less) for _ in range(r.randint(1, 2))]
+                method = r.choice(["any", "all", "find_map"])
+                last = self.cond(less)
+                if method == "find_map":
+                    last = f"if {last} {{ Some({self.expr(less)}) }} else {{ None }}"
+                elif r.random() < 0.5:
+                    writes.insert(1, f"if {self.cond(less)} {{ return {r.choice(['true', 'false'])}; }}")
+                then = f"if let Some(v) = {y} {{ {r.choice(c['nums'])} = v; }}" if method == "find_map" else f"if {y} {{ {self.write(c)} }}"
+                return self.nest("", [f"let {y} = {one}.iter_mut().{method}(|{x}| {{", *[f"    {line}" for line in writes], f"    {last}", "});", then])
+            case "lazy":
+                # The closure and the loop change different variables
+                num = r.choice(c["nums"])
+                less = self.scope(c, slices=[], tables=[], refs=["*" + y], index=[], nums=[num], loop=False)
+                nums = [n for n in c["nums"] if n != num] or ["7u64"]
+                change = f"{num} = {self.expr(less)} ^ **{y};"
+                if r.random() < 0.6:
+                    adapter = f"iter_mut().filter(|{y}| {{ {change} {self.cond(less)} }})"
+                    body = self.scope(c, slices=rest, refs=refs + [x], nums=nums, s=False, loop=True)
+                else:
+                    change = change.replace("**", "*")
+                    adapter = f"iter().map(|{y}| {{ {change} {num} & 7 }})"
+                    body = self.scope(c, slices=rest, nums=nums + [x], s=False, loop=True)
+                return self.nest(f"for {x if 'filter' in adapter else 'mut ' + x} in {one}.{adapter}",
+                                 self.body(body, depth) if len(nums) > 1 or nums != ["7u64"] else [])
             case "value":
                 label = self.fresh("'l")
                 less = self.scope(c, index=index + [i], loop=True)
