@@ -284,10 +284,10 @@ mutable borrows. They need the pinned Charon and the built Lean library.
   closures and loops that write through mutable borrows. `tests/lean_control/check.sh` runs it. Add a
   case for each new form that Aeneas accepts.
 - [`random_borrows.py`](tests/random_borrows.py) generates such functions. Without options it runs two
-  fixed seeds in one to two minutes. Before another project moves to a new version, run it for longer
+  fixed seeds in a few minutes. Before another project moves to a new version, run it for longer
   with new seeds, for example `tests/random_borrows.py --seeds 100-160`. It also reports how many
   functions are rejected, which is no failure. It covers slices, tables of slices, structures that
-  own or borrow them, closures, traits and loops, but neither `dyn` nor parallel iterators.
+  own or borrow them, closures, callbacks, options, nested iterators, traits and loops, but neither `dyn` nor parallel iterators.
 
 ## Project Structure
 

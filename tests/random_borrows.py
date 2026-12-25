@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare random functions that write through mutable borrows with their translations.
 
-    tests/random_borrows.py                       # two fixed seeds, about a minute
+    tests/random_borrows.py                       # two fixed seeds, a few minutes
     tests/random_borrows.py --seeds 100-160 --keep /tmp/random
 
 Generate small Rust functions, run them, evaluate their Lean translations on the same input, and
@@ -31,6 +31,8 @@ pub fn flip<'a>(x: &'a mut [u64], y: &'a mut [u64], c: bool) -> (&'a mut [u64], 
     if c { (x, y) } else { (y, x) }
 }
 pub fn each<F: FnMut(usize)>(n: usize, mut f: F) { for i in 0..n { f(i); } }
+pub fn each_item<F: FnMut(&mut u64)>(s: &mut [u64], mut f: F) { for x in s { f(x); } }
+pub fn until<F: FnMut(u64) -> Result<(), u64>>(s: &[u64], mut f: F) -> Result<(), u64> { for &x in s { f(x)?; } Ok(()) }
 pub fn row<'a>(t: &'a mut [&mut [u64]], i: usize) -> &'a mut [u64] { t[i] }
 pub trait Rows { fn set(&mut self, i: usize, j: usize, v: u64); }
 impl Rows for [&mut [u64]] { fn set(&mut self, i: usize, j: usize, v: u64) { self[i][j] = v; } }
@@ -64,10 +66,11 @@ INPUTS = [
 class Generator:
     """The context `c` has the names in scope: `slices` of 4 numbers, `tables` with 3 rows of them,
     `refs` to a number, `nums`, `index` below 4 and `rows` below 3. `loop` says whether a `break` is
-    possible, and `step` that a `continue` would skip the step of a `while`."""
+    possible, and `step` that a `continue` would skip the step of a `while`. With `iterators`, also use
+    nested iterators, callbacks and options."""
 
-    def __init__(self, rng):
-        self.rng, self.count = rng, 0
+    def __init__(self, rng, iterators=False):
+        self.rng, self.count, self.iterators = rng, 0, iterators
 
     def fresh(self, prefix):
         self.count += 1
@@ -152,6 +155,8 @@ class Generator:
                 kinds += ["row_call", "trait"]
             if c["s"] and "s.rows" in c["tables"] and "s.inner.xs" in c["slices"]:
                 kinds += ["method", "method", "method_row"]
+        if self.iterators and depth < 3 and c["slices"]:
+            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option"] * 2
         if c["loop"]:
             kinds += ["leave"] * 2
         if depth > 0:
@@ -235,6 +240,47 @@ class Generator:
             case "choose":
                 return self.nest("", [f"let {x} = if {self.cond(c)} {{ &mut {one}[..] }} else {{ &mut {other}[..] }};"]
                                  + self.body(c, depth, slices=both + [x]))
+            case "chunks":
+                size = r.randint(1, 3)
+                exact = r.random() < 0.5
+                chunk = f"{one}.{'chunks_exact_mut' if exact else 'chunks_mut'}({size})"
+                last = r.choice([f"{x}[0]", f"{x}[{size - 1}]" if exact else f"{x}[{x}.len() - 1]"])
+                inner = self.scope(c, slices=rest, index=index + [i], nums=c["nums"] + [last], loop=True)
+                return self.nest(f"for ({i}, {x}) in {chunk}.enumerate()", self.body(inner, depth))
+            case "zip_nested":
+                chosen = r.sample(c["slices"], r.randint(1, len(c["slices"])))
+                less, iterator, pattern = self.scope(c, slices=[s for s in c["slices"] if s not in chosen], loop=True), "", ""
+                for k, s in enumerate(chosen):
+                    name, mutable = f"{x}_{k}", r.random() < 0.7
+                    item = f"{s}.iter_mut()" if mutable else f"{s}.iter()"
+                    less = self.scope(less, refs=less["refs"] + [name]) if mutable else less
+                    iterator, pattern = (f"{iterator}.zip({item})", f"({pattern}, {name})") if k else (item, name)
+                if r.random() < 0.5:
+                    iterator, pattern, less = f"{iterator}.enumerate()", f"({i}, {pattern})", self.scope(less, index=index + [i])
+                return self.nest(f"for {pattern} in {iterator}", self.body(less, depth))
+            case "collect":
+                num = r.choice(c["nums"])
+                less = self.scope(c, slices=[], tables=[], s=False, loop=False, nums=[n for n in c["nums"] if n[0] != "s"] or ["7u64"])
+                change = [f"{num} = {self.expr(less)} ^ *{x};"] if r.random() < 0.6 else []
+                return self.nest("", [f"let {y}: Vec<u64> = {one}.iter().map(|{x}| {{", *[f"    {line}" for line in change],
+                                      f"    u64::wrapping_add({self.expr(less)}, *{x})", "}).collect();",
+                                      f"{r.choice(c['nums'])} = {y}[{r.randint(0, 3)}];"])
+            case "callback":
+                # A closure can't return from the function
+                less = self.scope(c, slices=rest, loop=False)
+                if r.random() < 0.5:
+                    less = self.scope(less, refs=refs + [x])
+                    return [f"each_item({arg(one)}, |{x}| {{", *[f"    {self.write(less)}" for _ in range(r.randint(1, 3))], "});"]
+                stop = f"if {self.cond(less)} {{ return Err({x}); }}"
+                return self.nest("", [f"let {y} = until(&{one}[..], |{x}| {{", f"    {stop}",
+                                      *[f"    {self.write(less)}" for _ in range(r.randint(1, 2))], "    Ok(())", "});",
+                                      f"if let Err(e) = {y} {{ {r.choice(c['nums'])} = e; }}"])
+            case "option":
+                less = self.scope(c, slices=rest + [x])
+                lines = [f"let mut {y} = if {self.cond(c)} {{ Some(&mut {one}[..]) }} else {{ None }};"]
+                for _ in range(r.randint(1, 2)):
+                    lines += self.nest(f"if let Some({x}) = {y}.as_deref_mut()", self.body(less, depth + 1))
+                return self.nest("", lines)
             case "pair":
                 inner = self.scope(c, slices=both, index=index + [i], loop=True)
                 return self.nest("", [f"let mut {x} = Pair {{ p: &mut {one}[..], q: &mut {other}[..], n: 0 }};"] + self.nest(
@@ -363,14 +409,14 @@ def results(text):
     return found
 
 
-def compare(seed, count, labels, home, env, lean, lean_path):
+def compare(seed, count, iterators, labels, home, env, lean, lean_path):
     """Return the numbers of equal and rejected functions, and the names of those that differ"""
     home.mkdir(parents=True, exist_ok=True)
 
     def call(*command, **options):
         return subprocess.run(command, cwd=home, env=env, capture_output=True, text=True, timeout=600, **options)
     source = home / "random_borrows.rs"
-    functions = {f"f{i}": Generator(random.Random(f"{seed}/{i}")).function(f"f{i}") for i in range(count)}
+    functions = {f"f{i}": Generator(random.Random(f"{seed}/{i}"), iterators).function(f"f{i}") for i in range(count)}
     # rustc rejects some of them
     while functions:
         source.write_text(HEAD + "".join(functions.values()))
@@ -448,11 +494,12 @@ def main():
     equal, rejected, failed = 0, 0, False
     with tempfile.TemporaryDirectory() as temporary:
         for seed in range(int(first), int(last or first) + 1):
-            for labels in (False, True):
-                home = (args.keep or Path(temporary)).resolve() / f"{seed}{'-labels' if labels else ''}"
-                same, none, different = compare(seed, args.count, labels, home, env, lean, lean_path)
+            for iterators, labels in ((False, False), (False, True), (True, False), (True, True)):
+                kind = " with iterators" * iterators + " with labels" * labels
+                home = (args.keep or Path(temporary)).resolve() / f"{seed}{kind.replace(' with ', '-')}"
+                same, none, different = compare(seed, args.count, iterators, labels, home, env, lean, lean_path)
                 equal, rejected, failed = equal + same, rejected + none, failed or bool(different)
-                print(f"seed {seed}{' with labels' if labels else ''}: {same} equal, {none} rejected"
+                print(f"seed {seed}{kind}: {same} equal, {none} rejected"
                       + (f", DIFFERENT: {' '.join(different)}" if different else ""), flush=True)
                 if different and not args.keep:
                     print((home / "random_borrows.rs").read_text())
