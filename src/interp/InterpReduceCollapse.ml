@@ -144,13 +144,16 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
         else super#visit_ASharedLoan env pm bid sv child
 
       (* The same for a symbolic value. Only do it for a value of one of the
-         joined contexts, because its marker can't stay. *)
+         joined contexts, because its marker can't stay. Only the regions of the
+         abstraction matter: in [Entry<'a, &'b K, V>], ['b] only has shared
+         borrows, though ['a] has a mutable one. *)
       method! visit_ASymbolic env pm aproj =
         match aproj with
         | AProjLoans { proj; consumed = []; borrows = [] }
           when pm <> PNone
                && (not
-                     (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
+                     (ty_has_mut_borrow_for_region_in_set
+                        ctx.type_ctx.type_infos env proj.proj_ty))
                && (not (InterpBorrows.concrete_symbolic_in_ctx ctx proj.sv_id))
                && lookup_intersecting_aproj_borrows_opt span true env proj ctx
                   = None ->

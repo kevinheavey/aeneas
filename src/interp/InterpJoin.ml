@@ -414,6 +414,48 @@ let flatten_like_source (src_ctx : eval_ctx) (ctx : eval_ctx) : eval_ctx =
   in
   ctx_map_abs update ctx
 
+(** Destructure the new abstractions with projections of which a part was given
+    back already.
+
+    For instance, the call [m.entry((name, k))], where [name : &'a [u8]], has an
+    abstraction for ['a]. When the entry ends, this abstraction gets back the
+    shared borrows inside the entry, below the projection of its loans. They
+    stand on their own, as everywhere where we destructure abstractions, and
+    reducing the context needs them separate. *)
+let destructure_returned_projections (span : Meta.span) ~(recoverable : bool)
+    (fresh_abs_kind : abs_kind) (fixed_aids : AbsId.Set.t) (ctx : eval_ctx) :
+    eval_ctx =
+  let visitor =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+
+      method! visit_ASymbolic env pm proj =
+        match proj with
+        | AProjLoans { consumed = _ :: _; _ }
+        | AProjLoans { borrows = _ :: _; _ }
+        | AProjBorrows { loans = _ :: _; _ } -> raise Utils.Found
+        | _ -> super#visit_ASymbolic env pm proj
+    end
+  in
+  let partly_returned (abs : abs) : bool =
+    try
+      visitor#visit_abs () { abs with cont = None };
+      false
+    with Utils.Found -> true
+  in
+  ctx_map_abs
+    (fun abs ->
+      if
+        abs.can_end
+        && (not (AbsId.Set.mem abs.abs_id fixed_aids))
+        && partly_returned abs
+      then
+        destructure_abs ~recoverable span fresh_abs_kind ~can_end:true
+          ~destructure_shared_values:true ctx abs
+      else abs)
+    ctx
+
 (** Identify regions of [ctx] if the corresponding regions of [src_ctx] are the
     same.
 
@@ -2077,6 +2119,11 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
 
   (* The fixed point may have destructured an abstraction of the target *)
   let tgt_ctx = flatten_like_source src_ctx tgt_ctx in
+
+  let tgt_ctx =
+    destructure_returned_projections span ~recoverable fresh_abs_kind fixed_aids
+      tgt_ctx
+  in
 
   (* Removed the ended shared loans and destructure the shared loans.
      We destructure the shared loans in the abstractions which appear in
