@@ -14962,11 +14962,283 @@ let resolve_lifetime_assoc_types (crate : crate) : crate =
     { crate with fun_decls = FunDecls.map update crate.fun_decls })
   else crate
 
+(** Recover [Box::new] from the code of [vec![a, b]] in MIR from a dependency.
+    Charon only recognizes the code before optimizations:
+
+    {[
+      b = Box::<[T; 2]>::new_uninit();
+      ( *b ).value.0 = [a, b];
+      b' = move b;
+      x = Box::assume_init(move b')
+
+        ~~>
+
+      tmp = [a, b];
+      x = Box::new(move tmp)
+    ]}
+
+    We only do this if this is all that uses the box, besides the cleanups. The
+    box is allocated later, which nobody can see: we don't model the failure of
+    allocations. *)
+let recover_vec_boxes (crate : crate) : crate =
+  let find name =
+    let pattern = NameMatcher.parse_pattern ("alloc::boxed::" ^ name) in
+    List.find_opt
+      (fun (d : fun_decl) ->
+        ExtractName.match_name crate pattern d.item_meta.name)
+      (FunDecls.values crate.fun_decls)
+  in
+  match
+    ( find "{alloc::boxed::Box<@T>}::new_uninit",
+      find
+        "{alloc::boxed::Box<core::mem::maybe_uninit::MaybeUninit<@T>>}::assume_init"
+    )
+  with
+  | ( Some
+        ({
+           generics = { types = [ param ]; trait_clauses = []; regions = []; _ };
+           signature =
+             { output = TAdt { generics = { types = [ _ ]; _ }; _ }; _ };
+           _;
+         } as new_uninit),
+      Some assume_init ) ->
+      let exception Unsupported in
+      let callers = ref [] in
+      let new_, declared =
+        match find "{alloc::boxed::Box<@T>}::new" with
+        | Some d -> (d, FunDeclId.TreeMap.empty)
+        | None ->
+            let elem = TVar (Free param.index) in
+            let output =
+              match new_uninit.signature.output with
+              | TAdt r ->
+                  TAdt
+                    { r with generics = { r.generics with types = [ elem ] } }
+              | ty -> ty
+            in
+            let name =
+              match List.rev new_uninit.item_meta.name with
+              | PeIdent (_, d) :: parent ->
+                  List.rev (PeIdent ("new", d) :: parent)
+              | name -> List.rev name
+            in
+            let def_id =
+              FunDeclId.of_int
+                (List.fold_left
+                   (fun n (id, _) -> max n (FunDeclId.to_int id + 1))
+                   0
+                   (FunDeclId.Map.bindings crate.fun_decls))
+            in
+            let d =
+              {
+                new_uninit with
+                def_id;
+                item_meta =
+                  { new_uninit.item_meta with name; diagnostic_item = None };
+                signature =
+                  { new_uninit.signature with inputs = [ elem ]; output };
+              }
+            in
+            (d, FunDeclId.TreeMap.singleton def_id d)
+      in
+      let is_call (d : fun_decl) (call : call) =
+        match call.func with
+        | FnOpRegular { kind = Fun id; _ } -> id = d.def_id
+        | _ -> false
+      in
+      let update_body (body : expr_body) : expr_body option =
+        (* Statements that mention each local, without the cleanups *)
+        let uses = Hashtbl.create 16 in
+        (* Where the boxes come from *)
+        let boxes = ref [] in
+        let moves = Hashtbl.create 16 in
+        let writes = Hashtbl.create 16 in
+        let inits = Hashtbl.create 16 in
+        let written (p : place) : local_id option =
+          match p.kind with
+          | PlaceProjection
+              ( {
+                  kind =
+                    PlaceProjection
+                      ( {
+                          kind =
+                            PlaceProjection ({ kind = PlaceLocal b; _ }, Deref);
+                          _;
+                        },
+                        Field (_, value) );
+                  _;
+                },
+                Field (_, inner) )
+            when FieldId.to_int value = 1 && FieldId.to_int inner = 0 -> Some b
+          | _ -> None
+        in
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+            method! visit_Drop _ _ _ _ _ = ()
+            method! visit_StorageLive _ _ = ()
+            method! visit_StorageDead _ _ = ()
+
+            method! visit_Call env call dest _ =
+              super#visit_call env call;
+              super#visit_place env dest
+
+            method! visit_local_id _ id =
+              Hashtbl.replace uses id
+                (1 + Option.value ~default:0 (Hashtbl.find_opt uses id))
+
+            method! visit_statement env st =
+              (match st.kind with
+              | Call (call, { kind = PlaceLocal b; _ }, _)
+                when is_call new_uninit call -> boxes := (b, call) :: !boxes
+              | Call
+                  ( ({ args = [ Move { kind = PlaceLocal b; _ } ]; _ } as call),
+                    _,
+                    _ )
+                when is_call assume_init call -> Hashtbl.add inits b ()
+              | Assign
+                  ( { kind = PlaceLocal b'; _ },
+                    Use (Move { kind = PlaceLocal b; _ }, _) ) ->
+                  Hashtbl.add moves b b'
+              | Assign (p, _) ->
+                  Option.iter (fun b -> Hashtbl.add writes b ()) (written p)
+              | _ -> ());
+              super#visit_statement env st
+          end
+        in
+        visitor#visit_block () body.body;
+        let num_locals = ref (List.length body.locals.locals) in
+        let extra = ref [] in
+        (* For the names of a box: the variable for its value *)
+        let values = ref LocalId.Map.empty in
+        let add (b, (call : call)) =
+          let rec chain names written b =
+            let n = List.length (Hashtbl.find_all writes b) in
+            let next =
+              match (Hashtbl.find_all moves b, Hashtbl.find_all inits b) with
+              | [ b' ], [] -> Some b'
+              | [], [ () ] -> None
+              | _ -> raise Unsupported
+            in
+            if Hashtbl.find_opt uses b <> Some (2 + n) || List.mem b names then
+              raise Unsupported;
+            let names, written = (b :: names, written + n) in
+            match next with
+            | Some b -> chain names written b
+            | None -> if written = 1 then names else raise Unsupported
+          in
+          match chain [] 0 b with
+          | exception Unsupported -> ()
+          | names ->
+              let ty =
+                match call.func with
+                | FnOpRegular { generics = { types = [ ty ]; _ }; _ } -> ty
+                | _ -> [%craise] body.span "Unreachable"
+              in
+              let index = LocalId.of_int !num_locals in
+              incr num_locals;
+              let l = List.nth body.locals.locals (LocalId.to_int b) in
+              extra := { l with index; local_ty = ty; name = None } :: !extra;
+              let p = { kind = PlaceLocal index; ty } in
+              List.iter (fun b -> values := LocalId.Map.add b p !values) names
+        in
+        List.iter add !boxes;
+        if !extra = [] then None
+        else
+          let value (p : place) =
+            match p.kind with
+            | PlaceLocal b -> LocalId.Map.find_opt b !values
+            | _ -> None
+          in
+          let visitor =
+            object (self)
+              inherit [_] map_statement
+
+              method! visit_block env block =
+                let update (st : statement) =
+                  match st.kind with
+                  | Call (_, b, _) when value b <> None -> []
+                  | Assign (b, _) when value b <> None -> []
+                  | Drop (b, _, _, _) when value b <> None -> []
+                  | Assign (p, rv) -> (
+                      match
+                        Option.bind (written p) (fun b ->
+                            LocalId.Map.find_opt b !values)
+                      with
+                      | Some value -> [ { st with kind = Assign (value, rv) } ]
+                      | None -> [ self#visit_statement env st ])
+                  | Call (({ args = [ Move b ]; _ } as call), dest, unwind)
+                    when value b <> None ->
+                      let value = Option.get (value b) in
+                      let func =
+                        FnOpRegular
+                          {
+                            kind = Fun new_.def_id;
+                            generics =
+                              { empty_generic_args with types = [ value.ty ] };
+                          }
+                      in
+                      let call = { call with func; args = [ Move value ] } in
+                      [ { st with kind = Call (call, dest, unwind) } ]
+                  | _ -> [ self#visit_statement env st ]
+                in
+                {
+                  block with
+                  statements = List.concat_map update block.statements;
+                }
+            end
+          in
+          let locals =
+            List.map
+              (fun (l : local) ->
+                if LocalId.Map.mem l.index !values then
+                  { l with local_ty = mk_unit_ty }
+                else l)
+              body.locals.locals
+          in
+          Some
+            {
+              body with
+              body = visitor#visit_block () body.body;
+              locals = { body.locals with locals = locals @ List.rev !extra };
+            }
+      in
+      let fun_decls =
+        FunDecls.map
+          (fun (f : fun_decl) ->
+            match f.body with
+            | StructuredBody body -> (
+                match update_body body with
+                | Some body ->
+                    callers := f.def_id :: !callers;
+                    { f with body = StructuredBody body }
+                | None -> f)
+            | _ -> f)
+          crate.fun_decls
+      in
+      if !callers = [] then crate
+      else
+        let used = FunDeclId.TreeSet.singleton new_.def_id in
+        let is_old = function
+          | IdFun id -> id = new_uninit.def_id || id = assume_init.def_id
+          | _ -> false
+        in
+        let crate =
+          { crate with fun_decls }
+          |> add_declared_methods used declared
+          |> reorder_new_callees
+               (FunDeclId.TreeMap.of_list
+                  (List.map (fun id -> (id, [ IdFun new_.def_id ])) !callers))
+        in
+        if is_item_used crate is_old then crate else remove_items crate is_old
+  | _ -> crate
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate =
     TypesUtils.erase_fn_types_regions_visitor#visit_crate false crate
   in
+  let crate = recover_vec_boxes crate in
   let crate = recover_lifted_regions crate in
   let crate = desugar_array_indexing crate in
   let crate = normalize_closed_function_items crate in
