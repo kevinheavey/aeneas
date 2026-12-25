@@ -30,10 +30,10 @@ let log = Logging.join_log
     Of course, the context can still use the plain values which come from the
     expansion ([s1] and [s2] above).
 
-    We give up (i.e., return [ctx]) if there remains a use of a borrow, or of a
+    We give up (i.e., return [None]) if there remains a use of a borrow, or of a
     symbolic value containing borrows, introduced by an expansion. *)
-let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
-    : eval_ctx =
+let undo_shared_expansions_aux (span : Meta.span) (ctx0 : eval_ctx)
+    (ctx : eval_ctx) : eval_ctx option =
   let exception Mismatch in
   let check b = if not b then raise Mismatch in
   let infos = ctx.type_ctx.type_infos in
@@ -142,8 +142,37 @@ let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
   if
     BorrowId.Set.disjoint fresh_blids ids.blids
     && SymbolicValueId.Set.disjoint fresh_sids ids.sids
-  then ctx'
-  else ctx
+  then Some ctx'
+  else None
+
+(** See {!undo_shared_expansions_aux}.
+
+    If a use remains, it may be what a finished call or a dropped variable of
+    the branch holds:
+    {[
+      match o { Some(x) => x.len(), None => 7 }   (o : &Option<&[u32]>)
+    ]}
+    Then remove those first: ending shared borrows gives nothing back. *)
+let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
+    : eval_ctx =
+  match undo_shared_expansions_aux span ctx0 ctx with
+  | Some ctx -> ctx
+  | None ->
+      let shared (v : tvalue) =
+        (not (tvalue_has_loans v))
+        && not (value_has_mut_borrows (Some span) ctx v.value)
+      in
+      let env =
+        List.filter
+          (function
+            | EBinding (BDummy _, v) -> not (shared v)
+            | _ -> true)
+          ctx.env
+      in
+      let ctx' =
+        drop_unused_shared_loans ~keep:(ctx_get_abs_ids ctx0) { ctx with env }
+      in
+      Option.value ~default:ctx (undo_shared_expansions_aux span ctx0 ctx')
 
 (** Undo, in the context at the end of a branch, the copies of symbolic values
     which only contain shared borrows.

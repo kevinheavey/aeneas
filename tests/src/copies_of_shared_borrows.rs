@@ -76,3 +76,55 @@ pub fn last_mode(args: &[&str], separate_value: impl Fn(&str) -> bool) -> usize 
     }
     mode
 }
+
+/// Only one branch expands the option. What still borrows from it at the end of
+/// that branch is a finished call and the dropped variable of the pattern.
+pub fn length(words: &Option<&[u32]>) -> usize {
+    let n = match words {
+        Some(w) => w.len(),
+        None => 7,
+    };
+    n + 1
+}
+
+pub struct Classes<'a, 'b> {
+    pub left: &'a [u32],
+    pub right: &'b [u32],
+}
+
+impl Classes<'_, '_> {
+    pub fn section(&self, out: &mut Vec<u32>, k: u32) -> usize {
+        out.push(k);
+        self.left.len() + self.right.len()
+    }
+}
+
+fn other(out: &mut Vec<u32>, k: u32) -> usize {
+    out.push(k);
+    out.len()
+}
+
+/// The same with two lifetimes, guards, and a closure around it.
+pub fn assign(classes: Option<Classes<'_, '_>>, keys: &[u32], lld: bool, relocatable: bool) -> usize {
+    let mut out = Vec::new();
+    let mut n = 0;
+    let mut assign = |k: u32| {
+        let index = if relocatable {
+            1
+        } else {
+            match &classes {
+                Some(classes) => classes.section(&mut out, k),
+                None if !lld => other(&mut out, k),
+                None => {
+                    let half = k / 2;
+                    other(&mut out, half) + half as usize
+                }
+            }
+        };
+        n += index;
+    };
+    for &k in keys {
+        assign(k);
+    }
+    n
+}

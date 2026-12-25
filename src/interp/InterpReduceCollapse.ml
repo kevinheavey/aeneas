@@ -88,7 +88,7 @@ let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :
   let shared ty = not (ty_has_mut_borrows ctx.type_ctx.type_infos ty) in
   let rec unused (av : tavalue) : bool =
     match av.value with
-    | AIgnored _ | ABorrow (ASharedBorrow _) -> true
+    | AIgnored _ | ABorrow (ASharedBorrow _ | AProjSharedBorrow _) -> true
     | AAdt { fields; _ } -> List.for_all unused fields
     | ALoan (ASharedLoan (_, id, sv, child)) ->
         (not (BorrowId.Set.mem id !bids)) && shared sv.ty && unused child

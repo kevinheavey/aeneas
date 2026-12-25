@@ -438,4 +438,111 @@ def last_mode
     last_mode_loop coreopsfunctionFnT0TupleShared0StrBoolInst iter
       separate_value last 0#usize false
 
+/-- [copies_of_shared_borrows::length]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 82:0-88:1
+    Visibility: public -/
+def length (words : Option (Slice Std.U32)) : Result Std.Usize := do
+  let n ← match words with
+            | none => ok 7#usize
+            | some w => ok (Slice.len w)
+  n + 1#usize
+
+/-- [copies_of_shared_borrows::Classes]
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 90:0-93:1
+    Visibility: public -/
+structure Classes where
+  left : Slice Std.U32
+  right : Slice Std.U32
+
+/-- [copies_of_shared_borrows::{copies_of_shared_borrows::Classes<'_0, '_1>}::section]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 96:4-99:5
+    Visibility: public -/
+def Classes.section
+  (self : Classes) (out : alloc.vec.Vec Std.U32) (k : Std.U32) :
+  Result (Std.Usize × (alloc.vec.Vec Std.U32))
+  := do
+  let out1 ← alloc.vec.Vec.push out k
+  let i := Slice.len self.left
+  let i1 := Slice.len self.right
+  let i2 ← i + i1
+  ok (i2, out1)
+
+/-- [copies_of_shared_borrows::other]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 102:0-105:1 -/
+def other
+  (out : alloc.vec.Vec Std.U32) (k : Std.U32) :
+  Result (Std.Usize × (alloc.vec.Vec Std.U32))
+  := do
+  let out1 ← alloc.vec.Vec.push out k
+  let i := alloc.vec.Vec.len out1
+  ok (i, out1)
+
+/-- [copies_of_shared_borrows::assign]: loop body 0:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 126:4-128:5
+    Visibility: public -/
+@[rust_loop_body]
+def assign_loop.body
+  (lld : Bool) (relocatable : Bool) (iter : core.slice.iter.Iter Std.U32)
+  (classes : Option Classes) (out : alloc.vec.Vec Std.U32) (n : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Option Classes) ×
+    (alloc.vec.Vec Std.U32) × Std.Usize) Std.Usize)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done n)
+  | some k =>
+    let (classes1, out1, iter2, index) ←
+      if relocatable
+      then ok (classes, out, iter1, 1#usize)
+      else
+        match classes with
+        | none =>
+          do
+          let (v, i) ←
+            if lld
+            then
+              do
+              let half ← k / 2#u32
+              let (i1, out2) ← other out half
+              let i2 ← lift (UScalar.cast .Usize half)
+              let index1 ← i1 + i2
+              ok (out2, index1)
+            else do
+                 let (index1, out2) ← other out k
+                 ok (out2, index1)
+          ok (none, v, iter1, i)
+        | some c =>
+          do
+          let (index1, out2) ← Classes.section c out k
+          ok (classes, out2, iter1, index1)
+    let n1 ← n + index
+    ok (cont (iter2, classes1, out1, n1))
+
+/-- [copies_of_shared_borrows::assign]: loop 0:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 126:4-128:5
+    Visibility: public -/
+@[rust_loop]
+def assign_loop
+  (iter : core.slice.iter.Iter Std.U32) (classes : Option Classes) (lld : Bool)
+  (relocatable : Bool) (out : alloc.vec.Vec Std.U32) (n : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (iter1, classes1, out1, n1) => assign_loop.body lld relocatable iter1
+      classes1 out1 n1)
+    (iter, classes, out, n)
+
+/-- [copies_of_shared_borrows::assign]:
+    Source: 'tests/src/copies_of_shared_borrows.rs', lines 108:0-130:1
+    Visibility: public -/
+def assign
+  (classes : Option Classes) (keys : Slice Std.U32) (lld : Bool)
+  (relocatable : Bool) :
+  Result Std.Usize
+  := do
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      keys
+  assign_loop iter classes lld relocatable (alloc.vec.Vec.new Std.U32) 0#usize
+
 end copies_of_shared_borrows
