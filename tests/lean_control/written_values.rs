@@ -962,4 +962,41 @@ pub mod flat {
             });
         }
     }
+    /// A structure of which one branch moves a field out
+    pub fn partly_moved(v: &mut Vec<u64>) {
+        struct Written {
+            rows: Vec<u64>,
+            slots: Vec<u64>,
+        }
+        fn collect(results: Vec<Written>, header: u64) -> (Vec<u64>, u64) {
+            let mut table = Vec::new();
+            let mut sum = 0;
+            for written in results {
+                if written.slots.len() as u64 > header {
+                    table.extend(written.rows);
+                }
+                for slot in written.slots {
+                    sum = sum * 10 + slot;
+                }
+            }
+            (table, sum)
+        }
+        for header in 0..3 {
+            let mut results = Vec::new();
+            for i in 0..3u64 {
+                let mut rows = Vec::new();
+                rows.push(i + 20);
+                let mut slots = Vec::new();
+                for j in 0..i {
+                    slots.push(j + 1);
+                }
+                results.push(Written { rows, slots });
+            }
+            let (table, sum) = collect(results, header);
+            for x in table {
+                v.push(x);
+            }
+            v.push(sum);
+        }
+    }
 }

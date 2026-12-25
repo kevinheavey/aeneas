@@ -70,6 +70,7 @@ fn main() {
     run_flat("after_exits", flat::after_exits);
     run_flat("outer_items", flat::outer_items);
     run_flat("branches_in_loops", flat::branches_in_loops);
+    run_flat("partly_moved", flat::partly_moved);
     std::panic::set_hook(Box::new(|_| ()));
     assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
     println!("flat.no_width failed");

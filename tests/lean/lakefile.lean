@@ -264,3 +264,4 @@ package «tests» {}
 @[default_target] lean_lib OptionsOfMutBorrows
 @[default_target] lean_lib BorrowsInsideMutBorrows
 @[default_target] lean_lib LoopsAfterPartlyEnded
+@[default_target] lean_lib PartlyMoved

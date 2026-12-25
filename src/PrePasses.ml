@@ -2697,6 +2697,231 @@ let end_references_after_loops (_ : crate) (f : fun_decl) : fun_decl =
       { f with body = StructuredBody { body with body = block } }
   | _ -> f
 
+(** Split a structure or a tuple into a variable for each field, if only some of
+    the branches of a switch move a field out of it, and if other fields are
+    used afterwards:
+    {[
+      w = result?;                            w = result?;
+      if a { v = move w.0 }                   w0 = move w.0; w1 = move w.1;
+      n = move w.1                    ~~>     if a { v = move w0 }
+                                              n = move w1
+    ]}
+
+    When we join the branches, we would otherwise lose the whole value: one
+    branch knows all of it, and the other one only a part.
+
+    Moving a value has no effect at runtime. We only do this for variables that
+    nothing uses as a whole after we assigned them. Their type can't implement
+    [Drop], because Rust doesn't allow to move a field out of such a value. *)
+let split_moved_structures (crate : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      (* What a statement moves out of the field of a local *)
+      let moved_fields (st : statement) : LocalId.Set.t =
+        let ids = ref LocalId.Set.empty in
+        let rec base (p : place) =
+          match p.kind with
+          | PlaceProjection ({ kind = PlaceLocal id; _ }, Field (None, _)) ->
+              ids := LocalId.Set.add id !ids
+          | PlaceProjection (p, Field (None, _)) -> base p
+          | _ -> ()
+        in
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_Move env p =
+              base p;
+              super#visit_Move env p
+          end
+        in
+        visitor#visit_statement () st;
+        !ids
+      in
+      let uses (st : statement) : LocalId.Set.t =
+        let ids = ref LocalId.Set.empty in
+        let visitor =
+          object
+            inherit [_] iter_statement
+            method! visit_StorageLive _ _ = ()
+            method! visit_StorageDead _ _ = ()
+            method! visit_Borrowck _ _ = ()
+            method! visit_Drop _ _ _ _ _ = ()
+            method! visit_local_id _ id = ids := LocalId.Set.add id !ids
+          end
+        in
+        visitor#visit_statement () st;
+        !ids
+      in
+      let found = ref LocalId.Set.empty in
+      let rec find (after : LocalId.Set.t) (b : block) : unit =
+        ignore
+          (List.fold_right
+             (fun (st : statement) after ->
+               (match st.kind with
+               | Switch (_, bs) ->
+                   found :=
+                     LocalId.Set.union !found
+                       (LocalId.Set.inter (moved_fields st) after);
+                   List.iter (find after) bs
+               | Loop b -> find after b
+               | _ -> ());
+               LocalId.Set.union after (uses st))
+             b.statements after)
+      in
+      find LocalId.Set.empty body.body;
+      (* The types of the fields *)
+      let fields_of (ty : ty) : ty list option =
+        match ty with
+        | TAdt { builtin = Some TTuple; generics; _ } -> Some generics.types
+        | TAdt ({ builtin = None; _ } as r) -> (
+            match TypeDecls.find_opt r.id crate.type_decls with
+            | Some ({ kind = Struct fields; _ } as d) ->
+                let subst =
+                  Charon.Substitute.make_subst_from_generics d.generics
+                    r.generics Self
+                in
+                Some
+                  (List.map
+                     (fun (f : field) ->
+                       Charon.Substitute.ty_substitute subst f.field_ty)
+                     fields)
+            | _ -> None)
+        | _ -> None
+      in
+      (* Remove the locals that something uses as a whole *)
+      let used_whole = ref LocalId.Set.empty in
+      let visitor =
+        object (self)
+          inherit [_] iter_statement as super
+          method! visit_StorageLive _ _ = ()
+          method! visit_StorageDead _ _ = ()
+          method! visit_Borrowck _ _ = ()
+
+          method! visit_Drop env p f k u =
+            match p.kind with
+            | PlaceLocal _ -> self#visit_block env u
+            | _ -> super#visit_Drop env p f k u
+
+          method! visit_Assign env p rv =
+            (match p.kind with
+            | PlaceLocal _ -> ()
+            | _ -> self#visit_place env p);
+            self#visit_rvalue env rv
+
+          method! visit_Call env call p u =
+            self#visit_call env call;
+            (match p.kind with
+            | PlaceLocal _ -> ()
+            | _ -> self#visit_place env p);
+            self#visit_block env u
+
+          method! visit_place env p =
+            match p.kind with
+            | PlaceProjection ({ kind = PlaceLocal _; _ }, Field (None, _)) ->
+                ()
+            | _ -> super#visit_place env p
+
+          method! visit_local_id _ id =
+            used_whole := LocalId.Set.add id !used_whole
+        end
+      in
+      if LocalId.Set.is_empty !found then f
+      else (
+        visitor#visit_block () body.body;
+        let extra = ref [] in
+        let _, fresh_id =
+          LocalId.mk_stateful_generator_starting_at_id
+            (LocalId.of_int (List.length body.locals.locals))
+        in
+        let split =
+          List.filter_map
+            (fun (var : local) ->
+              if
+                LocalId.to_int var.index > body.locals.arg_count
+                && LocalId.Set.mem var.index !found
+                && not (LocalId.Set.mem var.index !used_whole)
+              then
+                Option.map
+                  (fun tys ->
+                    let fields =
+                      List.map
+                        (fun ty : place ->
+                          let index = fresh_id () in
+                          extra :=
+                            { var with index; local_ty = ty; name = None }
+                            :: !extra;
+                          { kind = PlaceLocal index; ty })
+                        tys
+                    in
+                    (var.index, fields))
+                  (fields_of var.local_ty)
+              else None)
+            body.locals.locals
+          |> LocalId.Map.of_list
+        in
+        let fields id = LocalId.Map.find_opt id split in
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_place env p =
+              match p.kind with
+              | PlaceProjection ({ kind = PlaceLocal id; _ }, Field (None, fid))
+                -> (
+                  match fields id with
+                  | Some fields -> List.nth fields (FieldId.to_int fid)
+                  | None -> super#visit_place env p)
+              | _ -> super#visit_place env p
+
+            method! visit_block env b =
+              let b = super#visit_block env b in
+              let update (st : statement) =
+                let mk kind : statement =
+                  { st with kind; comments_before = [] }
+                in
+                match st.kind with
+                | Assign (({ kind = PlaceLocal id; _ } as p), _)
+                | Call (_, ({ kind = PlaceLocal id; _ } as p), _) -> (
+                    match fields id with
+                    | None -> [ st ]
+                    | Some fields ->
+                        st
+                        :: List.mapi
+                             (fun i (field : place) ->
+                               let source : place =
+                                 {
+                                   kind =
+                                     PlaceProjection
+                                       (p, Field (None, FieldId.of_int i));
+                                   ty = field.ty;
+                                 }
+                               in
+                               mk (Assign (field, Use (Move source, NoRetag))))
+                             fields)
+                | StorageDead id -> (
+                    match fields id with
+                    | None -> [ st ]
+                    | Some fields ->
+                        List.filter_map
+                          (fun (field : place) ->
+                            match field.kind with
+                            | PlaceLocal id -> Some (mk (StorageDead id))
+                            | _ -> None)
+                          fields
+                        @ [ st ])
+                | _ -> [ st ]
+              in
+              { b with statements = List.concat_map update b.statements }
+          end
+        in
+        let block = visitor#visit_block () body.body in
+        let locals =
+          { body.locals with locals = body.locals.locals @ List.rev !extra }
+        in
+        { f with body = StructuredBody { body with body = block; locals } })
+  | _ -> f
+
 (** How a path of the body of a label ends: see {!guard_label_exits} *)
 type label_exit =
   | Falls  (** Reaches the end of the block *)
@@ -12213,6 +12438,7 @@ let apply_passes (crate : crate) : crate =
       ("distribute_loop_cleanup", distribute_loop_cleanup);
       ("end_references_after_loops", end_references_after_loops);
       ("remove_useless_joins", remove_useless_joins);
+      ("split_moved_structures", split_moved_structures);
       ("end_temporaries", end_temporaries);
       ("end_before_loops", end_before_loops);
       ( "remove_shallow_borrows_storage_live_dead",

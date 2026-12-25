@@ -71,4 +71,5 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "after_exits" written_values.flat.after_exits
 #eval runFlat "outer_items" written_values.flat.outer_items
 #eval runFlat "branches_in_loops" written_values.flat.branches_in_loops
+#eval runFlat "partly_moved" written_values.flat.partly_moved
 #eval runFlat "no_width" written_values.flat.no_width
