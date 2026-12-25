@@ -572,4 +572,123 @@ pub mod flat {
             v[left] = twice[left + 1];
         }
     }
+    /// Closures which generic functions call
+    pub fn passed_on(v: &mut Vec<u64>) {
+        fn visit(xs: &[u64], start: usize, f: &mut impl FnMut(usize, u64) -> bool) -> usize {
+            let mut i = start;
+            while i < xs.len() {
+                if !f(i, xs[i]) {
+                    return i;
+                }
+                i += 1;
+            }
+            100
+        }
+        fn scan(xs: &[u64], mut f: impl FnMut(usize, u64) -> bool) -> (usize, usize) {
+            let a = visit(xs, 2, &mut f);
+            (a, visit(xs, 0, &mut f))
+        }
+        let (mut last, mut sum) = (10, 0);
+        let (a, b) = scan(v, |i, x| {
+            last = i as u64;
+            sum += x;
+            sum != 15
+        });
+        v.push(last);
+        v.push(sum);
+        v.push(a as u64);
+        v.push(b as u64);
+    }
+    pub fn two_passed(v: &mut Vec<u64>) {
+        fn both(xs: &mut [u64], mut f: impl FnMut(&mut u64), mut g: impl FnMut(u64) -> u64) {
+            for x in xs.iter_mut() {
+                f(x);
+                *x += g(*x);
+            }
+            f(&mut xs[0]);
+        }
+        let (mut n, mut m) = (0, 1);
+        both(
+            v,
+            |x| {
+                n += 1;
+                *x += 10 * n;
+            },
+            |x| {
+                m += x;
+                m
+            },
+        );
+        v.push(n);
+        v.push(m);
+    }
+    /// The function returns a borrow, and the caller writes through it
+    pub fn passed_slot(v: &mut Vec<u64>) {
+        fn slot(rows: &mut [u64], mut f: impl FnMut(&u64) -> bool) -> Option<&mut u64> {
+            for r in rows {
+                if f(r) {
+                    return Some(r);
+                }
+            }
+            None
+        }
+        let mut n = 0;
+        if let Some(r) = slot(v, |x| {
+            n += 1;
+            *x == 4
+        }) {
+            *r = 50;
+        }
+        v.push(n);
+        let mut m = 0;
+        if let Some(r) = slot(v, |x| {
+            m += 1;
+            *x == 77
+        }) {
+            *r = 60;
+        }
+        v.push(m);
+    }
+    pub fn passed_borrow(v: &mut Vec<u64>) {
+        fn until(xs: &[u64], mut f: impl FnMut(u64) -> Option<u64>) -> Option<u64> {
+            let mut all = 0;
+            for &x in xs {
+                all += f(x)?;
+            }
+            Some(all)
+        }
+        fn thrice(xs: &[u64], mut f: impl FnMut(u64) -> Option<u64>) -> u64 {
+            let a = until(xs, &mut f).unwrap_or(7);
+            let b = until(&xs[1..], |x| f(x + 1)).unwrap_or(8);
+            a * 100 + b
+        }
+        let mut n = 0;
+        let mut add = |x: u64| {
+            if x == 6 {
+                return None;
+            }
+            n += x;
+            Some(n)
+        };
+        let a = until(v, &mut add).unwrap_or(9);
+        let b = thrice(v, &mut add);
+        v.push(a);
+        v.push(b);
+        v.push(n);
+    }
+    pub fn chars(v: &mut Vec<u64>) {
+        fn of(b: u8) -> char {
+            b as char
+        }
+        fn parts(c: char) -> (u8, i8, u32, u16) {
+            (c as u8, c as i8, c as u32, c as u16)
+        }
+        for c in [of(v[0] as u8 + 100), of(v[1] as u8 + 200), '\u{1F6F0}'] {
+            let (a, b, c, d) = parts(c);
+            v.push(a as u64);
+            v.push((b < 0) as u64);
+            v.push(c as u64);
+            v.push(d as u64);
+        }
+    }
 }

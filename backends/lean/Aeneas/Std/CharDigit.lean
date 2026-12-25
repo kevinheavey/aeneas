@@ -6,6 +6,20 @@ namespace Aeneas.Std
 
 open Result
 
+/-- `b as char`. Rust allows this cast for bytes only. -/
+@[expose]
+def U8.cast_toChar (b : U8) : Char := Char.ofNat b.val
+
+/-- `c as u8`, `c as u32`, ...: the low bits of the code point. -/
+@[expose]
+def UScalar.cast_fromChar (ty : UScalarTy) (c : Char) : UScalar ty :=
+  ⟨BitVec.ofNat _ c.toNat⟩
+
+/-- `c as i8`, `c as i32`, ...: the low bits of the code point. -/
+@[expose]
+def IScalar.cast_fromChar (ty : IScalarTy) (c : Char) : IScalar ty :=
+  ⟨BitVec.ofNat _ c.toNat⟩
+
 /-- From<u8> preserves the numeric value even for bytes above ASCII. -/
 @[expose, rust_fun "core::char::convert::{core::convert::From<char, u8>}::from"]
 def core.char.convert.FromCharU8.from (b : U8) : Result Char := ok (Char.ofNat b.val)
@@ -17,6 +31,21 @@ theorem core.char.convert.FromCharU8.value (b : U8) :
   have valid : Nat.isValidChar b.val := Or.inl (by omega)
   rw [Char.ofNat, dite_eq_left valid]
   rfl
+
+@[simp]
+theorem U8.cast_toChar_toNat (b : U8) : (U8.cast_toChar b).toNat = b.val :=
+  core.char.convert.FromCharU8.value b
+
+@[simp]
+theorem UScalar.cast_fromChar_val (ty : UScalarTy) (c : Char) :
+    (UScalar.cast_fromChar ty c).val = c.toNat % 2 ^ ty.numBits := by
+  simp [UScalar.cast_fromChar, UScalar.val]
+
+/-- A code point fits into 32 bits. -/
+theorem UScalar.cast_fromChar_u32 (c : Char) : (UScalar.cast_fromChar .U32 c).val = c.toNat := by
+  have bound : c.toNat < 2 ^ 32 := c.val.toBitVec.isLt
+  simp only [UScalar.cast_fromChar_val, UScalarTy.numBits]
+  exact Nat.mod_eq_of_lt bound
 
 @[step]
 theorem core.char.convert.FromCharU8.from.spec (b : U8) :

@@ -57,6 +57,11 @@ fn main() {
     run_flat("collected", flat::collected);
     run_flat("collected_pieces", flat::collected_pieces);
     run_flat("collected_in_loop", flat::collected_in_loop);
+    run_flat("passed_on", flat::passed_on);
+    run_flat("two_passed", flat::two_passed);
+    run_flat("passed_slot", flat::passed_slot);
+    run_flat("passed_borrow", flat::passed_borrow);
+    run_flat("chars", flat::chars);
     std::panic::set_hook(Box::new(|_| ()));
     assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
     println!("flat.no_width failed");

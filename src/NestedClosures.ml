@@ -351,6 +351,88 @@ let copy_captured_closures (crate : crate) : crate =
               try update_closure crate d captured with Unsupported -> crate)))
     crate.type_decls crate
 
+(** The parameters of a function which are closures that it only calls, with
+    their type variables *)
+let closure_params (crate : crate) (f : fun_decl) :
+    (LocalId.id * TypeVarId.id) list =
+  let is_fn_trait id =
+    match TraitDecls.find_opt id crate.trait_decls with
+    | Some { item_meta = { name; _ }; _ } -> (
+        match List.rev name with
+        | PeIdent (("Fn" | "FnMut" | "FnOnce"), _)
+          :: PeIdent ("function", _)
+          :: _ -> true
+        | _ -> false)
+    | None -> false
+  in
+  let count_var (var : TypeVarId.id) =
+    object
+      inherit [_] iter_ty
+      val mutable count = 0
+      method count = count
+      method! visit_TVar _ v = if v = Free var then count <- count + 1
+    end
+  in
+  match (f.src, f.body) with
+  | (NormalFun | InherentImplFun _), StructuredBody body ->
+      List.mapi (fun i ty -> (LocalId.of_int (i + 1), ty)) f.signature.inputs
+      |> List.filter_map (fun (local, ty) ->
+             match ty with
+             | TVar (Free var) ->
+                 let in_signature = count_var var in
+                 List.iter (in_signature#visit_ty ()) f.signature.inputs;
+                 in_signature#visit_ty () f.signature.output;
+                 (* In the clauses, it can only be the type which implements
+                 [FnMut] *)
+                 let in_clauses = count_var var in
+                 in_clauses#visit_generic_params () f.generics;
+                 let clauses =
+                   List.filter
+                     (fun (c : trait_param) ->
+                       let tr = c.trait.binder_value in
+                       is_fn_trait tr.id
+                       &&
+                       match tr.generics.types with
+                       | TVar (Free var') :: _ -> var' = var
+                       | _ -> false)
+                     f.generics.trait_clauses
+                 in
+                 let is_param (p : place) = p.kind = PlaceLocal local in
+                 let moved =
+                   let visitor =
+                     object
+                       inherit [_] iter_statement as super
+
+                       method! visit_operand env op =
+                         (match op with
+                         | (Move p | Copy (p, _)) when is_param p ->
+                             raise Utils.Found
+                         | _ -> ());
+                         super#visit_operand env op
+
+                       method! visit_Assign env dest rv =
+                         if is_param dest then raise Utils.Found;
+                         super#visit_Assign env dest rv
+
+                       method! visit_Call env call dest unwind =
+                         if is_param dest then raise Utils.Found;
+                         super#visit_Call env call dest unwind
+                     end
+                   in
+                   try
+                     visitor#visit_block () body.body;
+                     false
+                   with Utils.Found -> true
+                 in
+                 if
+                   in_signature#count = 1 && clauses <> []
+                   && in_clauses#count = List.length clauses
+                   && not moved
+                 then Some (local, var)
+                 else None
+             | _ -> None)
+  | _ -> []
+
 (** Let functions borrow the closures that they receive by value.
 
     Consider:
@@ -378,87 +460,7 @@ let copy_captured_closures (crate : crate) : crate =
     We only change a function if one of its callers gives it a closure with a
     mutable borrow, and if all the callers give it closures. *)
 let borrow_closure_params (crate : crate) : crate =
-  let is_fn_trait id =
-    match TraitDecls.find_opt id crate.trait_decls with
-    | Some { item_meta = { name; _ }; _ } -> (
-        match List.rev name with
-        | PeIdent (("Fn" | "FnMut" | "FnOnce"), _)
-          :: PeIdent ("function", _)
-          :: _ -> true
-        | _ -> false)
-    | None -> false
-  in
-  let count_var (var : TypeVarId.id) =
-    object
-      inherit [_] iter_ty
-      val mutable count = 0
-      method count = count
-      method! visit_TVar _ v = if v = Free var then count <- count + 1
-    end
-  in
-  (* The parameters of a function which are closures that it only calls, with
-     their type variables *)
-  let candidate (f : fun_decl) : (LocalId.id * TypeVarId.id) list =
-    match (f.src, f.body) with
-    | (NormalFun | InherentImplFun _), StructuredBody body ->
-        List.mapi (fun i ty -> (LocalId.of_int (i + 1), ty)) f.signature.inputs
-        |> List.filter_map (fun (local, ty) ->
-               match ty with
-               | TVar (Free var) ->
-                   let in_signature = count_var var in
-                   List.iter (in_signature#visit_ty ()) f.signature.inputs;
-                   in_signature#visit_ty () f.signature.output;
-                   (* In the clauses, it can only be the type which implements
-                   [FnMut] *)
-                   let in_clauses = count_var var in
-                   in_clauses#visit_generic_params () f.generics;
-                   let clauses =
-                     List.filter
-                       (fun (c : trait_param) ->
-                         let tr = c.trait.binder_value in
-                         is_fn_trait tr.id
-                         &&
-                         match tr.generics.types with
-                         | TVar (Free var') :: _ -> var' = var
-                         | _ -> false)
-                       f.generics.trait_clauses
-                   in
-                   let is_param (p : place) = p.kind = PlaceLocal local in
-                   let moved =
-                     let visitor =
-                       object
-                         inherit [_] iter_statement as super
-
-                         method! visit_operand env op =
-                           (match op with
-                           | (Move p | Copy (p, _)) when is_param p ->
-                               raise Utils.Found
-                           | _ -> ());
-                           super#visit_operand env op
-
-                         method! visit_Assign env dest rv =
-                           if is_param dest then raise Utils.Found;
-                           super#visit_Assign env dest rv
-
-                         method! visit_Call env call dest unwind =
-                           if is_param dest then raise Utils.Found;
-                           super#visit_Call env call dest unwind
-                       end
-                     in
-                     try
-                       visitor#visit_block () body.body;
-                       false
-                     with Utils.Found -> true
-                   in
-                   if
-                     in_signature#count = 1 && clauses <> []
-                     && in_clauses#count = List.length clauses
-                     && not moved
-                   then Some (local, var)
-                   else None
-               | _ -> None)
-    | _ -> []
-  in
+  let candidate = closure_params crate in
   let candidates =
     FunDecls.fold
       (fun id f candidates ->

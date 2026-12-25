@@ -576,6 +576,17 @@ let extract_cast_kind_gen (span : Meta.span)
              in
              let tgt = integer_type_to_string tgt in
              (cast_str, None, Some tgt)
+         | TUInt U8, TChar when backend () = Lean ->
+             (* Rust only allows to cast bytes to characters *)
+             ("U8.cast_toChar", None, None)
+         | TChar, (TInt _ | TUInt _) when backend () = Lean ->
+             let tgt = literal_as_integer tgt in
+             let cast_str =
+               if Scalars.integer_type_is_signed tgt then
+                 "IScalar.cast_fromChar"
+               else "UScalar.cast_fromChar"
+             in
+             (cast_str, None, Some (integer_type_to_string tgt))
          | TInt _, TBool | TUInt _, TBool ->
              (* This is not allowed by rustc: the way of doing it in Rust is: [x != 0] *)
              [%craise] span "Unexpected cast: integer to bool"
