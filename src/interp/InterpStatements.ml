@@ -914,7 +914,9 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       (* A place mention just needs to check the place projections are valid; for
          now we treat this as a no-op *)
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span (fun e -> e))
-  | Drop (p, _, _, _) ->
+  (* Optimized MIR frees a box whose content was moved out: nothing is left to
+     drop but the box *)
+  | DropEmptyBox (p, _) | Drop (p, _, _, _) ->
       if !Config.drop_as_no_op then
         ([ (ctx, Unit) ], cf_singleton __FILE__ __LINE__ st.span)
       else

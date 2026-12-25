@@ -198,4 +198,379 @@ def Table.xor
   let v3 := index_mut_back v2
   ok { rows := v3, n := i }
 
+/-- [nested_writes_optimized::{nested_writes_optimized::Bits<'_0>}::add]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 70:4-72:5
+    Visibility: public -/
+def Bits.add
+  (self : Bits) (i : Std.Usize) (v : Std.U32) :
+  Result (Bits × (Bits → Bits))
+  := do
+  let i1 ← v * 3#u32
+  let i2 ← Slice.index_usize self.words i
+  let i3 ← i2 + i1
+  let s ← Slice.update self.words i i3
+  ok ({ words := s }, fun self1 => self1)
+
+/-- [nested_writes_optimized::{nested_writes_optimized::Bits<'_0>}::sub_mul]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 74:4-77:5
+    Visibility: public -/
+def Bits.sub_mul
+  (self : Bits) (i : Std.Usize) (j : Std.Usize) :
+  Result (Bits × (Bits → Bits))
+  := do
+  let i1 ← Slice.index_usize self.words j
+  let i2 ← Slice.index_usize self.words i
+  let i3 ← i2 - i1
+  let s ← Slice.update self.words i i3
+  let i4 ← Slice.index_usize s i
+  let i5 ← Slice.index_usize s j
+  let i6 ← i5 * i4
+  let s1 ← Slice.update s j i6
+  ok ({ words := s1 }, fun self1 => self1)
+
+/-- [nested_writes_optimized::add_through]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 80:0-82:1
+    Visibility: public -/
+def add_through
+  (rows : Slice (Slice Std.U32)) (i : Std.Usize) (j : Std.Usize) (v : Std.U32)
+  :
+  Result (Slice (Slice Std.U32))
+  := do
+  let s ← Slice.index_usize rows j
+  let i1 ← Slice.index_usize s i
+  let i2 ← i1 - v
+  let s1 ← Slice.index_usize rows i
+  let i3 ← Slice.index_usize s1 j
+  let i4 ← i3 + i2
+  let _ ← Slice.index_usize s1 j
+  let (s2, index_mut_back) ← Slice.index_mut_usize rows i
+  let s3 ← Slice.update s2 j i4
+  ok (index_mut_back s3)
+
+/-- [nested_writes_optimized::either]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 85:0-92:1
+    Visibility: public -/
+def either
+  (rows : Slice (Slice Std.U32)) (i : Std.Usize) (j : Std.Usize) (n : Std.U32)
+  :
+  Result ((Slice (Slice Std.U32)) × Std.U32)
+  := do
+  let (rows1, n1) ←
+    if i = j
+    then
+      do
+      let s ← Slice.index_usize rows i
+      let i1 ← Slice.index_usize s j
+      let i2 ← i1 + 1#u32
+      let _ ← Slice.index_usize s j
+      let (s1, index_mut_back) ← Slice.index_mut_usize rows i
+      let s2 ← Slice.update s1 j i2
+      let n2 ← n + 2#u32
+      let s3 := index_mut_back s2
+      ok (s3, n2)
+    else
+      if n > 3#u32
+      then
+        do
+        let s ← Slice.index_usize rows i
+        let i1 ← Slice.index_usize s j
+        let i2 ← i1 + 1#u32
+        let _ ← Slice.index_usize s j
+        let (s1, index_mut_back) ← Slice.index_mut_usize rows i
+        let s2 ← Slice.update s1 j i2
+        let n2 ← n + 2#u32
+        let s3 := index_mut_back s2
+        ok (s3, n2)
+      else ok (rows, n)
+  let n2 ← lift (n1 ^^^ 1#u32)
+  let s ← Slice.index_usize rows1 j
+  let i1 ← Slice.index_usize s i
+  let i2 ← lift (i1 ^^^ n2)
+  let (s1, index_mut_back) ← Slice.index_mut_usize rows1 j
+  let s2 ← Slice.update s1 i i2
+  let rows2 := index_mut_back s2
+  ok (rows2, n2)
+
+/-- [nested_writes_optimized::in_loop]: loop body 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 95:4-97:5
+    Visibility: public -/
+@[rust_loop_body]
+def in_loop_loop.body
+  (iter : core.slice.iter.Iter Std.U32) (rows : Slice (Slice Std.U32)) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice (Slice
+    Std.U32))) (Slice (Slice Std.U32)))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done rows)
+  | some k =>
+    let i ← lift (UScalar.cast .Usize k)
+    let s ← Slice.index_usize rows i
+    let i1 ← Slice.index_usize s 1#usize
+    let i2 ← i1 + k
+    let _ ← Slice.index_usize s 1#usize
+    let (s1, index_mut_back) ← Slice.index_mut_usize rows i
+    let s2 ← Slice.update s1 1#usize i2
+    let s3 := index_mut_back s2
+    ok (cont (iter1, s3))
+
+/-- [nested_writes_optimized::in_loop]: loop 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 95:4-97:5
+    Visibility: public -/
+@[rust_loop]
+def in_loop_loop
+  (iter : core.slice.iter.Iter Std.U32) (rows : Slice (Slice Std.U32)) :
+  Result (Slice (Slice Std.U32))
+  := do
+  loop
+    (fun (iter1, rows1) => in_loop_loop.body iter1 rows1)
+    (iter, rows)
+
+/-- [nested_writes_optimized::in_loop]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 94:0-98:1
+    Visibility: public -/
+def in_loop
+  (rows : Slice (Slice Std.U32)) (ks : Slice Std.U32) :
+  Result (Slice (Slice Std.U32))
+  := do
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter ks
+  in_loop_loop iter rows
+
+/-- [nested_writes_optimized::searches]: loop body 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 102:14-105:6
+    Visibility: public -/
+@[rust_loop_body]
+def searches_loop0.body
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32) (Std.U32 ×
+    Bool))
+  := do
+  let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
+  match o with
+  | none => ok (done (n, false))
+  | some tupled_args =>
+    let n1 ← n + tupled_args
+    if tupled_args > 5#u32
+    then ok (done (n1, true))
+    else ok (cont (i1, n1))
+
+/-- [nested_writes_optimized::searches]: loop 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 102:14-105:6
+    Visibility: public -/
+@[rust_loop]
+def searches_loop0
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) :
+  Result (Std.U32 × Bool)
+  := do
+  loop
+    (fun (i1, n1) => searches_loop0.body i1 n1)
+    (i, n)
+
+/-- [nested_writes_optimized::searches]: loop body 1:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 106:19-112:6
+    Visibility: public -/
+@[rust_loop_body]
+def searches_loop1.body
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) (v : alloc.vec.Vec Std.U32)
+  (i1 : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32 ×
+    (alloc.vec.Vec Std.U32) × Std.Usize) (Std.U32 × (alloc.vec.Vec Std.U32)
+    × (Option Std.Usize)))
+  := do
+  let (o, i2) ← core.slice.iter.IteratorSliceIter.next i
+  match o with
+  | none => ok (done (n, v, none))
+  | some tupled_args =>
+    let (n1, v1, i3) ←
+      if tupled_args = 3#u32
+      then
+        do
+        let n2 ← n + 1#u32
+        let v2 ← alloc.vec.Vec.push v tupled_args
+        ok (n2, v2, i2)
+      else
+        do
+        let (n2, v2) ←
+          if n > 9#u32
+          then
+            do
+            let n3 ← n + 1#u32
+            let v3 ← alloc.vec.Vec.push v tupled_args
+            ok (n3, v3)
+          else ok (n, v)
+        ok (n2, v2, i2)
+    if n1 = 7#u32
+    then ok (done (n1, v1, some i1))
+    else let i4 ← i1 + 1#usize
+         ok (cont (i3, n1, v1, i4))
+
+/-- [nested_writes_optimized::searches]: loop 1:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 106:19-112:6
+    Visibility: public -/
+@[rust_loop]
+def searches_loop1
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) (v : alloc.vec.Vec Std.U32)
+  (i1 : Std.Usize) :
+  Result (Std.U32 × (alloc.vec.Vec Std.U32) × (Option Std.Usize))
+  := do
+  loop
+    (fun (i2, n1, v1, i3) => searches_loop1.body i2 n1 v1 i3)
+    (i, n, v, i1)
+
+/-- [nested_writes_optimized::searches]: loop body 2:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 113:4-113:43
+    Visibility: public -/
+@[rust_loop_body]
+def searches_loop2.body
+  (n : Std.U32) (i : core.slice.iter.Iter Std.U32) (v : alloc.vec.Vec Std.U32)
+  :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (alloc.vec.Vec
+    Std.U32)) (alloc.vec.Vec Std.U32))
+  := do
+  let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
+  match o with
+  | none => ok (done v)
+  | some tupled_args =>
+    let i2 ← lift (tupled_args ^^^ n)
+    let v1 ← alloc.vec.Vec.push v i2
+    ok (cont (i1, v1))
+
+/-- [nested_writes_optimized::searches]: loop 2:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 113:4-113:43
+    Visibility: public -/
+@[rust_loop]
+def searches_loop2
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) (v : alloc.vec.Vec Std.U32)
+  :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  loop
+    (fun (i1, v1) => searches_loop2.body n i1 v1)
+    (i, v)
+
+/-- [nested_writes_optimized::searches]: loop body 3:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 114:14-117:6
+    Visibility: public -/
+@[rust_loop_body]
+def searches_loop3.body
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) (a : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32 × Std.U32)
+    (Std.U32 × Std.U32))
+  := do
+  let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
+  match o with
+  | none => ok (done (n, a))
+  | some x => let n1 ← n - 1#u32
+              let sum ← a + x
+              ok (cont (i1, n1, sum))
+
+/-- [nested_writes_optimized::searches]: loop 3:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 114:14-117:6
+    Visibility: public -/
+@[rust_loop]
+def searches_loop3
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) (a : Std.U32) :
+  Result (Std.U32 × Std.U32)
+  := do
+  loop
+    (fun (i1, n1, a1) => searches_loop3.body i1 n1 a1)
+    (i, n, a)
+
+/-- [nested_writes_optimized::searches]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 101:0-119:1
+    Visibility: public -/
+def searches
+  (xs : Slice Std.U32) (n : Std.U32) (v : alloc.vec.Vec Std.U32) :
+  Result ((Bool × (Option Std.Usize) × Std.U32) × Std.U32 × (alloc.vec.Vec
+    Std.U32))
+  := do
+  let i ← core.slice.Slice.iter xs
+  let (n1, any) ← searches_loop0 i n
+  let i1 ← core.slice.Slice.iter xs
+  let (n2, v1, position) ← searches_loop1 i1 n1 v 0#usize
+  let i2 ← core.slice.Slice.iter xs
+  let v2 ← searches_loop2 i2 n2 v1
+  let i3 ← core.slice.Slice.iter xs
+  let (n3, sum) ← searches_loop3 i3 n2 1#u32
+  ok ((any, position, sum), n3, v2)
+
+/-- [nested_writes_optimized::increment]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 121:0-123:1
+    Visibility: public -/
+def increment (n : Std.U32) : Result Std.U32 := do
+  n + 1#u32
+
+/-- [nested_writes_optimized::calls]: loop body 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 127:12-130:6
+    Visibility: public -/
+@[rust_loop_body]
+def calls_loop.body
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32) (Std.U32 ×
+    Bool))
+  := do
+  let (o, i1) ← core.slice.iter.IteratorSliceIter.next i
+  match o with
+  | none => ok (done (n, true))
+  | some tupled_args =>
+    let n1 ← n + 1#u32
+    if tupled_args < 5#u32
+    then ok (cont (i1, n1))
+    else ok (done (n1, false))
+
+/-- [nested_writes_optimized::calls]: loop 0:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 127:12-130:6
+    Visibility: public -/
+@[rust_loop]
+def calls_loop
+  (i : core.slice.iter.Iter Std.U32) (n : Std.U32) :
+  Result (Std.U32 × Bool)
+  := do
+  loop
+    (fun (i1, n1) => calls_loop.body i1 n1)
+    (i, n)
+
+/-- [nested_writes_optimized::calls]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 125:0-133:1
+    Visibility: public -/
+def calls (n : Std.U32) (xs : Slice Std.U32) : Result (Bool × Std.U32) := do
+  let n1 ← increment n
+  let i ← core.slice.Slice.iter xs
+  let (n2, r) ← calls_loop i n1
+  let n3 ← increment n2
+  ok (r, n3)
+
+/-- [nested_writes_optimized::List]
+    Source: 'tests/src/nested_writes_optimized.rs', lines 135:0-138:1
+    Visibility: public -/
+@[discriminant isize]
+inductive List where
+| Cons : Std.U32 → List → List
+| Nil : List
+
+/-- [nested_writes_optimized::pop]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 141:0-146:1
+    Visibility: public -/
+def pop (xs : List) : Result (Std.U32 × List) := do
+  match xs with
+  | List.Cons x tail => ok (x, tail)
+  | List.Nil => ok (0#u32, List.Nil)
+
+/-- [nested_writes_optimized::unbox]:
+    Source: 'tests/src/nested_writes_optimized.rs', lines 148:0-152:1
+    Visibility: public -/
+def unbox
+  (x : Std.U32) (y : alloc.vec.Vec Std.U32) (keep : Bool) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  let (v, b) ←
+    if keep
+    then ok (y, false)
+    else ok (alloc.vec.Vec.new Std.U32, true)
+  let v1 ← alloc.vec.Vec.push v x
+  if b
+  then ok v1
+  else ok v1
+
 end nested_writes_optimized

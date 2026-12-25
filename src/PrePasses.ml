@@ -4087,7 +4087,12 @@ let remove_useless_joins (crate : crate) (f : fun_decl) : fun_decl =
           ^ Print.list_to_string ~sep:"\n" (statement_to_string crate) ls];
         let can_inline, ls = update_statements to_inline ls in
         match st.kind with
-        | Nop | StorageLive _ | StorageDead _ | PlaceMention _ | Borrowck _
+        | Nop
+        | StorageLive _
+        | StorageDead _
+        | PlaceMention _
+        | Borrowck _
+        | DropEmptyBox _
         | Drop (_, _, _, _) -> (can_inline, st :: ls)
         | Panic _
         | UnwindTerminate _
@@ -4771,21 +4776,25 @@ let keeps_locals (crate : crate) (ids : LocalId.Set.t) (st : statement) : bool =
     uses are dereferences or reads of the metadata in one statement. The
     statements in between can't change the place: they only assign other locals,
     check something or compute the address of an element, as for the two copies
-    of [self.items] in [self.items[i] |= x]. *)
+    of [self.items] in [self.items[i] |= x]. In [*n += 1], the check of the
+    overflow also has such a copy of [n], for its message. *)
 let inline_mutable_dereferences (crate : crate) (f : fun_decl) : fun_decl =
   let recover (body : _ gexpr_body) =
     let uses = place_counts body.body in
     let is_input id = LocalId.to_int id <= body.locals.arg_count in
-    (* Find the next statement which mentions the temporary *)
+    (* Find the next statement which mentions the temporary. The place has to
+       live until then: return the end of its locals separately. *)
     let split id place (ss : statement list) =
       let in_place = statement_locals (fun v -> v#visit_place ()) place in
-      let rec go before = function
-        | (st : statement) :: rest
+      let rec go before dead = function
+        | ({ kind = StorageDead i; _ } as st : statement) :: rest
+          when LocalId.Set.mem i in_place -> go before (st :: dead) rest
+        | st :: rest
           when (not (mentions_local id st)) && keeps_locals crate in_place st ->
-            go (st :: before) rest
-        | rest -> (List.rev before, rest)
+            go (st :: before) dead rest
+        | rest -> (List.rev before, List.rev dead, rest)
       in
-      go [] ss
+      go [] [] ss
     in
     (* The statement with the place instead of the temporary, and the number of
        uses that this replaced. *)
@@ -4824,13 +4833,14 @@ let inline_mutable_dereferences (crate : crate) (f : fun_decl) : fun_decl =
                } as st)
               :: rest
               when not (is_input id) -> (
-                let between, next = split id place rest in
+                let between, dead, next = split id place rest in
                 match next with
-                | ({ kind = Assign _ | Call _; _ } as user) :: tail -> (
+                | ({ kind = Assign _ | Call _ | Assert _; _ } as user) :: tail
+                  -> (
                     let user', count = replace id place user in
                     match uses id with
                     | Some n when count > 0 && n = count + 1 ->
-                        walk (between @ (user' :: tail))
+                        walk (between @ (user' :: dead) @ tail)
                     | _ -> self#visit_statement env st :: walk rest)
                 | _ -> self#visit_statement env st :: walk rest)
             | st :: rest -> self#visit_statement env st :: walk rest
@@ -4839,6 +4849,167 @@ let inline_mutable_dereferences (crate : crate) (f : fun_decl) : fun_decl =
       end
     in
     { body with body = visitor#visit_block () body.body }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (recover b) }
+  | _ -> f
+
+(** Charon recognizes the additions, subtractions and multiplications whose
+    overflow is checked. In MIR from a dependency, copies of borrows and the
+    computation of an address can stand before the check, as in
+    [self.items[i] += x], and then it doesn't:
+
+    {[
+      t = add_with_overflow(a, b);
+      c = &( *self.items ); ..
+      assert(move t.1 == false);
+      ..; x = move t.0;
+        ~~>
+      t' = a + b;
+      c = &( *self.items ); ..
+      ..; x = move t'
+    ]}
+
+    We fail a little earlier, but the statements in between only assign locals
+    and compute addresses. *)
+let recover_checked_operations (crate : crate) (f : fun_decl) : fun_decl =
+  let operation (fid : FunDeclId.id) : binop option =
+    match FunDecls.find_opt fid crate.fun_decls with
+    | Some
+        {
+          item_meta =
+            {
+              name =
+                [
+                  PeIdent ("core", _);
+                  PeIdent ("intrinsics", _);
+                  PeIdent (name, _);
+                ];
+              _;
+            };
+          _;
+        } -> (
+        match name with
+        | "add_with_overflow" -> Some (Add OPanic)
+        | "sub_with_overflow" -> Some (Sub OPanic)
+        | "mul_with_overflow" -> Some (Mul OPanic)
+        | _ -> None)
+    | _ -> None
+  in
+  let recover (body : _ gexpr_body) =
+    let uses = place_counts body.body in
+    let results = ref LocalId.Map.empty in
+    let is_field id fid (p : place) =
+      match p.kind with
+      | PlaceProjection ({ kind = PlaceLocal i; _ }, Field (None, i')) ->
+          i = id && FieldId.to_int i' = fid
+      | _ -> false
+    in
+    (* Remove the check *)
+    let rec remove_check id before = function
+      | {
+          kind =
+            Assert
+              ( { cond = Move p | Copy (p, _) | Read p; expected = false; _ },
+                _,
+                _ );
+          _;
+        }
+        :: rest
+        when is_field id 1 p -> Some (List.rev_append before rest)
+      | (st : statement) :: rest
+        when (not (mentions_local id st))
+             && keeps_locals crate LocalId.Set.empty st ->
+          remove_check id (st :: before) rest
+      | _ -> None
+    in
+    (* All the other uses read the result *)
+    let count_results id =
+      let count = ref 0 in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_place env p =
+            if is_field id 0 p then incr count else super#visit_place env p
+        end
+      in
+      visitor#visit_block () body.body;
+      !count
+    in
+    let visitor =
+      object (self)
+        inherit [_] map_statement
+
+        method! visit_block env block =
+          let rec walk = function
+            | [] -> []
+            | ({
+                 kind =
+                   Call
+                     ( {
+                         func = FnOpRegular { kind = Fun fid; _ };
+                         args = [ a; b ];
+                         _;
+                       },
+                       {
+                         kind = PlaceLocal id;
+                         ty =
+                           TAdt
+                             {
+                               builtin = Some TTuple;
+                               generics = { types = [ ty; _ ]; _ };
+                               _;
+                             };
+                       },
+                       _ );
+                 _;
+               } as st)
+              :: rest
+              when operation fid <> None -> (
+                match remove_check id [] rest with
+                | Some rest when uses id = Some (2 + count_results id) ->
+                    let op = Option.get (operation fid) in
+                    results := LocalId.Map.add id ty !results;
+                    {
+                      st with
+                      kind =
+                        Assign
+                          ({ kind = PlaceLocal id; ty }, BinaryOp (op, a, b));
+                    }
+                    :: walk rest
+                | _ -> st :: walk rest)
+            | st :: rest -> self#visit_statement env st :: walk rest
+          in
+          { block with statements = walk block.statements }
+      end
+    in
+    let block = visitor#visit_block () body.body in
+    if LocalId.Map.is_empty !results then body
+    else
+      let rename =
+        object
+          inherit [_] map_statement as super
+
+          method! visit_place env p =
+            match p.kind with
+            | PlaceProjection ({ kind = PlaceLocal id; _ }, Field (None, _))
+              when LocalId.Map.mem id !results ->
+                { p with kind = PlaceLocal id }
+            | _ -> super#visit_place env p
+        end
+      in
+      let update_local (l : local) =
+        match LocalId.Map.find_opt l.index !results with
+        | Some local_ty -> { l with local_ty }
+        | None -> l
+      in
+      {
+        body with
+        body = rename#visit_block () block;
+        locals =
+          { body.locals with locals = List.map update_local body.locals.locals };
+      }
   in
   match f.body with
   | StructuredBody b -> { f with body = StructuredBody (recover b) }
@@ -5740,7 +5911,11 @@ let decompose_global_accesses (crate : crate) (f : fun_decl) : fun_decl =
                 let func = visitor#visit_fn_operand mk_unit_ty func in
                 let args = List.map (visitor#visit_operand mk_unit_ty) args in
                 Call ({ call with func; args }, dest, on_unwind)
-            | SetDiscriminant _ | StorageLive _ | StorageDead _ | PlaceMention _
+            | SetDiscriminant _
+            | StorageLive _
+            | StorageDead _
+            | PlaceMention _
+            | DropEmptyBox _
             | Drop (_, _, _, _)
             | Panic _
             | UnwindTerminate _
@@ -7659,9 +7834,238 @@ let add_declared_methods (used : FunDeclId.TreeSet.t)
   in
   { crate with fun_decls }
 
+(** Charon duplicates the code that several branches share, such as the body of
+    [if a || b { .. }]. The copies then use the same temporaries. Give a
+    temporary another name in each copy, so that the passes can tell which
+    statements use it.
+
+    We only do this for the copies of mutable borrows and the results of checked
+    operations in MIR from a dependency, if in each copy the first statement
+    which mentions the temporary assigns it, and nothing else uses it. *)
+let split_duplicated_temporaries (f : fun_decl) : fun_decl =
+  let update (body : _ gexpr_body) =
+    let is_candidate (l : local) =
+      l.name = None
+      && LocalId.to_int l.index > body.locals.arg_count
+      &&
+      match l.local_ty with
+      | TRef (_, _, RMut) -> true
+      | TAdt { builtin = Some TTuple; generics = { types = [ _; ty ]; _ }; _ }
+        -> ty = TScalar TBool
+      | _ -> false
+    in
+    (* The candidates which we assign more than once *)
+    let candidates =
+      List.filter is_candidate body.locals.locals
+      |> List.map (fun (l : local) -> l.index)
+      |> LocalId.Set.of_list
+    in
+    let assigned = ref LocalId.Set.empty in
+    let several = ref LocalId.Set.empty in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_statement env st =
+          (match st.kind with
+          | Assign
+              ({ kind = PlaceLocal id; _ }, Use ((Read _ | Copy _), NoRetag))
+          | Call (_, { kind = PlaceLocal id; _ }, _)
+            when LocalId.Set.mem id candidates ->
+              if LocalId.Set.mem id !assigned then
+                several := LocalId.Set.add id !several
+              else assigned := LocalId.Set.add id !assigned
+          | _ -> ());
+          super#visit_statement env st
+      end
+    in
+    visitor#visit_block () body.body;
+    let extra = ref [] in
+    let num_locals = ref (List.length body.locals.locals) in
+    let split (block : block) (id : LocalId.id) : block =
+      let exception Unsupported in
+      let copies = ref 0 in
+      let assigns (st : statement) =
+        match st.kind with
+        | Assign ({ kind = PlaceLocal i; _ }, rv) ->
+            i = id
+            && not
+                 (LocalId.Set.mem id
+                    (statement_locals (fun v -> v#visit_rvalue ()) rv))
+        | Call (call, { kind = PlaceLocal i; _ }, _) ->
+            i = id
+            && not
+                 (LocalId.Set.mem id
+                    (statement_locals (fun v -> v#visit_call ()) call))
+        | _ -> false
+      in
+      let rename (statements : statement list) =
+        incr copies;
+        if !copies = 1 then statements
+        else begin
+          let index = LocalId.of_int !num_locals in
+          incr num_locals;
+          let l =
+            List.find (fun (l : local) -> l.index = id) body.locals.locals
+          in
+          extra := { l with index } :: !extra;
+          let visitor =
+            object
+              inherit [_] map_statement
+              method! visit_local_id _ i = if i = id then index else i
+            end
+          in
+          List.map (visitor#visit_statement ()) statements
+        end
+      in
+      let rec go (b : block) : block =
+        match List.filter (mentions_local id) b.statements with
+        | [] -> b
+        | [ ({ kind = Switch (data, bs); _ } as st) ]
+          when not (mentions_local id { st with kind = Switch (data, []) }) ->
+            replace b st { st with kind = Switch (data, List.map go bs) }
+        | [ ({ kind = Loop body; _ } as st) ] ->
+            replace b st { st with kind = Loop (go body) }
+        | st :: _ when assigns st -> { b with statements = rename b.statements }
+        | _ -> raise Unsupported
+      and replace b st st' =
+        {
+          b with
+          statements =
+            List.map (fun st'' -> if st'' == st then st' else st'') b.statements;
+        }
+      in
+      let saved = (!num_locals, !extra) in
+      try go block
+      with Unsupported ->
+        num_locals := fst saved;
+        extra := snd saved;
+        block
+    in
+    let block =
+      List.fold_left split body.body (LocalId.Set.elements !several)
+    in
+    if !extra = [] then body
+    else
+      {
+        body with
+        body = block;
+        locals =
+          { body.locals with locals = body.locals.locals @ List.rev !extra };
+      }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (update b) }
+  | _ -> f
+
+(** The optimizations of rustc replace the reborrows in arguments and in
+    captured values with the borrow itself, if nobody uses it afterwards:
+
+    {[
+      f = closure { &mut *n }
+        ~~>
+      f = closure { read n }
+    ]}
+
+    We don't support such a copy of a mutable borrow. Put the reborrow back:
+
+    {[
+      x = &mut *n;
+      f = closure { move x }
+    ]} *)
+let recover_reborrowed_operands (f : fun_decl) : fun_decl =
+  let recover (body : _ gexpr_body) =
+    let num_regions = ref body.bound_body_regions in
+    let num_locals = ref (List.length body.locals.locals) in
+    let extra = ref [] in
+    let visitor =
+      object (self)
+        inherit [_] map_statement
+
+        method! visit_block env block =
+          let update (st : statement) =
+            let before = ref [] in
+            let operand (op : operand) : operand =
+              match op with
+              | Read ({ ty = TRef (_, ty, RMut); _ } as p) -> (
+                  let metadata =
+                    match ty with
+                    | TSlice _ | TAdt { builtin = Some TStr; _ } ->
+                        Some
+                          (Read
+                             {
+                               kind = PlaceProjection (p, PtrMetadata);
+                               ty = mk_usize_ty;
+                             })
+                    | TDynTrait _ -> None
+                    | _ -> Some (Constant mk_unit_const)
+                  in
+                  match metadata with
+                  | None -> op
+                  | Some metadata ->
+                      let region = RBody (RegionId.of_int !num_regions) in
+                      incr num_regions;
+                      let local_ty = TRef (region, ty, RMut) in
+                      let index = LocalId.of_int !num_locals in
+                      incr num_locals;
+                      extra :=
+                        {
+                          index;
+                          local_ty;
+                          name = None;
+                          span = st.span;
+                          is_mutable = true;
+                          borrowck_constraints = [];
+                          drop_flag_for = None;
+                        }
+                        :: !extra;
+                      let x = { kind = PlaceLocal index; ty = local_ty } in
+                      let target = { kind = PlaceProjection (p, Deref); ty } in
+                      before :=
+                        {
+                          st with
+                          kind = Assign (x, RvRef (target, BMut, metadata));
+                          comments_before = [];
+                        }
+                        :: !before;
+                      Move x)
+              | _ -> op
+            in
+            let kind =
+              match st.kind with
+              | Assign (dest, Aggregate (kind, ops)) ->
+                  Assign (dest, Aggregate (kind, List.map operand ops))
+              | Call (call, dest, unwind) ->
+                  Call
+                    ( { call with args = List.map operand call.args },
+                      dest,
+                      unwind )
+              | kind -> kind
+            in
+            List.rev_append !before
+              [ self#visit_statement env { st with kind } ]
+          in
+          { block with statements = List.concat_map update block.statements }
+      end
+    in
+    let block = visitor#visit_block () body.body in
+    if !extra = [] then body
+    else
+      {
+        body with
+        body = block;
+        bound_body_regions = !num_regions;
+        locals =
+          { body.locals with locals = body.locals.locals @ List.rev !extra };
+      }
+  in
+  match f.body with
+  | StructuredBody b -> { f with body = StructuredBody (recover b) }
+  | _ -> f
+
 (** The methods of [Iterator] which stop at the first item for which a closure
     returns some value: see {!inline_closures} *)
-type search = Try | Any | All | Find | FindMap
+type search = Try | Any | All | Find | FindMap | Position
 
 (** Replace the calls to [Iterator::for_each] with loops.
 
@@ -7791,7 +8195,24 @@ type search = Try | Any | All | Find | FindMap
     We do the same for [any], [all], [find] and [find_map], if somebody uses
     what the closure wrote, or if the elements hold mutable borrows: these
     methods also stop at the first item for which the closure returns [true],
-    [false], [true] and [Some(_)], respectively.
+    [false], [true] and [Some(_)], respectively. [position] stops as [any] does,
+    and counts the items for which it continues. In the same cases, we replace
+    [fold]:
+
+    {[
+      x = fold(move it, move init, move f);
+
+        ~~>
+
+      acc = move init;
+      loop {
+        match next(&mut it) {
+          None => break,
+          Some(arg) => { ...; /* inlined body of the closure */ acc = ret }
+        }
+      };
+      x = move acc;
+    ]}
 
     We then remove the definitions of the closures we inlined. *)
 let inline_closures (crate : crate) : crate =
@@ -7802,6 +8223,7 @@ let inline_closures (crate : crate) : crate =
       ("all", All);
       ("find", Find);
       ("find_map", FindMap);
+      ("position", Position);
     ]
   in
   let exception Unsupported in
@@ -8395,14 +8817,14 @@ let inline_closures (crate : crate) : crate =
           | _ -> None
       in
 
-      let contains_mut_borrow (ty : ty) : bool =
+      let contains_mut_borrow ?(behind_shared = true) (ty : ty) : bool =
         let visitor =
           object
             inherit [_] iter_ty as super
 
             method! visit_TRef env r ty kind =
               if kind = RMut then raise Found;
-              super#visit_TRef env r ty kind
+              if behind_shared then super#visit_TRef env r ty kind
 
             method! visit_type_decl_ref env (r : type_decl_ref) =
               (match TypeDecls.find_opt r.id crate.type_decls with
@@ -8550,6 +8972,7 @@ let inline_closures (crate : crate) : crate =
             (used_after : local_id -> bool)
             (target :
               [ `ForEach of fn_ptr
+              | `Fold of fn_ptr
               | `Search of search * fn_ptr
               | `MapNext of fn_ptr
               | `Collect of fn_ptr * (fn_ptr * fn_ptr)
@@ -8561,13 +8984,20 @@ let inline_closures (crate : crate) : crate =
           (* [Iterator::for_each] or [Iterator::map] followed by [collect] *)
           let is_for_each =
             match target with
-            | `ForEach _ | `Search _ | `MapNext _ | `Retain _ | `Collect _ ->
-                true
+            | `ForEach _
+            | `Fold _
+            | `Search _
+            | `MapNext _
+            | `Retain _
+            | `Collect _ -> true
             | `Entry _ | `Option _ -> false
           in
-          let arg, closure =
-            match call.args with
-            | [ arg; Move { kind = PlaceLocal id; _ } ] -> (arg, id)
+          let arg, init, closure =
+            match (target, call.args) with
+            | `Fold _, [ arg; init; Move { kind = PlaceLocal id; _ } ] ->
+                (arg, Some init, id)
+            | `Fold _, _ -> raise Unsupported
+            | _, [ arg; Move { kind = PlaceLocal id; _ } ] -> (arg, None, id)
             | _ -> raise Unsupported
           in
           (* [try_for_each], [any], etc. borrow the iterator. If the borrow was created just
@@ -8651,6 +9081,9 @@ let inline_closures (crate : crate) : crate =
           in
           let callee =
             unwrap (FunDecls.find_opt info.closure_body.id fun_decls)
+            (* In MIR from a dependency, [*n ^= x] first copies the captured
+               borrow. We can only replace the captured places themselves. *)
+            |> inline_mutable_dereferences crate
           in
           let callee_body =
             match callee.body with
@@ -8718,7 +9151,7 @@ let inline_closures (crate : crate) : crate =
              match target with
              | `Search (Try, _) -> true
              | `Search _ -> in_adapter
-             | `Entry _ | `Retain _ | `Option _ -> false
+             | `Fold _ | `Entry _ | `Retain _ | `Option _ -> false
              | `ForEach _ | `MapNext _ | `Collect _ -> true
            in
            let arg_ty =
@@ -8745,10 +9178,21 @@ let inline_closures (crate : crate) : crate =
                    | `Place _ -> None)
                  captured
              in
-             require
-               (has_mut_closure arg_ty
-               || List.exists contains_mut_borrow (output :: arg_ty :: captured)
-               ));
+             match target with
+             | `Search (Position, _) | `Fold _ ->
+                 (* The models of the library work if the closure can only read
+                    mutable borrows *)
+                 let items = (List.nth locals 2).local_ty in
+                 require
+                   (has_mut_closure arg_ty
+                   || List.exists
+                        (contains_mut_borrow ~behind_shared:false)
+                        (output :: items :: captured))
+             | _ ->
+                 require
+                   (has_mut_closure arg_ty
+                   || List.exists contains_mut_borrow
+                        (output :: arg_ty :: captured)));
           (match target with
           | `Collect _ | `Retain _ ->
               (* The library has a model for the closures which only return
@@ -8857,6 +9301,13 @@ let inline_closures (crate : crate) : crate =
               -> ty
             | TAdt { builtin = Some TTuple; generics = { types = []; _ }; _ }
               when is_bool || is_entry -> mk_unit_ty
+            | TAdt
+                {
+                  builtin = Some TTuple;
+                  generics = { types = [ _; ty ]; _ };
+                  _;
+                }
+              when init <> None -> ty
             | _ -> raise Unsupported
           in
           (* The closures of [find] and [retain] only borrow the items *)
@@ -8876,6 +9327,14 @@ let inline_closures (crate : crate) : crate =
           in
           require (option_decl.generics.trait_clauses = []);
           let it = fresh_local span arg_ty in
+          (* [fold]: the accumulator *)
+          let acc = Option.map (fun _ -> fresh_local span dest.ty) init in
+          (* [position]: the number of items for which we continued *)
+          let count =
+            match target with
+            | `Search (Position, _) -> Some (fresh_local span mk_usize_ty)
+            | _ -> None
+          in
           let item =
             if is_for_each then fresh_local span (TAdt option_ref) else it
           in
@@ -8905,6 +9364,21 @@ let inline_closures (crate : crate) : crate =
           in
           let dead ps = List.map (fun p -> mk (StorageDead (place_id p))) ps in
           let cleanup = dead (item :: ret' :: args' :: others') in
+          let usize n : operand =
+            Constant
+              {
+                kind = CInteger (UnsignedInteger (Usize, Z.of_int n));
+                ty = mk_usize_ty;
+              }
+          in
+          (* What to do before the next item *)
+          let next_item =
+            match count with
+            | Some n ->
+                mk (Assign (n, BinaryOp (Add OPanic, Read n, usize 1)))
+                :: cleanup
+            | None -> cleanup
+          in
 
           (* Update the body of the closure *)
           let visitor =
@@ -8975,7 +9449,7 @@ let inline_closures (crate : crate) : crate =
             match search with
             | Try -> variants (try_variants ())
             | FindMap -> variants (option_variants ret'.ty)
-            | Any | Find -> bools false true
+            | Any | Find | Position -> bools false true
             | All -> bools true false
           in
           let bool_value b : rvalue =
@@ -8987,6 +9461,10 @@ let inline_closures (crate : crate) : crate =
             | Any -> bool_value true
             | All -> bool_value false
             | Find -> Use (Move item, NoRetag)
+            | Position ->
+                let r, _, some = option_variants dest.ty in
+                Aggregate
+                  (AggregatedAdt (r, Some some, None), [ Read (unwrap count) ])
           in
           (* The result if there are no more items *)
           let not_found search : rvalue =
@@ -9002,7 +9480,7 @@ let inline_closures (crate : crate) : crate =
                     [ Constant mk_unit_const ] )
             | Any -> bool_value false
             | All -> bool_value true
-            | Find | FindMap -> none ()
+            | Find | FindMap | Position -> none ()
           in
           (* [retain]: put the item back into the vector *)
           let keep_item functions =
@@ -9044,6 +9522,9 @@ let inline_closures (crate : crate) : crate =
           let exit_closure depth (st : statement) : statement list =
             match (target, dest.ty) with
             | `ForEach _, _ -> cleanup @ [ { st with kind = Continue depth } ]
+            | `Fold _, _ ->
+                (mk (Assign (unwrap acc, Use (Move ret', NoRetag))) :: cleanup)
+                @ [ { st with kind = Continue depth } ]
             | `Search (search, _), _ ->
                 let block statements : block =
                   { span; block_id = BlockId.zero; statements }
@@ -9062,7 +9543,7 @@ let inline_closures (crate : crate) : crate =
                            fallback = None;
                          },
                          [
-                           block (cleanup @ [ mk (Continue depth) ]);
+                           block (next_item @ [ mk (Continue depth) ]);
                            block
                              ((mk (Assign (dest, found search)) :: cleanup)
                              @ [ mk (Break depth) ]);
@@ -9219,7 +9700,7 @@ let inline_closures (crate : crate) : crate =
               | None -> update b.statements
               | Some (jump, (before, `Continue, _, after)) ->
                   update (before @ after)
-                  @ cleanup
+                  @ next_item
                   @ [ { jump with kind = Continue depth } ]
               | Some (jump, (before, `Stop, st, after)) ->
                   let set_dest (st : statement) =
@@ -9339,7 +9820,10 @@ let inline_closures (crate : crate) : crate =
                   ],
                   [ Move borrow ] )
             | _ when is_bool || is_entry -> ([], [])
-            | _ -> ([], [ Move item_value ])
+            | _ ->
+                ( [],
+                  List.map (fun acc -> Move acc) (Option.to_list acc)
+                  @ [ Move item_value ] )
           in
           let call_closure =
             borrow_item
@@ -9364,7 +9848,11 @@ let inline_closures (crate : crate) : crate =
           in
           let after =
             match (target, dest.ty) with
-            | (`ForEach next | `Search (_, next) | `Collect (next, _)), _ -> (
+            | ( ( `ForEach next
+                | `Fold next
+                | `Search (_, next)
+                | `Collect (next, _) ),
+                _ ) -> (
                 let iterator =
                   match (target, borrowed_iterator, arg_ty) with
                   | `Search _, Some (_, p), _ -> p
@@ -9415,12 +9903,19 @@ let inline_closures (crate : crate) : crate =
                 @ (if borrowed_iterator = None then
                      [ mk (Assign (it, Use (arg, NoRetag))) ]
                    else [])
+                @ (match (acc, init, count) with
+                  | Some acc, Some init, _ ->
+                      [ mk (Assign (acc, Use (init, NoRetag))) ]
+                  | _, _, Some n -> [ mk (Assign (n, Use (usize 0, NoRetag))) ]
+                  | _ -> [])
                 @ [ { st with kind = Loop (mk_block loop) } ]
-                @ dead (it :: locals)
+                @ dead ((it :: Option.to_list count) @ locals)
                 @
                 match (collected, target) with
                 | Some vec, _ -> [ mk (Assign (dest, Use (Move vec, NoRetag))) ]
                 | None, `Search _ -> []
+                | None, `Fold _ ->
+                    [ mk (Assign (dest, Use (Move (unwrap acc), NoRetag))) ]
                 | None, _ ->
                     [
                       mk
@@ -10113,8 +10608,20 @@ let inline_closures (crate : crate) : crate =
                                     with
                                     | Some target ->
                                         Some (target, before, call, None, [])
-                                    | None ->
-                                        find_map_collect before f call dest))
+                                    | None -> (
+                                        match
+                                          next_of_method "fold" fresh_region f
+                                        with
+                                        | Some next ->
+                                            Some
+                                              ( `Fold next,
+                                                before,
+                                                call,
+                                                None,
+                                                [] )
+                                        | None ->
+                                            find_map_collect before f call dest)
+                                    ))
                           in
                           match target with
                           | None -> (
@@ -10130,7 +10637,8 @@ let inline_closures (crate : crate) : crate =
                               in
                               let used =
                                 match target with
-                                | `ForEach next | `Search (_, next) -> [ next ]
+                                | `ForEach next | `Fold next | `Search (_, next)
+                                  -> [ next ]
                                 | `Collect (next, (new_, push)) ->
                                     [ next; new_; push ]
                                 | `Retain functions ->
@@ -14435,6 +14943,16 @@ let apply_passes (crate : crate) : crate =
   let crate = fix_nested_closure_regions crate in
   let crate = recover_static_capture crate in
   let crate = select_borrowed_as_deref_mut crate in
+  let crate =
+    {
+      crate with
+      fun_decls =
+        FunDecls.map
+          (fun f ->
+            split_duplicated_temporaries f |> recover_reborrowed_operands)
+          crate.fun_decls;
+    }
+  in
   let crate = inline_closures crate in
   let crate = remove_unused_try_trait crate in
   let crate = inline_closure_users crate in
@@ -14469,7 +14987,10 @@ let apply_passes (crate : crate) : crate =
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);
+      (* [remove_useless_joins] also duplicates statements *)
+      ("split_duplicated_temporaries", fun _ -> split_duplicated_temporaries);
       ("inline_mutable_dereferences", inline_mutable_dereferences);
+      ("recover_checked_operations", recover_checked_operations);
       ("index_mutably_before_writes", index_mutably_before_writes);
       ("remove_metadata_calls", remove_metadata_calls);
       ("reuse_matched_elements", reuse_matched_elements);
