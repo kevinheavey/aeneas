@@ -330,6 +330,10 @@ let undo_copies_out_of_shared_values (span : Meta.span) (ctx0 : eval_ctx)
       inherit [_] iter_tvalue
       method! visit_ty _ _ = ()
       method! visit_VSharedBorrow _ _ _ = raise Utils.Found
+
+      method! visit_symbolic_value _ sv =
+        if ty_has_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty then
+          raise Utils.Found
     end
   in
   let visitor =

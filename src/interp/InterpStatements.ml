@@ -1223,7 +1223,7 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
           let ctx =
             if ctx0.relaxed_joins then
               InterpJoin.undo_shared_copies span ctx0 ctx
-            else ctx
+            else InterpJoin.undo_copies_out_of_shared_values span ctx0 ctx
           in
           (ctx, res))
         ctx_resl
