@@ -1571,11 +1571,12 @@ let simplify_let_branching (ctx : ctx) (def : fun_decl) =
       ^ String.concat ",\n\n"
           (List.map (Print.option_to_string (texpr_to_string ctx)) outputs)];
 
+    (* The type of the outputs that we keep *)
     let new_ty =
       mk_simpl_tuple_ty
-        (List.map
-           (fun (e : texpr) -> e.ty)
-           (List.filter_map (fun x -> x) outputs))
+        (List.filter_map
+           (fun (keep, (pat : tpat)) -> if keep then Some pat.ty else None)
+           (List.combine keep pats))
     in
     let new_ty = if monadic then mk_result_ty new_ty else new_ty in
 

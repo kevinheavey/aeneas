@@ -47,4 +47,6 @@ fn main() {
     run_flat("optional", flat::optional);
     run_flat("two_iterators", flat::two_iterators);
     run_flat("three_iterators", flat::three_iterators);
+    run_flat("leave_first", flat::leave_first);
+    run_flat("loops_then_leave", flat::loops_then_leave);
 }

@@ -29,7 +29,12 @@ let loop_abs_reorder_and_add_info (span : Meta.span) (fixed_ids : ids_sets)
 
         method! visit_abs _ abs =
           match abs.kind with
-          | Loop loop_id -> add_abs_cont_to_abs abs loop_id
+          | Loop loop_id
+          (* The fixed abstractions can come from an earlier loop: they have a
+             continuation, which can hold values that were given back after that
+             loop. Don't replace it. *)
+            when not (AbsId.Set.mem abs.abs_id fixed_ids.aids) ->
+              add_abs_cont_to_abs abs loop_id
           | _ -> abs
       end
     in
@@ -257,6 +262,25 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
   (* Return *)
   (fp, !fixed_ids)
 
+(** Give new ids to the abstractions which are not fixed *)
+let refresh_fresh_abs_ids (fixed_aids : AbsId.Set.t) (ctx : eval_ctx) : eval_ctx
+    =
+  let ids = ref AbsId.Map.empty in
+  env_iter_abs
+    (fun abs ->
+      if not (AbsId.Set.mem abs.abs_id fixed_aids) then
+        ids := AbsId.Map.add abs.abs_id (ctx.fresh_abs_id ()) !ids)
+    ctx.env;
+  let subst id = Option.value (AbsId.Map.find_opt id !ids) ~default:id in
+  let update (abs : abs) : abs =
+    {
+      abs with
+      abs_id = subst abs.abs_id;
+      parents = AbsId.Set.map subst abs.parents;
+    }
+  in
+  { ctx with env = env_map_abs update ctx.env }
+
 type break_ctx =
   | NoBreak  (** The loop doesn't contain any break *)
   | Single
@@ -358,6 +382,21 @@ let compute_loop_break_context (config : config) (span : Meta.span)
 
       (* Reorder the fresh abstractions *)
       let break_ctx = reorder_fresh_abs span false fixed_aids break_ctx in
+
+      (* Give the fresh abstractions new ids. Some of them can come from the
+         fixed point, if no path changes them before it breaks: here for
+         instance, the one of [bs]:
+         {[
+           for x in a.iter_mut() {
+             if *x == 0 { break; }
+             if let Some(y) = bs.next() { *y = 1; }
+           }
+         ]}
+         After a break they don't have the loans that they have in the fixed
+         point ([bs] is dead). But when we match the context at a break with this
+         one, we consider that two abstractions with the same id are the same,
+         and would forget to give the value of [bs] back. *)
+      let break_ctx = refresh_fresh_abs_ids fixed_aids break_ctx in
 
       (* Introduce continuation expressions and destructure the region abstractions.
          Also update the kind of any fresh (non-fixed) abstraction to [Loop loop_id]:

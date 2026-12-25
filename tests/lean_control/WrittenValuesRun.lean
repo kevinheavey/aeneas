@@ -48,3 +48,5 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "optional" written_values.flat.optional
 #eval runFlat "two_iterators" written_values.flat.two_iterators
 #eval runFlat "three_iterators" written_values.flat.three_iterators
+#eval runFlat "leave_first" written_values.flat.leave_first
+#eval runFlat "loops_then_leave" written_values.flat.loops_then_leave

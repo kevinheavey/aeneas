@@ -247,3 +247,4 @@ package «tests» {}
 @[default_target] lean_lib ClosureIterators
 @[default_target] lean_lib DynClosureBorrows
 @[default_target] lean_lib JoinedNestedBorrows
+@[default_target] lean_lib LoopsThatLeave

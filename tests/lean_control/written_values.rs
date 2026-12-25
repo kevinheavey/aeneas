@@ -388,4 +388,56 @@ pub mod flat {
         v.push(sum * 100 + last);
         v.push(other[0] * 100 + other[2]);
     }
+    /// Loops that leave before they use their second iterator
+    pub fn leave_first(v: &mut Vec<u64>) {
+        fn stop(a: &mut [u64], b: &mut [u64]) {
+            let mut bs = b.iter_mut();
+            for a in a.iter_mut() {
+                if *a == 2 {
+                    break;
+                }
+                if let Some(b) = bs.next() {
+                    *b = *a + 10;
+                }
+            }
+        }
+        fn leave(a: &mut [u64], b: &mut [u64]) -> u64 {
+            let mut bs = b.iter_mut();
+            for a in a.iter_mut() {
+                if *a == 12 {
+                    return 8;
+                }
+                *a += 1;
+                if let Some(b) = bs.next() {
+                    *b += 20;
+                }
+            }
+            1
+        }
+        let (a, b) = v.split_at_mut(3);
+        stop(a, b);
+        let n = leave(b, a);
+        v.push(n);
+        let (a, b) = v.split_at_mut(3);
+        let n = leave(a, b);
+        v.push(n);
+    }
+    /// Two loops in a row, of which the second one can leave
+    pub fn loops_then_leave(v: &mut Vec<u64>) {
+        fn run(a: &mut [u64], b: &mut [u64]) -> bool {
+            for a in a.iter_mut() {
+                *a += 30;
+            }
+            for b in b.iter_mut() {
+                if *b == 5 {
+                    return false;
+                }
+                *b += 40;
+            }
+            true
+        }
+        let (a, b) = v.split_at_mut(3);
+        let all = run(a, b);
+        v.push(all as u64);
+    }
 }
