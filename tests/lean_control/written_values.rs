@@ -789,4 +789,93 @@ pub mod flat {
         v.push(last);
         v.push((a * 1000 + b * 10 + next) as u64);
     }
+    /// `as_deref_mut` on options which hold mutable borrows
+    pub fn optional_outputs(v: &mut Vec<u64>) {
+        fn put(out: Option<&mut Vec<u64>>, x: u64) {
+            if let Some(out) = out {
+                out.push(x);
+            }
+        }
+        fn all(mut out: Option<&mut Vec<u64>>, last: &mut Option<u64>, xs: &[u64]) -> u64 {
+            let mut n = 0;
+            for &x in xs {
+                if let Some(out) = out.as_deref_mut() {
+                    out.push(x);
+                    n += x;
+                }
+                put(out.as_deref_mut(), n);
+                if x == 7 {
+                    out = None;
+                }
+                *last = Some(x);
+            }
+            put(out, 90);
+            n
+        }
+        let mut last = None;
+        let a = all(Some(v), &mut last, &[5, 6]);
+        let b = all(Some(v), &mut last, &[7, 8]);
+        let c = all(None, &mut last, &[9]);
+        v.push(a * 100 + b * 10 + c);
+        v.push(last.unwrap_or(1));
+    }
+    /// Closures which get mutable borrows, and remainders in an index expression
+    pub fn changed_in_place(v: &mut Vec<u64>) {
+        fn change(rows: &mut [u64], mut f: impl FnMut(&mut u64)) {
+            for r in rows {
+                f(r);
+            }
+        }
+        for i in 0..5 {
+            v.push(i * 10);
+        }
+        let x = v[1];
+        change(v, |r| *r += x);
+        change(v, |r| *r *= 2);
+        for c in v.chunks_mut(2) {
+            c[c.len() - 1] = c[0] % 7;
+        }
+    }
+    /// Loops which leave early, and later loops over what they changed
+    pub fn after_exits(v: &mut Vec<u64>) {
+        fn copy(a: &mut [u64], b: &mut [u64], stop: u64) -> u64 {
+            let mut it = b.iter_mut();
+            for x in a.iter_mut() {
+                let Some(y) = it.next() else {
+                    return *x;
+                };
+                *y = *x + 5;
+                *x = 1;
+                if *y == stop {
+                    return 90;
+                }
+            }
+            for i in 0..2 {
+                b[i] += 16;
+            }
+            for (i, (x, y)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
+                if *y == stop {
+                    if i == 1 {
+                        break;
+                    }
+                    return 91;
+                }
+                *x += *y;
+                *y = 2;
+            }
+            7
+        }
+        for (n, stop) in [(3, 0), (2, 0), (3, 13), (3, 28), (3, 29), (3, 30)] {
+            let mut a = [7, 8, 9];
+            let mut b = [0, 0, 0];
+            let r = copy(&mut a, &mut b[..n], stop);
+            v.push(r);
+            for x in a {
+                v.push(x);
+            }
+            for x in b {
+                v.push(x);
+            }
+        }
+    }
 }

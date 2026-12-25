@@ -166,3 +166,22 @@ pub fn captured(xs: &[u32]) -> u32 {
     let _ = add(4);
     sum
 }
+
+fn change(rows: &mut [u32], mut f: impl FnMut(&mut u32)) {
+    for r in rows {
+        f(r);
+    }
+}
+
+/// The closure gets a mutable borrow, but captures nothing that it changes
+pub fn set_all(rows: &mut [u32], x: u32) {
+    change(rows, |r| *r = x);
+    change(rows, |r| *r ^= 1);
+}
+
+/// The index is computed between the checks of the remainder and the remainder
+pub fn last_of_chunks(rows: &mut [u32], x: u32, y: u32) {
+    for c in rows.chunks_mut(2) {
+        c[c.len() - 1] = (x & 7) % y;
+    }
+}

@@ -1018,4 +1018,145 @@ def captured (xs : Slice Std.U32) : Result Std.U32 := do
   let sum1 := call_mut_back add
   ok sum1
 
+/-- [closure_users::set_all]: loop body 0:
+    Source: 'tests/src/closure_users.rs', lines 171:4-173:5
+    Visibility: public -/
+@[rust_loop_body]
+def set_all_loop0.body
+  (x : Std.U32) (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U32) ×
+    (core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32))
+    (core.slice.iter.IterMut Std.U32))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (let im := next_back iter1 none
+                      back im))
+  | some _ =>
+    ok (cont (iter1, fun im => let im1 := next_back im (some x)
+                               back im1))
+
+/-- [closure_users::set_all]: loop 0:
+    Source: 'tests/src/closure_users.rs', lines 171:4-173:5
+    Visibility: public -/
+@[rust_loop]
+def set_all_loop0
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  (x : Std.U32) :
+  Result (core.slice.iter.IterMut Std.U32)
+  := do
+  loop
+    (fun (iter1, back1) => set_all_loop0.body x iter1 back1)
+    (iter, back)
+
+/-- [closure_users::set_all]: loop body 1:
+    Source: 'tests/src/closure_users.rs', lines 171:4-173:5
+    Visibility: public -/
+@[rust_loop_body]
+def set_all_loop1.body
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U32) ×
+    (core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32))
+    ((core.slice.iter.IterMut Std.U32) × (core.slice.iter.IterMut Std.U32 →
+    core.slice.iter.IterMut Std.U32)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (iter1, fun im => let im1 := next_back im none
+                                       back im1))
+  | some r =>
+    let r1 ← lift (r ^^^ 1#u32)
+    ok (cont (iter1, fun im => let im1 := next_back im (some r1)
+                               back im1))
+
+/-- [closure_users::set_all]: loop 1:
+    Source: 'tests/src/closure_users.rs', lines 171:4-173:5
+    Visibility: public -/
+@[rust_loop]
+def set_all_loop1
+  (iter : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  :
+  Result ((core.slice.iter.IterMut Std.U32) × (core.slice.iter.IterMut Std.U32
+    → core.slice.iter.IterMut Std.U32))
+  := do
+  loop
+    (fun (iter1, back1) => set_all_loop1.body iter1 back1)
+    (iter, back)
+
+/-- [closure_users::set_all]:
+    Source: 'tests/src/closure_users.rs', lines 177:0-180:1
+    Visibility: public -/
+def set_all (rows : Slice Std.U32) (x : Std.U32) : Result (Slice Std.U32) := do
+  let (iter, into_iter_back) ←
+    MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+      rows
+  let back ← set_all_loop0 iter (fun im => im) x
+  let rows1 := into_iter_back back
+  let (iter1, into_iter_back1) ←
+    MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+      rows1
+  let (im, back1) ← set_all_loop1 iter1 (fun im1 => im1)
+  let im1 := back1 im
+  ok (into_iter_back1 im1)
+
+/-- [closure_users::last_of_chunks]: loop body 0:
+    Source: 'tests/src/closure_users.rs', lines 184:4-186:5
+    Visibility: public -/
+@[rust_loop_body]
+def last_of_chunks_loop.body
+  (x : Std.U32) (y : Std.U32) (iter : core.slice.iter.ChunksMut Std.U32)
+  (back : core.slice.iter.ChunksMut Std.U32 → core.slice.iter.ChunksMut
+  Std.U32) :
+  Result (ControlFlow ((core.slice.iter.ChunksMut Std.U32) ×
+    (core.slice.iter.ChunksMut Std.U32 → core.slice.iter.ChunksMut Std.U32))
+    (core.slice.iter.ChunksMut Std.U32))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorChunksMut.next iter
+  match o with
+  | none => ok (done (let cm := next_back iter1 none
+                      back cm))
+  | some c =>
+    let i ← lift (x &&& 7#u32)
+    massert (¬ (y = 0#u32))
+    let i1 := Slice.len c
+    let i2 ← i1 - 1#usize
+    let (_, index_mut_back) ← Slice.index_mut_usize c i2
+    let i3 ← i % y
+    ok (cont (iter1,
+      fun cm =>
+        let s := index_mut_back i3
+        let cm1 := next_back cm (some s)
+        back cm1))
+
+/-- [closure_users::last_of_chunks]: loop 0:
+    Source: 'tests/src/closure_users.rs', lines 184:4-186:5
+    Visibility: public -/
+@[rust_loop]
+def last_of_chunks_loop
+  (iter : core.slice.iter.ChunksMut Std.U32)
+  (back : core.slice.iter.ChunksMut Std.U32 → core.slice.iter.ChunksMut
+  Std.U32) (x : Std.U32) (y : Std.U32) :
+  Result (core.slice.iter.ChunksMut Std.U32)
+  := do
+  loop
+    (fun (iter1, back1) => last_of_chunks_loop.body x y iter1 back1)
+    (iter, back)
+
+/-- [closure_users::last_of_chunks]:
+    Source: 'tests/src/closure_users.rs', lines 183:0-187:1
+    Visibility: public -/
+def last_of_chunks
+  (rows : Slice Std.U32) (x : Std.U32) (y : Std.U32) :
+  Result (Slice Std.U32)
+  := do
+  let (iter, chunks_mut_back) ← core.slice.Slice.chunks_mut rows 2#usize
+  let back ← last_of_chunks_loop iter (fun cm => cm) x y
+  ok (chunks_mut_back back)
+
 end closure_users

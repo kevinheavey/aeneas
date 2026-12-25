@@ -881,10 +881,10 @@ let lean_builtin_funs =
       "core::cell::lazy::{core::ops::deref::Deref<core::cell::lazy::LazyCell<@T, \
        @F>, @T>}::deref"
       "core.cell.lazy.LazyCell.Insts.CoreOpsDerefDeref.deref";
-    (* file: "Aeneas/Std/CharDigit.lean", line: 10 *)
+    (* file: "Aeneas/Std/CharDigit.lean", line: 24 *)
     mk_fun "core::char::convert::{core::convert::From<char, u8>}::from"
       "core.char.convert.FromCharU8.from";
-    (* file: "Aeneas/Std/CharDigit.lean", line: 28 *)
+    (* file: "Aeneas/Std/CharDigit.lean", line: 57 *)
     mk_fun "core::char::methods::{char}::to_digit"
       "core.char.methods.Char.to_digit";
     (* file: "Aeneas/Std/Core/Core.lean", line: 115 *)
@@ -3052,6 +3052,9 @@ let lean_builtin_funs =
     (* file: "Aeneas/Std/Cow.lean", line: 59 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_deref_mut"
       "core.option.Option.as_deref_mut";
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 81 *)
+    mk_fun "core::option::{core::option::Option<@T>}::as_deref_mut_borrowed"
+      "core.option.Option.as_deref_mut_borrowed";
     (* file: "Aeneas/Std/SliceAdapters.lean", line: 40 *)
     mk_fun "core::option::{core::option::Option<@T>}::as_mut"
       "core.option.Option.as_mut";
@@ -3603,7 +3606,7 @@ let lean_builtin_funs =
       "core::slice::{[@T]}::{core::ops::function::FnOnce<@,\
       \ (&'0 mut [@T]), core::option::Option<&'0 mut [@T; @N]>>}::call_once"
       "core.ops.function.LendingSlice.call_once";
-    (* file: "Aeneas/Std/BorrowedElements.lean", line: 78 *)
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 86 *)
     mk_fun "core::slice::{core::default::Default<&'0 mut [@T]>}::default"
       "MutSlice.Insts.CoreDefaultDefault.default";
     (* file: "Aeneas/Std/SlicePattern.lean", line: 20 *)
@@ -4309,7 +4312,7 @@ let lean_builtin_trait_impls =
     (* file: "Aeneas/Std/Core/Convert.lean", line: 58 *)
     mk_trait_impl "core::convert::{core::convert::TryInto<@T, @U>}"
       "core.convert.TryIntoFrom";
-    (* file: "Aeneas/Std/BorrowedElements.lean", line: 82 *)
+    (* file: "Aeneas/Std/BorrowedElements.lean", line: 90 *)
     mk_trait_impl "core::default::Default<&'0 mut [@T]>"
       "MutSlice.Insts.CoreDefaultDefault";
     (* file: "Aeneas/Std/BorrowFilter.lean", line: 40 *)

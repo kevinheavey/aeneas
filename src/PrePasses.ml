@@ -1767,6 +1767,79 @@ let rec assigned_first (id : local_id) (b : block) : bool =
       | Loop body -> assigned_first id body
       | _ -> false)
 
+(** If a loop has several exits, what follows it is in the branch which leaves
+    it:
+    {[
+      loop {
+        match next(&mut iter) {
+          None => { loop { ... }; ...; break 0 }
+          Some => { ... }
+        }
+        ... // This can return
+      }
+    ]}
+
+    End the lifetimes of some variables at the beginning of such a branch, if it
+    doesn't use them. The variables must not be used after the loop. [body] is
+    the body of the loop. We leave the branches without loops as they are. *)
+let end_in_exits (dead : LocalId.Set.t) (body : block) : block =
+  (* Do all the paths leave the loop? *)
+  let rec exits (b : block) : bool =
+    match List.rev b.statements with
+    | { kind = Break _ | Return; _ } :: _ -> true
+    | { kind = Continue i; _ } :: _ -> i > 0
+    | { kind = Switch (_, bs); _ } :: _ -> List.for_all exits bs
+    | _ -> false
+  in
+  let continues (b : block) : bool =
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+        method! visit_Loop depth b = super#visit_Loop (depth + 1) b
+        method! visit_Continue depth i = if i = depth then raise Found
+      end
+    in
+    try
+      visitor#visit_block 0 b;
+      false
+    with Found -> true
+  in
+  let has_loop (b : block) : bool =
+    List.exists
+      (fun (st : statement) ->
+        match st.kind with
+        | Loop _ -> true
+        | _ -> false)
+      b.statements
+  in
+  let rec update (dead : LocalId.Set.t) (b : block) : block =
+    if LocalId.Set.is_empty dead then b
+    else
+      let update_statement (st : statement) : statement =
+        match st.kind with
+        | Switch (data, bs) ->
+            { st with kind = Switch (data, List.map (update_branch dead) bs) }
+        | _ -> st
+      in
+      { b with statements = List.map update_statement b.statements }
+  and update_branch dead (b : block) : block =
+    match b.statements with
+    | st :: _ when has_loop b && exits b && not (continues b) ->
+        let uses = count_uses b in
+        let used, unused =
+          LocalId.Set.partition (fun id -> LocalId.Map.mem id uses) dead
+        in
+        let b = update used b in
+        let ends =
+          List.map
+            (fun id -> { st with kind = StorageDead id })
+            (LocalId.Set.elements unused)
+        in
+        { b with statements = ends @ b.statements }
+    | _ -> update dead b
+  in
+  update dead body
+
 (** End the lifetimes of some variables after the last statement which uses
     them, in the innermost block which contains all their uses. All the paths
     which join after this block then agree on those variables.
@@ -1775,9 +1848,12 @@ let rec assigned_first (id : local_id) (b : block) : bool =
     it.
 
     If the last use of a variable of [matched] is a switch, every branch ends
-    it, so that the branches agree on it when they join. *)
-let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
-    (b : block) : block =
+    it, so that the branches agree on it when they join.
+
+    We leave a variable as it is if the block already ends it later, unless it
+    is in [early]. *)
+let rec end_after_last_use ?(matched = LocalId.Set.empty)
+    ?(early = LocalId.Set.empty) (dead : LocalId.Set.t) (b : block) : block =
   if LocalId.Set.is_empty dead then b
   else
     let rec go dead ended (ss : statement list) : statement list =
@@ -1785,7 +1861,10 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
       match ss with
       | [] -> []
       | ({ kind = StorageDead id; _ } as st) :: before ->
-          go dead (LocalId.Set.add id ended) before @ [ st ]
+          let ended =
+            if LocalId.Set.mem id early then ended else LocalId.Set.add id ended
+          in
+          go dead ended before @ [ st ]
       | st :: before ->
           let uses = count_uses { b with statements = [ st ] } in
           let here =
@@ -1806,7 +1885,7 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
                       here
                   in
                   ( LocalId.Set.diff after inside,
-                    end_after_last_use ~matched inside b :: bs )
+                    end_after_last_use ~matched ~early inside b :: bs )
                 in
                 let after, bs = List.fold_left visit_branch (here, []) bs in
                 let split = LocalId.Set.inter after matched in
@@ -1817,7 +1896,7 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
                       (fun id -> LocalId.Map.mem id uses_b)
                       split
                   in
-                  let b = end_after_last_use ~matched used b in
+                  let b = end_after_last_use ~matched ~early used b in
                   let ends =
                     List.map
                       (fun id -> { st with kind = StorageDead id })
@@ -1835,8 +1914,10 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
                       && assigned_first id body)
                     here
                 in
-                let body = end_after_last_use ~matched inside body in
-                ({ st with kind = Loop body }, LocalId.Set.diff here inside)
+                let body = end_after_last_use ~matched ~early inside body in
+                let after = LocalId.Set.diff here inside in
+                let body = end_in_exits (LocalId.Set.inter after early) body in
+                ({ st with kind = Loop body }, after)
             | Return | Break _ | Continue _ | Panic _ -> (st, LocalId.Set.empty)
             | _ -> (st, here)
           in
@@ -1907,6 +1988,121 @@ let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
   let body = visit ~top:true body in
   (body, !names)
 
+(** The mutable iterators over slices which only loops use:
+    {[
+      let mut it = a.iter_mut();
+      for x in b { let Some(y) = it.next() else { break }; ... }
+      // [it] is still alive, but nothing uses it
+      for i in 0..2 { a[i] = 0; }
+    ]}
+
+    The last loop can only write to [a] once we ended the borrow in [it]. If we
+    do so when it needs it, that is, inside of the loop, then the environments
+    before and after an iteration disagree about [it]. So we end the iterator
+    after the last loop which uses it. This has no effect at runtime, because
+    those iterators don't implement [Drop], and it can't make us accept a wrong
+    program: we could not read the iterator afterwards.
+
+    We require that all the borrows of the iterator are in a loop which doesn't
+    contain its creation. This way, no such borrow is alive when we end it. *)
+let loop_iterators (crate : crate) (body : expr_body) : LocalId.Set.t =
+  let patterns =
+    List.map NameMatcher.parse_pattern
+      [
+        "core::slice::iter::IterMut";
+        "core::slice::iter::ChunksMut";
+        "core::slice::iter::ChunksExactMut";
+      ]
+  in
+  let is_iterator (ty : ty) =
+    match ty with
+    | TAdt { id; _ } -> (
+        match TypeDecls.find_opt id crate.type_decls with
+        | Some d ->
+            List.exists
+              (fun p -> ExtractName.match_name crate p d.item_meta.name)
+              patterns
+        | None -> false)
+    | _ -> false
+  in
+  let candidates =
+    List.filter_map
+      (fun (var : local) ->
+        if
+          LocalId.to_int var.index > body.locals.arg_count
+          && is_iterator var.local_ty
+        then Some var.index
+        else None)
+      body.locals.locals
+    |> LocalId.Set.of_list
+  in
+  if LocalId.Set.is_empty candidates then candidates
+  else
+    let named =
+      List.filter_map
+        (fun (var : local) -> if var.name <> None then Some var.index else None)
+        body.locals.locals
+    in
+    (* The loops around the creation of each iterator *)
+    let created = ref LocalId.Map.empty in
+    let rejected = ref LocalId.Set.empty in
+    let reject id = rejected := LocalId.Set.add id !rejected in
+    let fresh = ref 0 in
+    let visitor =
+      object (self)
+        inherit [_] iter_statement as super
+
+        method! visit_Loop loops b =
+          incr fresh;
+          super#visit_Loop (!fresh :: loops) b
+
+        method! visit_StorageLive _ _ = ()
+        method! visit_StorageDead _ _ = ()
+        method! visit_Borrowck _ _ = ()
+
+        method! visit_Call loops call dest u =
+          (match dest.kind with
+          | PlaceLocal id -> self#create loops id
+          | _ -> super#visit_place loops dest);
+          super#visit_call loops call;
+          super#visit_block loops u
+
+        method! visit_Assign loops p rv =
+          match (p.kind, rv) with
+          | PlaceLocal r, RvRef ({ kind = PlaceLocal id; _ }, _, _)
+            when LocalId.Set.mem id candidates ->
+              let rec strictly_inside inner outer =
+                match inner with
+                | [] -> false
+                | _ :: inner -> inner = outer || strictly_inside inner outer
+              in
+              let ok =
+                match LocalId.Map.find_opt id !created with
+                | Some outer -> strictly_inside loops outer
+                | None -> false
+              in
+              if List.mem r named || not ok then reject id
+          | PlaceLocal id, Use (Move { kind = PlaceLocal id'; _ }, _) ->
+              (* We don't end an iterator which moves *)
+              self#create loops id;
+              reject id'
+          | _ ->
+              (match p.kind with
+              | PlaceLocal id -> self#create loops id
+              | _ -> super#visit_place loops p);
+              super#visit_rvalue loops rv
+
+        (* All the other uses *)
+        method! visit_local_id _ id = reject id
+
+        method private create loops id =
+          if LocalId.Map.mem id !created then reject id
+          else created := LocalId.Map.add id loops !created
+      end
+    in
+    visitor#visit_block [] body.body;
+    LocalId.Set.diff candidates !rejected
+
 (** Charon introduces temporaries, for instance to turn indexing operations into
     function calls, and only ends their lifetimes at the end of the function. In
     a loop, we have to join them with those of the previous iterations. This is
@@ -1921,7 +2117,7 @@ let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
 
     The same goes for a temporary such as an [Option<&&T>], on which a [match]
     branches: its variants can't be joined, so every branch ends it. *)
-let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
+let end_temporaries (crate : crate) (f : fun_decl) : fun_decl =
   match f.body with
   | StructuredBody body ->
       (* The uses of a borrowed variable are not all visible. This is the case
@@ -2056,7 +2252,9 @@ let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
         |> LocalId.Set.of_list
       in
       let dead = LocalId.Set.union (LocalId.Set.of_list temporaries) matched in
-      let block = end_after_last_use ~matched dead body.body in
+      let early = loop_iterators crate body in
+      let dead = LocalId.Set.union dead early in
+      let block = end_after_last_use ~matched ~early dead body.body in
       { f with body = StructuredBody { body with body = block } }
   | _ -> f
 
@@ -7143,6 +7341,173 @@ let inline_closures (crate : crate) : crate =
                 !callees)
   | _ -> crate
 
+(** Select another model of [Option::as_deref_mut] for an option which holds a
+    mutable borrow:
+
+    {[
+      // [T] is instantiated with [&'a mut U]
+      fn as_deref_mut<'b, T: DerefMut>(x: &'b mut Option<T>) -> Option<&'b mut T::Target>
+
+        ~~>
+
+      fn as_deref_mut_borrowed<'b, 'a, U>(x: &'b mut Option<&'a mut U>) -> Option<&'b mut U>
+    ]}
+
+    The implementation of [DerefMut] for [&'a mut U] returns the borrow itself,
+    so the function reborrows what is in the option. The model has to return a
+    backward function for ['a] too, and it doesn't need the dictionary for
+    [DerefMut], which doesn't type-check because the trait doesn't know ['a]. *)
+let select_borrowed_as_deref_mut (crate : crate) : crate =
+  let pattern =
+    NameMatcher.parse_pattern
+      "core::option::{core::option::Option<@T>}::as_deref_mut"
+  in
+  let original =
+    FunDecls.values crate.fun_decls
+    |> List.find_opt (fun (d : fun_decl) ->
+           ExtractName.match_name crate pattern d.item_meta.name)
+  in
+  match original with
+  | Some
+      ({
+         signature =
+           { inputs = [ TRef (_, TAdt { id = option_id; _ }, RMut) ]; _ };
+         generics = { types = param :: _; _ };
+         _;
+       } as original) ->
+      let id =
+        FunDeclId.of_int
+          (List.fold_left
+             (fun n (id, _) -> max n (FunDeclId.to_int id + 1))
+             0
+             (FunDeclId.Map.bindings crate.fun_decls))
+      in
+      let callers = ref FunDeclId.TreeMap.empty in
+      let update (caller : fun_decl) : fun_decl =
+        let changed = ref false in
+        let visitor =
+          object
+            inherit [_] map_statement as super
+
+            method! visit_fn_ptr env f =
+              match (f.kind, f.generics.types) with
+              | Fun id', TRef (_, ty, RMut) :: _ when id' = original.def_id ->
+                  changed := true;
+                  {
+                    kind = Fun id;
+                    generics =
+                      {
+                        empty_generic_args with
+                        regions = [ RErased; RErased ];
+                        types = [ ty ];
+                      };
+                  }
+              | _ -> super#visit_fn_ptr env f
+          end
+        in
+        match caller.body with
+        | StructuredBody body ->
+            let block = visitor#visit_block () body.body in
+            if !changed then (
+              callers :=
+                FunDeclId.TreeMap.add caller.def_id [ IdFun id ] !callers;
+              { caller with body = StructuredBody { body with body = block } })
+            else caller
+        | _ -> caller
+      in
+      let fun_decls = FunDecls.map update crate.fun_decls in
+      if FunDeclId.TreeMap.is_empty !callers then crate
+      else
+        let region i : region_param =
+          {
+            index = RegionId.of_int i;
+            name = None;
+            variance = VaUnknown;
+            mutability = LtUnknown;
+            late_bound = true;
+          }
+        in
+        let outer, inner = (region 0, region 1) in
+        let var (r : region_param) = RVar (Free r.index) in
+        let elem = TVar (Free param.index) in
+        let option ty : ty =
+          TAdt
+            {
+              id = option_id;
+              generics = { empty_generic_args with types = [ ty ] };
+              builtin = None;
+            }
+        in
+        let name =
+          match List.rev original.item_meta.name with
+          | PeIdent (_, d) :: name ->
+              List.rev (PeIdent ("as_deref_mut_borrowed", d) :: name)
+          | _ -> original.item_meta.name
+        in
+        let decl : fun_decl =
+          {
+            original with
+            def_id = id;
+            item_meta =
+              {
+                original.item_meta with
+                name;
+                lang_item = None;
+                diagnostic_item = None;
+              };
+            generics =
+              {
+                empty_generic_params with
+                regions = [ outer; inner ];
+                types = [ param ];
+                outlives =
+                  [
+                    {
+                      binder_regions = [];
+                      outlives = [];
+                      binder_value = (var inner, var outer);
+                    };
+                  ];
+              };
+            signature =
+              {
+                original.signature with
+                inputs =
+                  [
+                    TRef (var outer, option (TRef (var inner, elem, RMut)), RMut);
+                  ];
+                output = option (TRef (var outer, elem, RMut));
+              };
+            body = OpaqueBody;
+          }
+        in
+        {
+          crate with
+          fun_decls =
+            FunDeclId.Map.of_list
+              ((id, Ok decl) :: FunDeclId.Map.bindings fun_decls);
+        }
+        |> reorder_new_callees !callers
+  | _ -> crate
+
+(** Does a type contain a mutable borrow, without looking into the definitions
+    of structures? *)
+let mentions_mut_borrow (ty : ty) : bool =
+  let exception Found in
+  let visitor =
+    object
+      inherit [_] iter_ty as super
+
+      method! visit_TRef env r ty kind =
+        if kind = RMut then raise Found;
+        super#visit_TRef env r ty kind
+    end
+  in
+  try
+    visitor#visit_ty () ty;
+    false
+  with Found -> true
+
 (** Inline some calls which receive a closure that captures mutable borrows:
 
     {[
@@ -7183,7 +7548,8 @@ let inline_closures (crate : crate) : crate =
       type of the closure
     - the closure belongs to a generic function and captured one of its
       parameters, which is itself a closure
-    - the function passes mutable borrows to the closure
+    - the function passes mutable borrows to the closure, whatever the closure
+      captured: the translated trait does not return what it leaves in them
     - it is in a loop which would have to carry the closure
 
     We do not inline functions without a body, nor recursive functions. *)
@@ -7231,25 +7597,10 @@ let inline_closure_users (crate : crate) : crate =
         | _ -> None)
     | _ -> None
   in
-  let has_mut_borrow (ty : ty) : bool =
-    let visitor =
-      object
-        inherit [_] iter_ty as super
-
-        method! visit_TRef env r ty kind =
-          if kind = RMut then raise Found;
-          super#visit_TRef env r ty kind
-      end
-    in
-    try
-      visitor#visit_ty () ty;
-      false
-    with Found -> true
-  in
   (* Is it the type of a closure which captured a mutable borrow? *)
   let is_mut_closure (ty : ty) : bool =
     match captured_tys ty with
-    | Some tys -> List.exists has_mut_borrow tys
+    | Some tys -> List.exists mentions_mut_borrow tys
     | None -> false
   in
   let is_ty_var = function
@@ -7290,9 +7641,24 @@ let inline_closure_users (crate : crate) : crate =
     || List.exists
          (fun (c : trait_param) ->
            match c.trait.binder_value.generics.types with
-           | TVar _ :: args -> List.exists has_mut_borrow args
+           | TVar _ :: args -> List.exists mentions_mut_borrow args
            | _ -> false)
          d.generics.trait_clauses
+  in
+  (* The same for a closure which the function can call several times. The trait
+     [FnOnce] returns what the closure leaves in its arguments, but [FnMut]
+     doesn't. *)
+  let has_repeated_mut_callback (d : fun_decl) =
+    List.exists
+      (fun (c : trait_param) ->
+        let c = c.trait.binder_value in
+        match c.generics.types with
+        | TVar _ :: args when List.exists mentions_mut_borrow args -> (
+            match TraitDecls.find_opt c.id crate.trait_decls with
+            | Some d -> d.item_meta.lang_item <> Some RustcLangItemFnOnce
+            | None -> false)
+        | _ -> false)
+      d.generics.trait_clauses
   in
   (* Does nothing happen when we drop the closure? *)
   let drops_nothing (ty : ty) : bool =
@@ -7349,7 +7715,9 @@ let inline_closure_users (crate : crate) : crate =
       | TraitMethod
           ({ kind = TraitImpl r; trait_decl_ref = { generics; _ }; _ }, id)
         when match generics.types with
-             | ty :: _ -> is_mut_closure ty
+             | ty :: args ->
+                 is_mut_closure ty
+                 || (is_closure ty && List.exists mentions_mut_borrow args)
              | [] -> false -> (
           match TraitImpls.find_opt r.id crate.trait_impls with
           | None -> f
@@ -7665,18 +8033,20 @@ let inline_closure_users (crate : crate) : crate =
                (fun op (l : local) ->
                  match op with
                  | Move { ty = TRef (_, ty, RMut); kind = PlaceLocal r } ->
-                     is_mut_closure ty
-                     && (has_mut_callback callee
-                        || in_loop
-                           &&
-                           match borrowed r with
-                           | Some ({ kind = PlaceLocal c; _ }, _) ->
-                               not (is_created before c)
-                           | _ -> false)
+                     (is_closure ty && has_repeated_mut_callback callee)
+                     || is_mut_closure ty
+                        && (has_mut_callback callee
+                           || in_loop
+                              &&
+                              match borrowed r with
+                              | Some ({ kind = PlaceLocal c; _ }, _) ->
+                                  not (is_created before c)
+                              | _ -> false)
                  | Move { ty; _ } ->
-                     is_mut_closure ty
-                     && (has_mut_callback callee || captured_param ty
-                        || not (List.mem_assoc l.index only_called))
+                     (is_closure ty && has_repeated_mut_callback callee)
+                     || is_mut_closure ty
+                        && (has_mut_callback callee || captured_param ty
+                           || not (List.mem_assoc l.index only_called))
                  | _ -> false)
                args params);
         if by_borrow = [] then f.generics
@@ -7776,9 +8146,9 @@ let inline_closure_users (crate : crate) : crate =
                   removed := rs @ !removed;
                   `Borrow p
               | Move ({ kind = PlaceLocal c; _ } as p)
-                when is_mut_closure p.ty && uses c = 2 -> `Alias p
+                when is_closure p.ty && uses c = 2 -> `Alias p
               | Move { kind = PlaceLocal r; ty = TRef (_, ty, RMut) }
-                when is_mut_closure ty && uses r = 2 -> (
+                when is_closure ty && uses r = 2 -> (
                   match borrowed r with
                   | Some (p, rs) ->
                       removed := rs @ !removed;
@@ -8010,7 +8380,7 @@ let inline_closure_users (crate : crate) : crate =
                        | Move { ty = TRef (_, ty, RMut); _ } ->
                            is_mut_closure ty || is_ty_var ty || is_dyn ty
                            || is_closure ty
-                       | Move { ty; _ } -> is_mut_closure ty
+                       | Move { ty; _ } -> is_closure ty
                        | _ -> false)
                      args -> (
                 let saved = (!num_regions, !num_locals, !extra, !unused) in
@@ -8289,7 +8659,14 @@ let inline_closure_calls (crate : crate) : crate =
                 `Local (op, fresh_local st.span ty))
           operands
       in
-      require !captured_borrow;
+      (* Lean rejects the dictionary of a closure which gets mutable borrows, as
+         it doesn't return what the closure leaves in them *)
+      let gets_borrow =
+        match callee.signature.inputs with
+        | [ _; args ] -> mentions_mut_borrow args
+        | _ -> false
+      in
+      require (!captured_borrow || gets_borrow);
 
       let inline_call (st : statement) (f : fn_ptr) (args : operand)
           (dest : place) : statement list =
@@ -9060,6 +9437,43 @@ let split_iterators (crate : crate) : crate =
           | _ -> None
         in
 
+        (* If the [match] on [o] is at the beginning of a label (see
+           {!is_label}), return what comes before the label, the label, its
+           body, and what follows. A label runs once (nothing continues it, and
+           its end isn't reached), so the call to [next] can be inside of it. *)
+        let rec enter_label (o : local_id) (ss : statement list) =
+          let rec skip before (ss : statement list) =
+            match ss with
+            | ({ kind = StorageDead id; _ } as st) :: ss when id <> o ->
+                skip (st :: before) ss
+            | { kind = Borrowck _; _ } :: ss -> skip before ss
+            | _ -> (List.rev before, ss)
+          in
+          match skip [] ss with
+          | between, ({ kind = Loop b; _ } as label) :: ss
+            when is_label b && leaves b -> (
+              match skip [] b.statements with
+              | ( _,
+                  {
+                    kind =
+                      Switch
+                        ( {
+                            scrutinee =
+                              SwitchDiscriminant { kind = PlaceLocal id; _ };
+                            _;
+                          },
+                          _ );
+                    _;
+                  }
+                  :: _ )
+                when id = o -> Some (between, label, b, ss)
+              (* Labels can be nested *)
+              | _ when enter_label o b.statements <> None ->
+                  Some (between, label, b, ss)
+              | _ -> None)
+          | _ -> None
+        in
+
         let rec update_block (b : block) : block =
           { b with statements = go [] b.statements }
         and go before (ss : statement list) : statement list =
@@ -9164,6 +9578,13 @@ let split_iterators (crate : crate) : crate =
                         when shape (operand_ty x) <> None ->
                           add (operand st it x)
                       | _ -> raise Unsupported)
+                  | None, Some _ when enter_label (place_id dest) ss <> None ->
+                      let between, label, b, ss =
+                        unwrap (enter_label (place_id dest) ss)
+                      in
+                      let statements = st :: (between @ b.statements) in
+                      let b = { b with statements } in
+                      go before ({ label with kind = Loop b } :: ss)
                   | None, Some id ->
                       let impl =
                         match method_of iterator f with
@@ -10916,6 +11337,7 @@ let apply_passes (crate : crate) : crate =
   let crate = normalize_closed_function_items crate in
   let crate = fix_nested_closure_regions crate in
   let crate = recover_static_capture crate in
+  let crate = select_borrowed_as_deref_mut crate in
   let crate = inline_closures crate in
   let crate = inline_closure_users crate in
   let crate = inline_closure_calls crate in

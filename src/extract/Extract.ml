@@ -722,8 +722,11 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
   | (FStar | Lean), (BoolAnd | BoolOr)
   | Lean, BoolXor
   | ( Lean,
-      ( Div (OPanic, _)
-      | Rem (OPanic, _)
+      (* [/] and [%] fail if the result is undefined, so they also reject the
+         undefined behavior of the unchecked operations. Those appear if we
+         could not merge a division with the checks that precede it. *)
+      ( Div ((OPanic | OUB), _)
+      | Rem ((OPanic | OUB), _)
       | Add (OPanic, _)
       (* Subslice bounds use unchecked subtraction. A proof of
          success must still exclude underflow. *)
@@ -740,8 +743,8 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
         | Ne _ -> if backend () = Lean then "!=" else "<>"
         | Ge _ -> ">="
         | Gt _ -> ">"
-        | Div (OPanic, _) -> "/"
-        | Rem (OPanic, _) -> "%"
+        | Div ((OPanic | OUB), _) -> "/"
+        | Rem ((OPanic | OUB), _) -> "%"
         | Add (OPanic, _) -> "+"
         | Sub ((OPanic | OUB), _) -> "-"
         | Mul (OPanic, _) -> "*"

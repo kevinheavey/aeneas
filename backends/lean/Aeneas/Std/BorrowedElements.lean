@@ -75,6 +75,14 @@ def core.mem.take_borrowed {α : Type u} (inst : core.default.Default α) (x : �
   let empty ← inst.default
   ok (x, empty, fun _kept taken => taken)
 
+/-- `as_deref_mut` on an option that holds a mutable borrow: the caller gets a reborrow of it. The first
+function puts the final value behind the reborrow into the option. The second one is for the borrow
+in the option itself, which stays where it is. -/
+@[expose, rust_fun "core::option::{core::option::Option<@T>}::as_deref_mut_borrowed"]
+def core.option.Option.as_deref_mut_borrowed {α : Type u} (o : Option α) :
+    Result (Option α × (Option α → Option α) × (Option α → Option α)) :=
+  ok (o, fun w => o.map fun old => w.getD old, fun w => w)
+
 @[expose, rust_fun "core::slice::{core::default::Default<&'0 mut [@T]>}::default"]
 def MutSlice.Insts.CoreDefaultDefault.default (T : Type _) : Result (Slice T) :=
   ok (.from [] (by simp))

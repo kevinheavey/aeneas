@@ -65,6 +65,9 @@ fn main() {
     run_flat("passed_dyn", flat::passed_dyn);
     run_flat("escapes", flat::escapes);
     run_flat("sinks", flat::sinks);
+    run_flat("optional_outputs", flat::optional_outputs);
+    run_flat("changed_in_place", flat::changed_in_place);
+    run_flat("after_exits", flat::after_exits);
     std::panic::set_hook(Box::new(|_| ()));
     assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
     println!("flat.no_width failed");

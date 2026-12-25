@@ -234,6 +234,7 @@ package «tests» {}
 @[default_target] lean_lib LoopStaticArrays
 @[default_target] lean_lib ResultValues
 @[default_target] lean_lib KeptBorrows
+@[default_target] lean_lib AsDerefMut
 @[default_target] lean_lib CharCasts
 @[default_target] lean_lib ClosureUsers
 @[default_target] lean_lib MutRegionsWithShared
@@ -257,3 +258,4 @@ package «tests» {}
 @[default_target] lean_lib JoinedNestedBorrows
 @[default_target] lean_lib LoopsThatLeave
 @[default_target] lean_lib ReadOnlyBorrows
+@[default_target] lean_lib IteratorsInExits

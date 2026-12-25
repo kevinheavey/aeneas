@@ -224,8 +224,8 @@ def unused_iterator
   := do
   let (_unused, iter_mut_back) ← core.slice.Slice.iter_mut a
   let (iter, iter_mut_back1) ← core.slice.Slice.iter_mut b
-  let (n1, back) ← unused_iterator_loop iter (fun im => im) n
   let a1 := iter_mut_back _unused
+  let (n1, back) ← unused_iterator_loop iter (fun im => im) n
   let b1 := iter_mut_back1 back
   ok (some n1, a1, b1)
 
