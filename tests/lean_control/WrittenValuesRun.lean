@@ -55,4 +55,7 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "zip_leaves" written_values.flat.zip_leaves
 #eval runFlat "chunks" written_values.flat.chunks
 #eval runFlat "zip_chunks" written_values.flat.zip_chunks
+#eval runFlat "collected" written_values.flat.collected
+#eval runFlat "collected_pieces" written_values.flat.collected_pieces
+#eval runFlat "collected_in_loop" written_values.flat.collected_in_loop
 #eval runFlat "no_width" written_values.flat.no_width

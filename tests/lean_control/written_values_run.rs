@@ -54,6 +54,9 @@ fn main() {
     run_flat("zip_leaves", flat::zip_leaves);
     run_flat("chunks", flat::chunks);
     run_flat("zip_chunks", flat::zip_chunks);
+    run_flat("collected", flat::collected);
+    run_flat("collected_pieces", flat::collected_pieces);
+    run_flat("collected_in_loop", flat::collected_in_loop);
     std::panic::set_hook(Box::new(|_| ()));
     assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
     println!("flat.no_width failed");

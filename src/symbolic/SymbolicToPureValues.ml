@@ -606,11 +606,17 @@ and aproj_to_consumed_aux (ctx : bs_ctx) (abs_regions : T.region_set)
                  ctx.type_ctx.type_infos ty))
           (* If this abstraction owns all the mutable borrows, the others are
              shared: they can not be updated separately. *)
+          || (not
+                (TypesUtils.ty_has_mut_borrow_for_region_in_pred
+                   ctx.type_ctx.type_infos
+                   (fun r -> not (T.RegionSet.mem r abs_regions))
+                   ty))
+          (* Only shared borrows are nested. The borrows of the other
+             abstractions are next to ours, as if nothing was nested. *)
           || not
-               (TypesUtils.ty_has_mut_borrow_for_region_in_pred
-                  ctx.type_ctx.type_infos
-                  (fun r -> not (T.RegionSet.mem r abs_regions))
-                  ty));
+               (TypesAnalysis.analyze_ty (Some ctx.span) ctx.type_ctx.type_infos
+                  ty)
+                 .contains_nested_mut);
         (* The symbolic value was updated.
 
          We're using the projection type as the type of the symbolic value -

@@ -230,6 +230,8 @@ package «tests» {}
 @[default_target] lean_lib WrappingShifts
 @[default_target] lean_lib WrappingSigned
 @[default_target] lean_lib ZipMutIterators
+@[default_target] lean_lib MapCollect
+@[default_target] lean_lib MutRegionsWithShared
 @[default_target] lean_lib StdOrder
 @[default_target] lean_lib IteratorTryFold
 @[default_target] lean_lib TotalItems

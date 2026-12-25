@@ -523,4 +523,53 @@ pub mod flat {
             chunk[0] = 0;
         }
     }
+    /// `map` with a closure that changes what it captured, then `collect`: a loop
+    pub fn collected(v: &mut Vec<u64>) {
+        let mut at = 100;
+        let starts: Vec<u64> = v
+            .iter()
+            .map(|x| {
+                let start = at;
+                at += *x;
+                start
+            })
+            .collect();
+        v.push(starts[4]);
+        v.push(starts.len() as u64);
+        v.push(at);
+    }
+    /// The elements are mutable borrows
+    pub fn collected_pieces(v: &mut Vec<u64>) {
+        fn cut<'a>(mut rest: &'a mut [u64], sizes: &[usize]) -> Vec<&'a mut [u64]> {
+            (0..sizes.len())
+                .map(|i| {
+                    let (piece, tail) = std::mem::take(&mut rest).split_at_mut(sizes[i]);
+                    rest = tail;
+                    piece
+                })
+                .collect()
+        }
+        let mut n = 10;
+        for piece in cut(v, &[2, 0, 1, 1]) {
+            if !piece.is_empty() {
+                piece[0] += n;
+            }
+            n += 10;
+        }
+    }
+    pub fn collected_in_loop(v: &mut Vec<u64>) {
+        let (mut n, mut left) = (0, 3);
+        while left > 0 {
+            left -= 1;
+            let twice: Vec<u64> = v
+                .iter_mut()
+                .map(|x| {
+                    n += 1;
+                    *x += n;
+                    *x * 2
+                })
+                .collect();
+            v[left] = twice[left + 1];
+        }
+    }
 }
