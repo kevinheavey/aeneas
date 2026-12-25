@@ -238,16 +238,17 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
             self#visit_tavalue (abs, pm) child
         | AEndedMutBorrow _ | AEndedSharedBorrow -> [%craise] span "Unreachable"
 
-      (* Concrete borrows inside the value of a shared loan carry
-         its marker. Register the edge to the referenced loan, including
-         the copy id for a shared borrow. A mutable borrow may contain
-         further loans and borrows. *)
+      (* Concrete borrows inside the value of a shared loan. A shared borrow
+         is only data there: it gives nothing back, and as merges never remove
+         shared loans it keeps its loan. We must not register it, because the
+         maps are used to choose the pairs to merge. A mutable borrow carries
+         the marker of the loan, and may contain further loans and borrows. *)
       method! visit_borrow_content (abs, pm) =
         function
         | VMutBorrow (bid, child) ->
             register_borrow_id abs pm bid None;
             self#visit_tvalue (abs, pm) child
-        | VSharedBorrow (bid, sid) -> register_borrow_id abs pm bid (Some sid)
+        | VSharedBorrow _ -> ()
         | VReservedMutBorrow _ -> [%craise] span "Unexpected reserved borrow"
 
       method! visit_borrow_id _ _ = [%internal_error] span
@@ -675,6 +676,21 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             let given_back = match_arec loan0.given_back loan1.given_back in
             {
               value = ALoan (AEndedMutLoan { loan0 with child; given_back });
+              ty;
+            }
+        | AEndedIgnoredMutLoan loan0, AEndedIgnoredMutLoan loan1
+          when loan0 = loan1 ->
+            (* As above, but the loan belonged to another region of the call:
+               {[
+                 // [names]: Vec<&'b u64>
+                 names.sort_by_key(|x| **x); // borrows [names] for 'a
+                 for x in names { ... }
+               ]} *)
+            let child = match_arec loan0.child loan1.child in
+            let given_back = match_arec loan0.given_back loan1.given_back in
+            {
+              value =
+                ALoan (AEndedIgnoredMutLoan { loan0 with child; given_back });
               ty;
             }
         | AMutLoan (pm0, id0, av0), AMutLoan (pm1, id1, av1) ->

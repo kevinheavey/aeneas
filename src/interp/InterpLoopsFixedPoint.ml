@@ -362,7 +362,8 @@ let compute_loop_break_context (config : config) (span : Meta.span)
       let ctxs = ctxs @ eval_break_ctxs () in
       (* Join the contexts *)
       let break_ctx =
-        loop_join_break_ctxs config span loop_id fixed_aids fixed_dids ctxs
+        loop_join_break_ctxs config span loop_id fixed_aids fixed_dids fp_ctx
+          ctxs
       in
       (* Debug *)
       [%ltrace

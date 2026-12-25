@@ -157,11 +157,15 @@ let undo_shared_expansions (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx)
     joining the branch with a branch which doesn't copy [s] fails: the values
     are different, and the abstraction only exists on one side. Note that the
     names stand for the same value in the translation. *)
-let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
-    eval_ctx =
+let undo_shared_copies ?(only_new = false) (span : Meta.span) (ctx0 : eval_ctx)
+    (ctx : eval_ctx) : eval_ctx =
   let infos = ctx.type_ctx.type_infos in
+  let keep = if only_new then ctx_get_abs_ids ctx0 else AbsId.Set.empty in
   (* A finished call may still hold the copy it got *)
-  let ctx = drop_useless_shared_borrows ctx in
+  let ctx =
+    if only_new then drop_unused_shared_loans ~keep ctx
+    else drop_useless_shared_borrows ctx
+  in
   let ty_regions ty =
     let rl = ref [] in
     let visitor =
@@ -182,6 +186,7 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
     ]
       when abs.kind = CopySymbolicValue
            && abs.can_end
+           && (not (AbsId.Set.mem abs.abs_id keep))
            && AbsId.Set.is_empty abs.parents
            && AbsLevelSet.is_empty abs.ended_subabs
            && s1.proj_ty = s.proj_ty && s2.proj_ty = s.proj_ty
@@ -317,6 +322,32 @@ let undo_shared_copies (span : Meta.span) (ctx0 : eval_ctx) (ctx : eval_ctx) :
   in
   ignore span;
   go ctx
+
+let undo_copies_out_of_shared_values (span : Meta.span) (ctx0 : eval_ctx)
+    (ctx : eval_ctx) : eval_ctx =
+  let shared_borrow =
+    object
+      inherit [_] iter_tvalue
+      method! visit_ty _ _ = ()
+      method! visit_VSharedBorrow _ _ _ = raise Utils.Found
+    end
+  in
+  let visitor =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+
+      method! visit_ASharedLoan env pm bid sv child =
+        shared_borrow#visit_tvalue () sv;
+        super#visit_ASharedLoan env pm bid sv child
+    end
+  in
+  try
+    env_iter_abs
+      (fun abs -> if abs.can_end then visitor#visit_abs () abs)
+      ctx.env;
+    ctx
+  with Utils.Found -> undo_shared_copies ~only_new:true span ctx0 ctx
 
 (** If an abstraction of [ctx] is the same as the one of [src_ctx] once we
     flatten its ADTs, give it the form that it has in [src_ctx].
@@ -1540,6 +1571,7 @@ let loop_join_origin_with_continue_ctxs (config : config) (span : Meta.span)
     [%ltrace
       "simplify: after simplify_dummy_values_useless_abs:\n"
       ^ eval_ctx_to_string ~span:(Some span) ctx];
+    let ctx = undo_copies_out_of_shared_values span ctx0 ctx in
 
     (* Destructure the abstractions introduced in the new context *)
     let ctx = destructure_new_abs span fixed_aids ctx in
@@ -1571,7 +1603,8 @@ let loop_join_origin_with_continue_ctxs (config : config) (span : Meta.span)
 
 let loop_join_break_ctxs (config : config) (span : Meta.span)
     (loop_id : LoopId.id) (fixed_aids : AbsId.Set.t)
-    (fixed_dids : DummyVarId.Set.t) (ctxl : eval_ctx list) : eval_ctx =
+    (fixed_dids : DummyVarId.Set.t) (ctx0 : eval_ctx) (ctxl : eval_ctx list) :
+    eval_ctx =
   (* Simplify the contexts *)
   let with_abs_conts = false in
   let fresh_abs_kind : abs_kind = Loop loop_id in
@@ -1585,6 +1618,7 @@ let loop_join_break_ctxs (config : config) (span : Meta.span)
     [%ltrace
       "prepare_ctx: after simplify_dummy_values_useless_abs:\n"
       ^ eval_ctx_to_string ~span:(Some span) ctx];
+    let ctx = undo_copies_out_of_shared_values span ctx0 ctx in
 
     (* Destructure the abstractions introduced in the new context *)
     let ctx = destructure_new_abs span fixed_aids ctx in
@@ -1985,6 +2019,7 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
   [%ltrace
     "- tgt_ctx after simplify_dummy_values_useless_abs (ii):\n"
     ^ eval_ctx_to_string tgt_ctx];
+  let tgt_ctx = undo_copies_out_of_shared_values span src_ctx tgt_ctx in
 
   (* The fixed point may have destructured an abstraction of the target *)
   let tgt_ctx = flatten_like_source src_ctx tgt_ctx in

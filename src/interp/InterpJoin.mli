@@ -16,8 +16,29 @@ val flatten_like_source : eval_ctx -> eval_ctx -> eval_ctx
 (** Undo, in the context at the end of a branch (the second context), the copies
     of the symbolic values which only contain shared borrows.
 
-    The first context is the context before the branching. *)
-val undo_shared_copies : Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
+    The first context is the context before the branching.
+
+    @param only_new only change what is not in the first context *)
+val undo_shared_copies :
+  ?only_new:bool -> Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
+
+(** {!undo_shared_copies} for the new copies, if an abstraction lends a
+    structure which contains shared borrows.
+
+    The first context is the one at the head of a loop, and the second one comes
+    back to it. Copying a field of such a structure also renames the field
+    there, because it was expanded. The shared value would then be different in
+    every iteration:
+    {[
+      fn f(file: &File<'_>) {
+          for i in 0..file.sections.len() {
+              let table = *file.relas.get(i); // copies [file.relas]
+              ...
+          }
+      }
+    ]} *)
+val undo_copies_out_of_shared_values :
+  Meta.span -> eval_ctx -> eval_ctx -> eval_ctx
 
 (** Prepare the shared loans in the abstractions by moving them to fresh
     abstractions, as well as the symbolic mutable borrows which point to
@@ -358,6 +379,7 @@ val loop_join_break_ctxs :
   loop_id ->
   AbsId.Set.t ->
   DummyVarId.Set.t ->
+  eval_ctx ->
   eval_ctx list ->
   eval_ctx
 

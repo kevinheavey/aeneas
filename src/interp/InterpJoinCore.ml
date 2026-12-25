@@ -755,7 +755,14 @@ let tavalue_add_marker (span : Meta.span) (ctx : eval_ctx) (pm : proj_marker)
     object
       inherit [_] map_tavalue as super
       method! visit_ty _ ty = ty
-      method! visit_borrow_content _ _ = [%craise] span "Unexpected borrow"
+
+      method! visit_borrow_content _ bc =
+        match bc with
+        | VSharedBorrow _ ->
+            (* Inside a shared value: see [visit_symbolic_value] below *)
+            bc
+        | _ -> [%craise] span "Unexpected borrow"
+
       method! visit_loan_content _ _ = [%craise] span "Unexpected loan"
 
       method! visit_proj_marker _ pm =

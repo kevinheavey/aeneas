@@ -9,6 +9,11 @@ val only_holds_shared_borrows : eval_ctx -> abs -> bool
     ending them gives nothing back. *)
 val drop_useless_shared_borrows : eval_ctx -> eval_ctx
 
+(** Remove the abstractions which only hold shared borrows, and lend only shared
+    values that nothing uses any more, except those in [keep]. They are what is
+    left of finished function calls. *)
+val drop_unused_shared_loans : keep:AbsId.Set.t -> eval_ctx -> eval_ctx
+
 (** Merge an abstraction into another abstraction in a context.
 
     This function is similar to {!InterpBorrows.merge_into_abstraction}.

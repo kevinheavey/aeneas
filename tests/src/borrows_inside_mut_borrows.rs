@@ -1,6 +1,7 @@
 //@ [!lean] skip
-//@ [lean] known-failure
-//! As `borrows_inside_borrows.rs`, but the elements hold mutable borrows.
+//@ [lean] aeneas-args=-strict-joins
+//! As `borrows_inside_borrows.rs`, but the elements hold mutable borrows, which
+//! are only read.
 pub struct Data<'a> {
     pub value: &'a mut [u8],
 }

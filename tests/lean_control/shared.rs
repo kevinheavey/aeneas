@@ -39,8 +39,8 @@ pub fn symbolic(row: &Bucket<'_>, x: u64) -> Option<u64> {
     (!matches!(row.tag, Tag::Absent)).then(|| x)
 }
 
-// The success arm keeps an element borrowed from a row. An attempted
-// join would need to turn the remaining nested borrows into inputs.
+// The success arm keeps an element borrowed from a row. The value of the outer
+// loan contains the borrows of the rows.
 pub struct Columns<'a, 'b> {
     pub rows: &'a [&'b mut [u8]],
 }

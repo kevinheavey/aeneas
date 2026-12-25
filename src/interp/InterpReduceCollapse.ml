@@ -29,13 +29,11 @@ let only_holds_shared_borrows (ctx : eval_ctx) (abs : abs) : bool =
          | _ -> false)
        abs.avalues
 
-(** Remove the abstractions for which {!only_holds_shared_borrows} holds. The
-    children of such an abstraction become children of its parents. *)
-let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
+(** Remove the abstractions which satisfy a predicate. The children of such an
+    abstraction become children of its parents. *)
+let drop_abs (drop : abs -> bool) (ctx : eval_ctx) : eval_ctx =
   let dropped =
-    AbsId.Map.filter
-      (fun _ abs -> only_holds_shared_borrows ctx abs)
-      (env_get_abs ctx.env)
+    AbsId.Map.filter (fun _ abs -> drop abs) (env_get_abs ctx.env)
   in
   if AbsId.Map.is_empty dropped then ctx
   else
@@ -57,6 +55,65 @@ let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
         else abs)
       { ctx with env }
 
+let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
+  drop_abs (only_holds_shared_borrows ctx) ctx
+
+let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :
+    eval_ctx =
+  (* The borrows and the symbolic values which are in use, i.e., which appear
+     in something else than a loan. *)
+  let bids = ref BorrowId.Set.empty in
+  let sids = ref SymbolicValueId.Set.empty in
+  let visitor =
+    object (self)
+      inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
+      method! visit_borrow_id _ id = bids := BorrowId.Set.add id !bids
+
+      method! visit_symbolic_value_id _ id =
+        sids := SymbolicValueId.Set.add id !sids
+
+      method! visit_aproj_loans env { proj = _; consumed; borrows } =
+        List.iter (fun (_, proj) -> self#visit_aproj env proj) consumed;
+        List.iter (fun (_, proj) -> self#visit_aproj env proj) borrows
+
+      (* The value of a loan which ended is only there for information *)
+      method! visit_AEndedSharedLoan env _ child = self#visit_tavalue env child
+
+      (* The continuations do not matter, because they give nothing back *)
+      method! visit_abs env abs = super#visit_abs env { abs with cont = None }
+    end
+  in
+  visitor#visit_eval_ctx () ctx;
+  let shared ty = not (ty_has_mut_borrows ctx.type_ctx.type_infos ty) in
+  let rec unused (av : tavalue) : bool =
+    match av.value with
+    | AIgnored _ | ABorrow (ASharedBorrow _) -> true
+    | AAdt { fields; _ } -> List.for_all unused fields
+    | ALoan (ASharedLoan (_, id, sv, child)) ->
+        (not (BorrowId.Set.mem id !bids)) && shared sv.ty && unused child
+    | ALoan (AEndedSharedLoan (sv, child)) -> shared sv.ty && unused child
+    | ASymbolic (_, AProjBorrows { proj; loans = [] }) -> shared proj.proj_ty
+    | ASymbolic (_, AProjLoans { proj; consumed = []; borrows = [] }) ->
+        (not (SymbolicValueId.Set.mem proj.sv_id !sids)) && shared proj.proj_ty
+    | _ -> false
+  in
+  let dropped = ref false in
+  let ctx =
+    drop_abs
+      (fun abs ->
+        let drop =
+          abs.can_end
+          && (not (AbsId.Set.mem abs.abs_id keep))
+          && List.for_all unused abs.avalues
+        in
+        if drop then dropped := true;
+        drop)
+      ctx
+  in
+  (* They may have borrowed from each other *)
+  if !dropped then drop_unused_shared_loans ~keep ctx else ctx
+
 (** Attempts to eliminate useless shared loans, in particular to get rid of
     remaining markers.
 
@@ -64,7 +121,7 @@ let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
     borrows.
 
     TODO: will not be necessary once we destructure the avalues. *)
-let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
+let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   (* Compute the set of shared borrows *)
   let ids, _ = compute_ctx_ids ctx in
   let shared_borrows = ids.non_unique_shared_borrow_ids in
@@ -113,8 +170,16 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   (* Remove the ended shared loans, if possible *)
   let ctx = InterpBorrows.eliminate_ended_shared_loans span ctx in
 
-  (* Remove the abstractions which are now useless *)
-  if ctx.relaxed_joins then drop_useless_shared_borrows ctx else ctx
+  (* The values of the loans which we removed may have contained the last
+     borrows of other loans: start again in this case *)
+  let ids, _ = compute_ctx_ids ctx in
+  if not (BorrowId.Set.equal ids.non_unique_shared_borrow_ids shared_borrows)
+  then eliminate_shared_loans span ctx
+  else if
+    (* Remove the abstractions which are now useless *)
+    ctx.relaxed_joins
+  then drop_useless_shared_borrows ctx
+  else ctx
 
 (** Compute the set of shared loans and shared loan projectors without markers
     appearing in the context *)
@@ -1422,11 +1487,13 @@ let mk_collapse_ctx_merge_duplicate_funs (span : Meta.span)
     *)
     let same =
       (* The same value on both sides. It may contain shared borrows, whose
-         regions may have been renamed differently. *)
+         regions may have been renamed differently, and which may be different
+         copies of the same borrow. *)
       let erase =
         object
           inherit [_] map_tvalue
           method! visit_ty _ ty = erase_regions ty
+          method! visit_shared_borrow_id _ _ = SharedBorrowId.zero
         end
       in
       erase#visit_tvalue () sv0 = erase#visit_tvalue () sv1
@@ -1520,7 +1587,7 @@ let merge_into_first_abstraction (span : Meta.span) (abs_kind : abs_kind)
     (Some merge_funs) ctx aid0 aid1
 
 (** Check whether an abstraction that might be merged contains a shared loan
-    whose shared value contains concrete borrows.
+    whose shared value contains concrete mutable borrows.
 
     The collapse doesn't support this case: when computing the maps from
     abstractions to borrows/loans (see
@@ -1533,7 +1600,13 @@ let ctx_has_borrows_in_merged_shared_loans (ctx : eval_ctx) : bool =
     object
       inherit [_] iter_tvalue
       method! visit_ty _ _ = ()
-      method! visit_borrow_content _ _ = raise Found
+
+      method! visit_borrow_content _ bc =
+        match bc with
+        | VSharedBorrow _ ->
+            (* Merges never remove shared loans, so the borrow keeps its loan *)
+            ()
+        | VMutBorrow _ | VReservedMutBorrow _ -> raise Found
     end
   in
   let visitor =
@@ -1565,13 +1638,13 @@ let collapse_ctx config (span : Meta.span)
     ~(with_abs_conts : bool) (ctx : eval_ctx) : eval_ctx =
   [%ldebug "Initial ctx:\n" ^ eval_ctx_to_string ctx];
   (* The collapse doesn't support shared loans whose shared value contains
-     borrows in the abstractions it may modify: we check this here so that the
+     mutable borrows in the abstractions it may modify: we check this here so that the
      error is recoverable (if it is allowed, the caller can then decide not to
      join, for instance by duplicating the code after a branching). *)
   [%cassert_recover] recoverable span
     (not (ctx_has_borrows_in_merged_shared_loans ctx))
     "Joining region abstractions containing shared loans whose shared value \
-     contains borrows is not supported yet";
+     contains mutable borrows is not supported yet";
   let merge_funs =
     mk_collapse_ctx_merge_duplicate_funs span fresh_abs_kind ~recoverable
       ~with_abs_conts ctx

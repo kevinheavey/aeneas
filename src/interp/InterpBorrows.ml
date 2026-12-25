@@ -2485,6 +2485,9 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
            meaning we can't read x any more (but we can write to x).
         *)
         ([], v)
+    | VBorrow (VSharedBorrow _) ->
+        (* Keep it in the shared loan: see the case of the symbolic values *)
+        ([], v)
     | VBorrow _ ->
         [%craise_recover] recoverable span
           ("Cannot destructure a nested concrete borrow: "

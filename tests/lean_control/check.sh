@@ -115,23 +115,11 @@ cp RowProofs.lean "$tmp/out/"
     -dest "$tmp/out" "$tmp/parent.llbc"
 cp ParentProofs.lean "$tmp/out/"
 # Shared loans around a concrete borrow or a symbolic ADT with borrows can be
-# joined. So can `slot`: the mutable borrows in its structure are only read, so
-# they become shared ones. Joining `entry` would lose the borrow that its value
-# comes from: check the failure before enabling the fallback.
+# joined. The mutable borrows in the structures of `slot` and `entry` are only
+# read, so they become shared ones.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/shared.llbc" -- \
     --crate-name shared --crate-type lib --edition 2024 shared.rs
-reject_shared_join() {
-    if "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
-        -focus-function "$1" -dest "$tmp/out" "$tmp/shared.llbc" >"$tmp/shared.log" 2>&1; then
-        echo "Unexpected shared loan join in $1" >&2
-        exit 1
-    fi
-    grep -Fq "$2" "$tmp/shared.log"
-}
-reject_shared_join entry 'Cannot destructure a nested concrete borrow'
 "$aeneas" -backend lean -all-computable -abort-on-error -strict-joins -checks -no-progress-bar \
-    -focus-function concrete -focus-function symbolic -focus-function slot -dest "$tmp/out" "$tmp/shared.llbc"
-"$aeneas" -backend lean -all-computable -abort-on-error -checks -no-progress-bar \
     -dest "$tmp/out" "$tmp/shared.llbc"
 cp SharedProofs.lean "$tmp/out/"
 # Dependency roots selected by name must survive trait-call simplification,
