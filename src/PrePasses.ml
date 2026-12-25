@@ -1038,26 +1038,83 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
       { span; block_id = BlockId.zero; statements }
     in
 
+    (* The locals which a loop only shares by name with the code outside of it:
+       this code always starts their lifetime before it mentions them, and does
+       not start it before the loop. This happens when Charon duplicates the
+       code after a loop into one of its exits:
+       {[
+         if a {} else { loop { if b { t = &mut v; push(t, x); continue 1 } .. } }
+         t = &mut v; push(t, x); continue 0
+       ]}
+       Consuming [t] in the loop takes nothing from the other exits. *)
+    let own_locals (original : block) : LocalId.Set.t =
+      let shared = ref LocalId.Set.empty in
+      let found = ref false in
+      let share ids = shared := LocalId.Set.union ids !shared in
+      let rec visit_block live (b : block) =
+        ignore (List.fold_left visit_statement live b.statements)
+      and visit_statement live (st : statement) =
+        match st.kind with
+        | StorageLive id -> LocalId.Set.add id live
+        | StorageDead id -> LocalId.Set.remove id live
+        | Loop b when b == original ->
+            found := true;
+            share live;
+            live
+        | Loop b ->
+            visit_block live b;
+            live
+        | Switch (data, bs) ->
+            let read = mentioned [ { st with kind = Switch (data, []) } ] in
+            share (LocalId.Set.diff read live);
+            List.iter (visit_block live) bs;
+            live
+        | _ ->
+            share (LocalId.Set.diff (mentioned [ st ]) live);
+            live
+      in
+      visit_block LocalId.Set.empty body_block;
+      if !found then
+        LocalId.Set.filter
+          (fun id ->
+            (not (LocalId.Set.mem id !shared))
+            && (not (is_input id))
+            && id <> LocalId.zero)
+          (mentioned original.statements)
+      else LocalId.Set.empty
+    in
+
     (* Split the statements before a jump.
 
        - [move_ret]: should we attempt to initialize the return value after the
          loop?
        - [outside]: the locals mentioned outside of the loop we exit
+       - [own]: the ones among them that the loop only shares by name (see
+         [own_locals]). The other exits don't have a value for them: if a
+         statement that we would move needs one, we look for another split,
+         which treats them as locals of the loop.
        - [dead]: the locals which are deallocated on all the exits
 
        Return the statements which stay in the loop, and those which we move
        after the loop. *)
-    let split_exit ~(move_ret : bool) (outside : LocalId.Set.t)
-        (dead : LocalId.Set.t) (path : statement list) :
-        statement list * statement list =
+    let try_split_exit ~(move_ret : bool) ~(own : LocalId.Set.t)
+        (outside : LocalId.Set.t) (dead : LocalId.Set.t) (path : statement list)
+        : bool * (statement list * statement list) =
+      let outside = LocalId.Set.diff outside own in
       let is_outer id = LocalId.Set.mem id outside in
       let consumes (st : statement) =
         let exception Consumes in
         let visitor =
           object
             inherit [_] iter_statement
-            method! visit_Drop _ _ _ _ _ = raise Consumes
-            method! visit_DropEmptyBox _ _ _ = raise Consumes
+
+            method! visit_Drop _ p _ _ _ =
+              if not (LocalId.Set.subset (place_locals p) own) then
+                raise Consumes
+
+            method! visit_DropEmptyBox _ p _ =
+              if not (LocalId.Set.subset (place_locals p) own) then
+                raise Consumes
 
             method! visit_Move _ p =
               if not (LocalId.Set.disjoint (place_locals p) outside) then
@@ -1128,7 +1185,34 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
         | _ -> false
       in
       let stay, after = List.partition stays after in
-      (List.rev_append before stay, after)
+      (good <> [], (List.rev_append before stay, after))
+    in
+    let split_exit ~move_ret ~own outside dead path =
+      let split ~move_ret own =
+        try_split_exit ~move_ret ~own outside dead path
+      in
+      let _, default = split ~move_ret LocalId.Set.empty in
+      let rec needs_own init (ss : statement list) =
+        match ss with
+        | [] -> false
+        | st :: ss ->
+            (not (LocalId.Set.subset (LocalId.Set.inter (reads st) own) init))
+            ||
+            let init =
+              match initializes st with
+              | None -> init
+              | Some id -> LocalId.Set.add id init
+            in
+            needs_own init ss
+      in
+      if not (needs_own LocalId.Set.empty (snd default)) then default
+      else
+        (* Rather keep the return value in the loop than move a statement which
+           needs a local that the other exits don't have *)
+        match (split ~move_ret own, lazy (split ~move_ret:false own)) with
+        | (true, res), _ -> res
+        | _, (lazy (true, res)) -> res
+        | _ -> default
     in
 
     (* We use the exits as keys: ignore the meta information *)
@@ -1251,10 +1335,12 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
             (LocalId.Set.singleton LocalId.zero)
         in
 
+        let own = own_locals original in
+
         (* Analyze the exits *)
         let split ~move_ret ~ret_set path (jump : statement) =
           let move_ret = move_ret && jump.kind = Return in
-          let before, moved = split_exit ~move_ret outside dead_ids path in
+          let before, moved = split_exit ~move_ret ~own outside dead_ids path in
           (before, moved, ret_set || List.exists initializes_ret before)
         in
         let find exits (moved, (jump : statement), has_ret) =
