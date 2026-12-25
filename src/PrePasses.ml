@@ -7217,6 +7217,19 @@ type search = Try | Any | All | Find | FindMap
     The reason is the same: the models of these functions do not give back what
     is written to the borrows.
 
+    We replace [Entry::or_insert_with] of a [HashMap] in the same case:
+
+    {[
+      x = or_insert_with(move e, move f);
+
+        ~~>
+
+      match e {
+        Occupied(e) => x = into_mut(e),
+        Vacant(e) => { ...; /* inlined body of the closure */ x = insert(e, ret) }
+      }
+    ]}
+
     We also replace [Iterator::map] directly followed by a [collect] into a
     vector, if somebody uses what the closure wrote, or if the elements hold
     mutable borrows:
@@ -7507,6 +7520,64 @@ let inline_closures (crate : crate) : crate =
               | None -> false)
       in
 
+      let next_id =
+        lazy
+          (ref
+             (List.fold_left
+                (fun n (id, _) -> max n (FunDeclId.to_int id + 1))
+                0
+                (FunDeclId.Map.bindings crate.fun_decls)))
+      in
+      (* Declare a method that is missing in the crate.
+
+         [owner]: the type which has this method
+         [impl_params], [self_ty]: the parameters of its [impl], and its type *)
+      let declare_method (owner : type_decl) (impl_params : generic_params)
+          (self_ty : ty) name (generics : generic_params) inputs output :
+          fun_decl =
+        let block : ty binder =
+          { binder_params = impl_params; binder_value = self_ty }
+        in
+        let parent =
+          match List.rev owner.item_meta.name with
+          | _ :: parent -> List.rev parent
+          | [] -> raise Unsupported
+        in
+        let next_id = Lazy.force next_id in
+        let d : fun_decl =
+          {
+            def_id = FunDeclId.of_int !next_id;
+            item_meta =
+              {
+                owner.item_meta with
+                name =
+                  parent
+                  @ [
+                      PeImpl (ImplElemTy block);
+                      PeIdent (name, Disambiguator.zero);
+                    ];
+                opacity = ItemOpaque;
+                lang_item = None;
+                diagnostic_item = None;
+              };
+            generics;
+            signature =
+              {
+                is_unsafe = false;
+                abi = RustcExternAbiRust;
+                is_variadic = false;
+                inputs;
+                output;
+              };
+            src = InherentImplFun self_ty;
+            body = OpaqueBody;
+          }
+        in
+        incr next_id;
+        declared := FunDeclId.TreeMap.add d.def_id d !declared;
+        d
+      in
+
       (* The functions [Vec::new] and [Vec::push] for elements of a given type:
          declare them if they are missing *)
       let vec_functions : (unit -> region) -> ty -> (fn_ptr * fn_ptr) option =
@@ -7525,13 +7596,6 @@ let inline_closures (crate : crate) : crate =
                | [ p ] -> p
                | _ -> raise Unsupported
              in
-             let next_id =
-               ref
-                 (List.fold_left
-                    (fun n (id, _) -> max n (FunDeclId.to_int id + 1))
-                    0
-                    (FunDeclId.Map.bindings crate.fun_decls))
-             in
              let elem_ty = TVar (Free elem.index) in
              let vec_ty =
                TAdt
@@ -7545,50 +7609,9 @@ let inline_closures (crate : crate) : crate =
                match find ("alloc::vec::{alloc::vec::Vec<@T>}::" ^ name) with
                | Some d -> d
                | None ->
-                   let block : ty binder =
-                     {
-                       binder_params =
-                         { empty_generic_params with types = [ elem ] };
-                       binder_value = vec_ty;
-                     }
-                   in
-                   let parent =
-                     match List.rev vec.item_meta.name with
-                     | _ :: parent -> List.rev parent
-                     | [] -> raise Unsupported
-                   in
-                   let d : fun_decl =
-                     {
-                       def_id = FunDeclId.of_int !next_id;
-                       item_meta =
-                         {
-                           vec.item_meta with
-                           name =
-                             parent
-                             @ [
-                                 PeImpl (ImplElemTy block);
-                                 PeIdent (name, Disambiguator.zero);
-                               ];
-                           opacity = ItemOpaque;
-                           lang_item = None;
-                           diagnostic_item = None;
-                         };
-                       generics;
-                       signature =
-                         {
-                           is_unsafe = false;
-                           abi = RustcExternAbiRust;
-                           is_variadic = false;
-                           inputs;
-                           output;
-                         };
-                       src = InherentImplFun vec_ty;
-                       body = OpaqueBody;
-                     }
-                   in
-                   incr next_id;
-                   declared := FunDeclId.TreeMap.add d.def_id d !declared;
-                   d
+                   declare_method vec
+                     { empty_generic_params with types = [ elem ] }
+                     vec_ty name generics inputs output
              in
              let region : region_param =
                {
@@ -7728,6 +7751,88 @@ let inline_closures (crate : crate) : crate =
           match f.kind with
           | Fun id -> List.assoc_opt id functions
           | TraitMethod _ -> None
+      in
+
+      (* If a function is [Entry::or_insert_with] of a map, return the variants
+         [Occupied] and [Vacant] and the functions [OccupiedEntry::into_mut] and
+         [VacantEntry::insert]: declare those if they are missing *)
+      let entry_functions :
+          fn_ptr -> ((variant_id * fn_ptr) * (variant_id * fn_ptr)) option =
+        let map = "std::collections::hash::map::" in
+        let find name =
+          let pattern = NameMatcher.parse_pattern name in
+          FunDecls.values crate.fun_decls
+          |> List.find_opt (fun (d : fun_decl) ->
+                 ExtractName.match_name crate pattern d.item_meta.name)
+        in
+        let method_name ty name =
+          map ^ "{" ^ map ^ ty ^ "<'a, @K, @V, @A>}::" ^ name
+        in
+        let or_insert_with = find (method_name "Entry" "or_insert_with") in
+        let decls =
+          lazy
+            (let entry = unwrap (find_type_decl_by_name (map ^ "Entry")) in
+             let region, value =
+               match entry.generics with
+               | { regions = [ region ]; types = [ _; value; _ ]; _ } ->
+                   (region, value)
+               | _ -> raise Unsupported
+             in
+             let value_ty = TVar (Free value.index) in
+             let output = TRef (RVar (Free region.index), value_ty, RMut) in
+             let get variant_name type_name name inputs =
+               let variants =
+                 match entry.kind with
+                 | Enum variants -> variants
+                 | _ -> raise Unsupported
+               in
+               let id =
+                 unwrap
+                   (List.find_index
+                      (fun (v : variant) -> v.variant_name = variant_name)
+                      variants)
+               in
+               let self_ty =
+                 match (List.nth variants id).fields with
+                 | [ field ] -> field.field_ty
+                 | _ -> raise Unsupported
+               in
+               let owner = unwrap (find_type_decl_by_name (map ^ type_name)) in
+               let decl =
+                 match find (method_name type_name name) with
+                 | Some d -> d
+                 | None ->
+                     declare_method owner entry.generics self_ty name
+                       entry.generics (self_ty :: inputs) output
+               in
+               (VariantId.of_int id, decl)
+             in
+             ( get "Occupied" "OccupiedEntry" "into_mut" [],
+               get "Vacant" "VacantEntry" "insert" [ value_ty ] ))
+        in
+        fun f ->
+          match (f.kind, or_insert_with) with
+          | Fun id, Some d when id = d.def_id ->
+              let types, regions =
+                match f.generics with
+                | { types = [ k; v; a; _ ]; regions = region :: _; _ } ->
+                    ([ k; v; a ], [ region ])
+                | _ -> raise Unsupported
+              in
+              let instantiate (variant, (d : fun_decl)) =
+                require
+                  (d.generics.trait_clauses = []
+                  && List.length d.generics.types = 3
+                  && List.length d.generics.regions = 1);
+                ( variant,
+                  {
+                    kind = Fun d.def_id;
+                    generics = { empty_generic_args with types; regions };
+                  } )
+              in
+              let occupied, vacant = Lazy.force decls in
+              Some (instantiate occupied, instantiate vacant)
+          | _ -> None
       in
 
       let contains_mut_borrow (ty : ty) : bool =
@@ -7888,6 +7993,7 @@ let inline_closures (crate : crate) : crate =
               | `Search of search * fn_ptr
               | `MapNext of fn_ptr
               | `Collect of fn_ptr * (fn_ptr * fn_ptr)
+              | `Entry of (variant_id * fn_ptr) * (variant_id * fn_ptr)
               | `Option of bool ]) : statement list =
           let span = st.span in
           let mk kind = { st with kind; comments_before = [] } in
@@ -7895,7 +8001,7 @@ let inline_closures (crate : crate) : crate =
           let is_for_each =
             match target with
             | `ForEach _ | `Search _ | `MapNext _ | `Collect _ -> true
-            | `Option _ -> false
+            | `Entry _ | `Option _ -> false
           in
           let arg, closure =
             match call.args with
@@ -8011,12 +8117,13 @@ let inline_closures (crate : crate) : crate =
              match target with
              | `Search (Try, _) -> true
              | `Search _ -> in_adapter
-             | `Option _ -> false
+             | `Entry _ | `Option _ -> false
              | `ForEach _ | `MapNext _ | `Collect _ -> true
            in
            let arg_ty =
              match (target, arg_ty) with
              | `Search _, TRef (_, ty, RMut) -> ty
+             | `Entry _, _ -> mk_unit_ty (* always a mutable borrow *)
              | _ -> arg_ty
            in
            let captures_place =
@@ -8134,13 +8241,18 @@ let inline_closures (crate : crate) : crate =
 
           (* The locals which are only used during one iteration *)
           let is_bool = arg_ty = TScalar TBool in
+          let is_entry =
+            match target with
+            | `Entry _ -> true
+            | _ -> false
+          in
           let item_ty =
             match args_tuple.local_ty with
             | TAdt
                 { builtin = Some TTuple; generics = { types = [ ty ]; _ }; _ }
               -> ty
             | TAdt { builtin = Some TTuple; generics = { types = []; _ }; _ }
-              when is_bool -> mk_unit_ty
+              when is_bool || is_entry -> mk_unit_ty
             | _ -> raise Unsupported
           in
           (* The closure of [find] only borrows the items *)
@@ -8161,6 +8273,30 @@ let inline_closures (crate : crate) : crate =
           let it = fresh_local span arg_ty in
           let item =
             if is_for_each then fresh_local span (TAdt option_ref) else it
+          in
+          (* The two cases of the entry of a map *)
+          let occupied, vacant =
+            match (target, arg_ty) with
+            | `Entry ((occupied, _), (vacant, _)), TAdt r ->
+                let decl = unwrap (TypeDecls.find_opt r.id crate.type_decls) in
+                let payload variant =
+                  let fields =
+                    Charon.Substitute.type_decl_get_instantiated_field_types
+                      decl (Some variant) r.generics
+                  in
+                  match fields with
+                  | [ ty ] ->
+                      ( fresh_local span ty,
+                        {
+                          kind =
+                            PlaceProjection
+                              (item, Field (Some variant, FieldId.zero));
+                          ty;
+                        } )
+                  | _ -> raise Unsupported
+                in
+                (Some (payload occupied), Some (payload vacant))
+            | _ -> (None, None)
           in
           let dead ps = List.map (fun p -> mk (StorageDead (place_id p))) ps in
           let cleanup = dead (item :: ret' :: args' :: others') in
@@ -8312,6 +8448,20 @@ let inline_closures (crate : crate) : crate =
                 ]
                 @ cleanup
                 @ [ { st with kind = Continue depth } ]
+            | `Entry (_, (_, insert)), _ ->
+                let vacant, _ = unwrap vacant in
+                [
+                  mk
+                    (Call
+                       ( {
+                           call with
+                           func = FnOpRegular insert;
+                           args = [ Move vacant; Move ret' ];
+                         },
+                         dest,
+                         unwind ));
+                  mk (Break depth);
+                ]
             | (`Option true | `MapNext _), TAdt output ->
                 [
                   mk
@@ -8514,7 +8664,7 @@ let inline_closures (crate : crate) : crate =
                          ));
                   ],
                   [ Move borrow ] )
-            | _ when is_bool -> ([], [])
+            | _ when is_bool || is_entry -> ([], [])
             | _ -> ([], [ Move item_value ])
           in
           let call_closure =
@@ -8605,6 +8755,57 @@ let inline_closures (crate : crate) : crate =
                              Aggregate (AggregatedAdt (unit_ref, None, None), [])
                            ));
                     ])
+            | `Entry ((occupied_id, into_mut), (vacant_id, _)), _ ->
+                let entry_ref =
+                  match arg_ty with
+                  | TAdt r -> r
+                  | _ -> raise Unsupported
+                in
+                let case v : constant_expr =
+                  { kind = CDiscriminant (entry_ref, v); ty = arg_ty }
+                in
+                let take payload =
+                  let p, value = unwrap payload in
+                  (p, mk (Assign (p, Use (Move value, NoRetag))))
+                in
+                let occupied, take_occupied = take occupied in
+                let vacant, take_vacant = take vacant in
+                [
+                  mk (Assign (it, Use (arg, NoRetag)));
+                  mk
+                    (Switch
+                       ( {
+                           scrutinee = SwitchDiscriminant it;
+                           branches =
+                             [
+                               (case occupied_id, BranchId.of_int 0);
+                               (case vacant_id, BranchId.of_int 1);
+                             ];
+                           fallback = None;
+                         },
+                         [
+                           mk_block
+                             [
+                               take_occupied;
+                               mk
+                                 (Call
+                                    ( {
+                                        call with
+                                        func = FnOpRegular into_mut;
+                                        args = [ Move occupied ];
+                                      },
+                                      dest,
+                                      unwind ));
+                             ];
+                           mk_block
+                             [
+                               take_vacant;
+                               { st with kind = Loop (mk_block call_closure) };
+                             ];
+                         ] ));
+                ]
+                @ cleanup
+                @ dead (occupied :: vacant :: locals)
             | (`Option _ | `MapNext _), TAdt output ->
                 let get_item =
                   match target with
@@ -9147,6 +9348,16 @@ let inline_closures (crate : crate) : crate =
                             match option_function f with
                             | Some wrap ->
                                 Some (`Option wrap, before, call, None, [])
+                            | None when entry_functions f <> None ->
+                                let occupied, vacant =
+                                  Option.get (entry_functions f)
+                                in
+                                Some
+                                  ( `Entry (occupied, vacant),
+                                    before,
+                                    call,
+                                    None,
+                                    [] )
                             | None -> (
                                 match
                                   next_of_method "for_each" fresh_region f
@@ -9184,6 +9395,8 @@ let inline_closures (crate : crate) : crate =
                                 | `ForEach next | `Search (_, next) -> [ next ]
                                 | `Collect (next, (new_, push)) ->
                                     [ next; new_; push ]
+                                | `Entry ((_, into_mut), (_, insert)) ->
+                                    [ into_mut; insert ]
                                 | `Option _ -> []
                               in
                               add_callees used;

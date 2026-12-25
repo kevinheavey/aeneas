@@ -3854,7 +3854,7 @@ let lean_builtin_funs =
        @K, @V, @A>}::or_insert"
       "std.collections.hash.map.Entry.or_insert"
       ~keep_params:(Some [ true; true; false ]);
-    (* file: "Aeneas/Std/HashMap.lean", line: 200 *)
+    (* file: "Aeneas/Std/HashMap.lean", line: 236 *)
     mk_fun
       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
        @V, @S, @A>}::contains_key"
@@ -3887,6 +3887,18 @@ let lean_builtin_funs =
        @V, @S, @A>}::len"
       "std.collections.hash.map.HashMap.len"
       ~keep_params:(Some [ true; true; false; false ]);
+    (* file: "Aeneas/Std/HashMap.lean", line: 134 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::OccupiedEntry<'a, \
+       @K, @V, @A>}::into_mut"
+      "std.collections.hash.map.OccupiedEntry.into_mut"
+      ~keep_params:(Some [ true; true; false ]);
+    (* file: "Aeneas/Std/HashMap.lean", line: 145 *)
+    mk_fun
+      "std::collections::hash::map::{std::collections::hash::map::VacantEntry<'a, \
+       @K, @V, @A>}::insert"
+      "std.collections.hash.map.VacantEntry.insert"
+      ~keep_params:(Some [ true; true; false ]);
     (* file: "Aeneas/Std/HashSet.lean", line: 29 *)
     mk_fun
       "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \

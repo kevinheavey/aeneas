@@ -131,6 +131,42 @@ def Entry.or_insert (e : Entry K V) (v : V) : Result (V × (V → Entry K V)) :=
     | none => fail .panic
     | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)
 
+@[expose, rust_fun
+  "std::collections::hash::map::{std::collections::hash::map::OccupiedEntry<'a, @K, @V, @A>}::into_mut"
+  (keepParams := [true,true,false])]
+def OccupiedEntry.into_mut (e : OccupiedEntry K V) :
+    Result (V × (V → OccupiedEntry K V)) :=
+  match e.entries[e.place]? with
+  | none => fail .panic
+  | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)
+
+/-- The entry that we give back only stands for the entries of the map: they
+contain the new one. -/
+@[expose, rust_fun
+  "std::collections::hash::map::{std::collections::hash::map::VacantEntry<'a, @K, @V, @A>}::insert"
+  (keepParams := [true,true,false])]
+def VacantEntry.insert (e : VacantEntry K V) (v : V) :
+    Result (V × (V → VacantEntry K V)) :=
+  ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)
+
+/-- `or_insert` is a match which uses these two functions. -/
+theorem Entry.or_insert_eq (e : Entry K V) (v : V) :
+    (do
+      let (w, back) ← e.or_insert v
+      ok (w, fun x => (back x).entries)) =
+    (match e with
+    | .Occupied e => do
+      let (w, back) ← e.into_mut
+      ok (w, fun x => (back x).entries)
+    | .Vacant e => do
+      let (w, back) ← e.insert v
+      ok (w, fun x => (back x).entries)) := by
+  cases e with
+  | Vacant e => simp [or_insert, VacantEntry.insert, entries]
+  | Occupied e =>
+    simp only [or_insert, OccupiedEntry.into_mut]
+    split <;> simp [entries]
+
 theorem place.spec [DecidableEq K] (eq : core.cmp.Eq K) (q : K) (entries : List (K × V))
     (compare : ∀ x, eq.partialEqInst.eq q x = ok (decide (q = x))) :
     place eq q entries = ok (entries.findIdx? (fun e => decide (q = e.1))) := by
