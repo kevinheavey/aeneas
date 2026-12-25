@@ -50,3 +50,9 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "three_iterators" written_values.flat.three_iterators
 #eval runFlat "leave_first" written_values.flat.leave_first
 #eval runFlat "loops_then_leave" written_values.flat.loops_then_leave
+#eval runFlat "zip_both" written_values.flat.zip_both
+#eval runFlat "zip_three" written_values.flat.zip_three
+#eval runFlat "zip_leaves" written_values.flat.zip_leaves
+#eval runFlat "chunks" written_values.flat.chunks
+#eval runFlat "zip_chunks" written_values.flat.zip_chunks
+#eval runFlat "no_width" written_values.flat.no_width

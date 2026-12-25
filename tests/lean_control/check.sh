@@ -219,6 +219,17 @@ awk -v errors="$tmp/lines" '
         for (f in start) if (!(f in found)) { print "Not rejected: " f; bad = 1 }
         exit bad
     }' moved_borrows.rs >&2
+# We must not split these iterators: the translation still mentions `Zip`.
+"$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/whole_iterators.llbc" -- \
+    --crate-name whole_iterators --crate-type lib --edition 2024 whole_iterators.rs
+"$aeneas" -backend lean -strict-joins -no-progress-bar -dest "$tmp/whole" "$tmp/whole_iterators.llbc"
+for f in effect rest own not_fused; do
+    if ! awk -v RS= -v f="${f}_loop.body" '$0 ~ "def " f && /zip\.Zip/ { found = 1 } END { exit !found }' \
+        "$tmp/whole/WholeIterators.lean"; then
+        echo "The iterator of $f was split" >&2
+        exit 1
+    fi
+done
 # What is written through a mutable borrow has to arrive: run some functions, and
 # compare with the evaluation of their translations below.
 "$charon" rustc --preset=aeneas --sysroot default --dest-file "$tmp/written_values.llbc" -- \

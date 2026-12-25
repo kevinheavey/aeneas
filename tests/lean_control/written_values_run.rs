@@ -49,4 +49,12 @@ fn main() {
     run_flat("three_iterators", flat::three_iterators);
     run_flat("leave_first", flat::leave_first);
     run_flat("loops_then_leave", flat::loops_then_leave);
+    run_flat("zip_both", flat::zip_both);
+    run_flat("zip_three", flat::zip_three);
+    run_flat("zip_leaves", flat::zip_leaves);
+    run_flat("chunks", flat::chunks);
+    run_flat("zip_chunks", flat::zip_chunks);
+    std::panic::set_hook(Box::new(|_| ()));
+    assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
+    println!("flat.no_width failed");
 }

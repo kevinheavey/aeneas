@@ -47,6 +47,7 @@ public import Aeneas.Std.FearlessSimd
 public import Aeneas.Std.SliceDef
 public import Aeneas.Std.SliceIter
 public import Aeneas.Std.SliceChunks
+public import Aeneas.Std.SliceChunksMut
 public import Aeneas.Std.SliceAdapters
 public import Aeneas.Std.SlicePattern
 public import Aeneas.Std.SlicePartition

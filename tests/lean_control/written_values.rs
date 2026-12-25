@@ -440,4 +440,87 @@ pub mod flat {
         let all = run(a, b);
         v.push(all as u64);
     }
+    /// Iterators which are split into their parts (`split_iterators`), with
+    /// sides of different lengths
+    pub fn zip_both(v: &mut Vec<u64>) {
+        fn swap(a: &mut [u64], b: &mut [u64]) {
+            for (i, (x, y)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
+                *x = *y + 10 * i as u64;
+                *y = 100;
+            }
+        }
+        let (a, b) = v.split_at_mut(2);
+        swap(a, b);
+        swap(b, a);
+    }
+    pub fn zip_three(v: &mut Vec<u64>) {
+        let (a, b) = v.split_at_mut(1);
+        let (b, c) = b.split_at_mut(2);
+        for ((x, y), (i, z)) in a.iter_mut().zip(b.iter_mut()).zip(c.iter_mut().enumerate()) {
+            *x += 10;
+            *y += *x;
+            *z = i as u64;
+        }
+        let mut pairs = c.iter_mut().zip(b.iter_mut());
+        while let Some((z, y)) = pairs.next() {
+            if *y == 3 {
+                *z = 7;
+                break;
+            }
+            *z += *y;
+            *y = 0;
+        }
+    }
+    pub fn zip_leaves(v: &mut Vec<u64>) {
+        fn leave(a: &[u64], b: &mut [u64]) -> bool {
+            for (x, y) in a.iter().zip(b) {
+                if *x == 2 {
+                    return true;
+                }
+                *y += *x;
+            }
+            false
+        }
+        let a = [6, 1, 2, 9];
+        let left = leave(&a, v);
+        let not_left = leave(&a[..2], &mut v[1..]);
+        v.push(left as u64);
+        v.push(not_left as u64);
+    }
+    pub fn chunks(v: &mut Vec<u64>) {
+        for chunk in v.chunks_mut(2) {
+            let n = chunk.len() as u64;
+            chunk[0] += 10 * n;
+        }
+        for (i, chunk) in v.chunks_mut(4).enumerate() {
+            chunk[0] += 100 * i as u64;
+        }
+        for (i, chunk) in v.chunks_exact_mut(3).enumerate() {
+            chunk[2] += 1000 * (i as u64 + 1);
+        }
+        for chunk in v.chunks_mut(100) {
+            chunk[1] = 0;
+        }
+        for chunk in v.chunks_exact_mut(6) {
+            chunk[1] = 1;
+        }
+    }
+    pub fn zip_chunks(v: &mut Vec<u64>) {
+        fn sums(jobs: &[u64], gaps: &mut [u64]) {
+            for (index, (jobs, gaps)) in jobs.chunks(2).zip(gaps.chunks_mut(3)).enumerate() {
+                gaps[gaps.len() - 1] = index as u64;
+                gaps[0] += jobs.iter().sum::<u64>();
+            }
+        }
+        sums(&[1, 10, 100], v);
+        sums(&[1000, 10000], v);
+        v.chunks_exact_mut(2).zip([5, 6, 7].iter()).for_each(|(chunk, x)| chunk[1] += *x);
+    }
+    /// This panics
+    pub fn no_width(v: &mut Vec<u64>) {
+        let width = v.len() - 5;
+        for chunk in v.chunks_mut(width) {
+            chunk[0] = 0;
+        }
+    }
 }

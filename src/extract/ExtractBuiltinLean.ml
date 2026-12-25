@@ -277,6 +277,12 @@ let lean_builtin_types =
            ]);
     (* file: "Aeneas/Std/SliceIter.lean", line: 194 *)
     mk_type "core::slice::iter::ChunksExact" "core.slice.iter.ChunksExact";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 24 *)
+    mk_type "core::slice::iter::ChunksExactMut" "core.slice.iter.ChunksExactMut"
+      ~mut_regions:[ 0 ];
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 18 *)
+    mk_type "core::slice::iter::ChunksMut" "core.slice.iter.ChunksMut"
+      ~mut_regions:[ 0 ];
     (* file: "Aeneas/Std/SliceIter.lean", line: 23 *)
     mk_type "core::slice::iter::Iter" "core.slice.iter.Iter"
       ~kind:(KStruct [ ("slice", Some "slice"); ("i", Some "i") ]);
@@ -3429,6 +3435,16 @@ let lean_builtin_funs =
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
        @T>, &'a [@T]>}::next"
       "core.slice.iter.IteratorChunksExact.next";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 66 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExactMut<'a, \
+       @T>, &'a mut [@T]>}::next"
+      "core.slice.iter.IteratorChunksExactMut.next";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 51 *)
+    mk_fun
+      "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksMut<'a, \
+       @T>, &'a mut [@T]>}::next"
+      "core.slice.iter.IteratorChunksMut.next";
     (* file: "Aeneas/Std/IteratorQuantifiers.lean", line: 33 *)
     mk_fun
       "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, \
@@ -3504,6 +3520,11 @@ let lean_builtin_funs =
     mk_fun "core::slice::{[@T]}::chunks" "core.slice.Slice.chunks";
     (* file: "Aeneas/Std/SliceIter.lean", line: 266 *)
     mk_fun "core::slice::{[@T]}::chunks_exact" "core.slice.Slice.chunks_exact";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 45 *)
+    mk_fun "core::slice::{[@T]}::chunks_exact_mut"
+      "core.slice.Slice.chunks_exact_mut";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 39 *)
+    mk_fun "core::slice::{[@T]}::chunks_mut" "core.slice.Slice.chunks_mut";
     (* file: "Aeneas/Std/SliceIter.lean", line: 41 *)
     mk_fun "core::slice::{[@T]}::contains" "core.slice.Slice.contains";
     (* file: "Aeneas/Std/Slice.lean", line: 633 *)
@@ -4630,6 +4651,16 @@ let lean_builtin_trait_impls =
       "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, \
        @T>, &'a [@T]>"
       "core.iter.traits.iterator.IteratorChunksExact";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 87 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExactMut<'a, \
+       @T>, &'a mut [@T]>"
+      "core.iter.traits.iterator.IteratorChunksExactMut";
+    (* file: "Aeneas/Std/SliceChunksMut.lean", line: 81 *)
+    mk_trait_impl
+      "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksMut<'a, \
+       @T>, &'a mut [@T]>"
+      "core.iter.traits.iterator.IteratorChunksMut";
     (* file: "Aeneas/Std/SliceIter.lean", line: 117 *)
     mk_trait_impl
       "core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, \
