@@ -6769,6 +6769,37 @@ let instantiate_fun_body (num_regions : int ref) (callee : fun_decl)
   in
   Charon.Substitute.expr_body_substitute subst callee_body
 
+(** Remove the shallow borrows of a body and their fake reads (see
+    {!remove_shallow_borrows_storage_live_dead}). MIR has them for an index such
+    as [t[i][j]]. In a closure they borrow the closure itself, which doesn't
+    exist anymore once we inlined it. *)
+let remove_fake_borrows (body : expr_body) : expr_body =
+  let removed = ref LocalId.Set.empty in
+  let remove_borrows (st : statement) : statement list =
+    match st.kind with
+    | Assign ({ kind = PlaceLocal id; _ }, RvRef (_, BShallow, _)) ->
+        removed := LocalId.Set.add id !removed;
+        []
+    | _ -> [ st ]
+  in
+  let remove_reads (st : statement) : statement list =
+    match st.kind with
+    | Borrowck (FakeRead { kind = PlaceLocal id; _ })
+      when LocalId.Set.mem id !removed -> []
+    | _ -> [ st ]
+  in
+  let block = map_statement remove_borrows body.body in
+  let block = map_statement remove_reads block in
+  (* The types of those locals mention the closure *)
+  let update_local (l : local) =
+    if LocalId.Set.mem l.index !removed then { l with local_ty = mk_unit_ty }
+    else l
+  in
+  let locals =
+    { body.locals with locals = List.map update_local body.locals.locals }
+  in
+  { body with body = block; locals }
+
 (** Instantiate the body of a closure, to inline it: see {!instantiate_fun_body}
 
     [call]: the function which receives or calls the closure. Charon removes the
@@ -6777,6 +6808,7 @@ let instantiate_fun_body (num_regions : int ref) (callee : fun_decl)
 let instantiate_closure_body (num_regions : int ref) (call : fn_ptr)
     (decl : type_decl) (closure_ref : type_decl_ref) (info : closure_info)
     (callee : fun_decl) (callee_body : expr_body) : expr_body =
+  let callee_body = remove_fake_borrows callee_body in
   let args =
     Charon.Substitute.generic_args_substitute
       (Charon.Substitute.make_subst_from_generics decl.generics

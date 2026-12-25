@@ -524,4 +524,64 @@ def products
   let i ← core.slice.Slice.iter rows
   products_loop0 i out
 
+/-- [try_for_each_loops::compare]: loop body 0:
+    Source: 'tests/src/try_for_each_loops.rs', lines 98:4-104:6
+    Visibility: public -/
+@[rust_loop_body]
+def compare_loop.body
+  (table : Slice (Slice Std.U32)) (im : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U32) ×
+    (core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32))
+    ((core.result.Result Unit Std.U32) × (core.slice.iter.IterMut Std.U32)))
+  := do
+  let (o, im1, next_back) ← core.slice.iter.IteratorIterMut.next im
+  match o with
+  | none =>
+    ok (done (core.result.Result.Ok (),
+      let im2 := next_back im1 none
+      back im2))
+  | some tupled_args =>
+    let s ← Slice.index_usize table 0#usize
+    let i ← Slice.index_usize s 1#usize
+    if i = tupled_args
+    then
+      ok (done (core.result.Result.Err tupled_args,
+        let im2 := next_back im1 o
+        back im2))
+    else
+      let s1 ← Slice.index_usize table 1#usize
+      let x ← Slice.index_usize s1 0#usize
+      ok (cont (im1, fun im2 => let im3 := next_back im2 (some x)
+                                back im3))
+
+/-- [try_for_each_loops::compare]: loop 0:
+    Source: 'tests/src/try_for_each_loops.rs', lines 98:4-104:6
+    Visibility: public -/
+@[rust_loop]
+def compare_loop
+  (im : core.slice.iter.IterMut Std.U32)
+  (back : core.slice.iter.IterMut Std.U32 → core.slice.iter.IterMut Std.U32)
+  (table : Slice (Slice Std.U32)) :
+  Result ((core.result.Result Unit Std.U32) × (core.slice.iter.IterMut
+    Std.U32))
+  := do
+  loop
+    (fun (im1, back1) => compare_loop.body table im1 back1)
+    (im, back)
+
+/-- [try_for_each_loops::compare]:
+    Source: 'tests/src/try_for_each_loops.rs', lines 97:0-105:1
+    Visibility: public -/
+def compare
+  (table : Slice (Slice Std.U32)) (xs : Slice Std.U32) :
+  Result ((core.result.Result Unit Std.U32) × (Slice (Slice Std.U32)) ×
+    (Slice Std.U32))
+  := do
+  let (im, iter_mut_back) ← core.slice.Slice.iter_mut xs
+  let (r, back) ← compare_loop im (fun im1 => im1) table
+  let xs1 := iter_mut_back back
+  ok (r, table, xs1)
+
 end try_for_each_loops

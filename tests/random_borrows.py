@@ -156,7 +156,7 @@ class Generator:
             if c["s"] and "s.rows" in c["tables"] and "s.inner.xs" in c["slices"]:
                 kinds += ["method", "method", "method_row"]
         if self.iterators and depth < 3 and c["slices"]:
-            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option"] * 2
+            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value"] * 2
         if c["loop"]:
             kinds += ["leave"] * 2
         if depth > 0:
@@ -275,6 +275,27 @@ class Generator:
                 return self.nest("", [f"let {y} = until(&{one}[..], |{x}| {{", f"    {stop}",
                                       *[f"    {self.write(less)}" for _ in range(r.randint(1, 2))], "    Ok(())", "});",
                                       f"if let Err(e) = {y} {{ {r.choice(c['nums'])} = e; }}"])
+            case "try_each":
+                # Nor can this one, but its loops can leave it
+                less = self.scope(c, slices=rest, refs=refs + [x], loop=False)
+                stop = lambda: f"if {self.cond(less)} {{ return Err({self.expr(less)}); }}"
+                body = [self.write(less), stop()]
+                if r.random() < 0.7:
+                    inside = [self.write(less), stop()]
+                    r.shuffle(inside)
+                    body += self.nest(f"for {i} in 0..{r.randint(1, 3)}usize", inside)
+                body += [self.write(less)] if r.random() < 0.5 else []
+                return self.nest("", [f"let {y}: Result<(), u64> = {one}.iter_mut().try_for_each(|{x}| {{", *[f"    {line}" for line in body],
+                                      "    Ok(())", "});", f"if let Err(e) = {y} {{ {r.choice(c['nums'])} = e; }}"])
+            case "value":
+                label = self.fresh("'l")
+                less = self.scope(c, index=index + [i], loop=True)
+                inner = self.scope(less, slices=rest, refs=refs + [x])
+                stop = f"if {self.cond(inner)} {{ break {label} Some({self.expr(inner)}); }}"
+                loop = self.nest(f"for {x} in {one}.iter_mut()", self.body(inner, depth + 1, 1) + [stop])
+                loop = self.nest(f"for {i} in 0..3usize", self.body(less, depth, 1) + loop)
+                return self.nest("", [f"let {y}: Option<u64> = {label}: {{", *[f"    {line}" for line in loop], "    None", "};",
+                                      f"if let Some(v) = {y} {{ {r.choice(c['nums'])} = v; }}"])
             case "option":
                 less = self.scope(c, slices=rest + [x])
                 lines = [f"let mut {y} = if {self.cond(c)} {{ Some(&mut {one}[..]) }} else {{ None }};"]

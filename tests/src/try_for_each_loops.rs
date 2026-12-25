@@ -92,3 +92,14 @@ pub fn products(rows: &[Vec<u32>], out: &mut Vec<u32>) -> Option<()> {
         Some(())
     })
 }
+
+/// Rust checks the two indices with borrows of the closure itself
+pub fn compare(table: &mut [&mut [u32]], xs: &mut [u32]) -> Result<(), u32> {
+    xs.iter_mut().try_for_each(|x| {
+        if table[0][1] == *x {
+            return Err(*x);
+        }
+        *x = table[1][0];
+        Ok(())
+    })
+}
