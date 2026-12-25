@@ -269,3 +269,4 @@ package «tests» {}
 @[default_target] lean_lib LabelsWithJoins
 @[default_target] lean_lib SlicePatternsTwice
 @[default_target] lean_lib ComparisonWithFunction
+@[default_target] lean_lib IteratorsOverBorrowedFields

@@ -1652,18 +1652,73 @@ let destructure_new_abs (span : Meta.span) (old_abs_ids : AbsId.Set.t)
   Invariants.check_invariants span ctx;
   ctx
 
+(** Forget the values of the locals which have no value in another context, that
+    we are going to join or match with this one. Only a new assignment gives
+    them a value in the result, so nobody can read the current one. We move them
+    to anonymous values, which we can simplify. *)
+let forget_dead_locals (span : Meta.span) (other : eval_ctx) (ctx : eval_ctx) :
+    eval_ctx =
+  let dead =
+    List.filter_map
+      (function
+        | EBinding (BVar b, { value = VBottom; _ }) -> Some b.index
+        | _ -> None)
+      other.env
+    |> Expressions.LocalId.Set.of_list
+  in
+  let env =
+    List.concat_map
+      (function
+        | EBinding (BVar b, v)
+          when v.value <> VBottom && Expressions.LocalId.Set.mem b.index dead ->
+            [
+              EBinding (BVar b, mk_bottom span v.ty);
+              EBinding (BDummy (ctx.fresh_dummy_var_id ()), v);
+            ]
+        | e -> [ e ])
+      ctx.env
+  in
+  { ctx with env }
+
+(** The arguments that a call gave back can remain in an abstraction which only
+    keeps shared borrows of the result of an earlier call. For instance,
+    [it.next()] keeps [it = hit.name.iter()], which keeps [hit.name], even if
+    nobody uses the iterator anymore. By default
+    {!InterpBorrows.simplify_dummy_values_useless_abs} leaves such abstractions
+    alone. If we fail because of them, end them and try again: ending a shared
+    borrow gives nothing back. If this isn't enough, also use
+    {!forget_dead_locals}. We can't always do this: we may not end what borrows
+    from a constant. *)
+let retry_without_shared_calls (f : end_shared:bool -> forget_dead:bool -> 'a) :
+    'a =
+  let attempt ~end_shared ~forget_dead =
+    try
+      Some
+        (Errors.with_recoverable_errors (fun () -> f ~end_shared ~forget_dead))
+    with Errors.RFailure -> None
+  in
+  match attempt ~end_shared:false ~forget_dead:false with
+  | Some x -> x
+  | None -> (
+      match attempt ~end_shared:true ~forget_dead:true with
+      | Some x -> x
+      | None -> f ~end_shared:true ~forget_dead:false)
+
 let loop_join_origin_with_continue_ctxs (config : config) (span : Meta.span)
     (loop_id : LoopId.id) (ctx0 : eval_ctx) (ctxl : eval_ctx list) :
     (eval_ctx * eval_ctx list) * eval_ctx =
   (* Simplify the contexts we want to join *)
-  let simplify (ctx : eval_ctx) : eval_ctx =
+  let simplify ~end_shared ~forget_dead (ctx : eval_ctx) : eval_ctx =
+    let ctx = if forget_dead then forget_dead_locals span ctx0 ctx else ctx in
     let fixed_aids = compute_fixed_abs_ids ctx0 ctx in
     let fixed_dids = ctx_get_dummy_var_ids ctx0 in
     [%ldebug "- fixed_aids: " ^ AbsId.Set.to_string None fixed_aids];
 
     (* Simplify the dummy values, by removing as many as we can -
        we ignore the synthesis continuation, as we are only computing a fixed point *)
-    let ctx, _ = simplify_dummy_values_useless_abs config span ctx in
+    let ctx, _ =
+      simplify_dummy_values_useless_abs ~end_shared config span ctx
+    in
     [%ltrace
       "simplify: after simplify_dummy_values_useless_abs:\n"
       ^ eval_ctx_to_string ~span:(Some span) ctx];
@@ -1688,6 +1743,10 @@ let loop_join_origin_with_continue_ctxs (config : config) (span : Meta.span)
     ctx
   in
 
+  let simplify ctx =
+    retry_without_shared_calls (fun ~end_shared ~forget_dead ->
+        simplify ~end_shared ~forget_dead ctx)
+  in
   let ctxl = List.map simplify ctxl in
 
   let ctxl', joined_ctx =
@@ -2109,37 +2168,45 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
   (* End all the unnecessary borrows/loans (note that it's better to call
      [prepare_loop_match_ctx_with_target] *before* because it unlocks simplification
      possibilities for [simplify_dummy_values_useless_abs]. *)
-  let tgt_ctx, cc =
-    comp cc (simplify_dummy_values_useless_abs config span tgt_ctx)
-  in
-  [%ltrace
-    "- tgt_ctx after simplify_dummy_values_useless_abs (ii):\n"
-    ^ eval_ctx_to_string tgt_ctx];
-  let tgt_ctx = undo_copies_out_of_shared_values span src_ctx tgt_ctx in
+  let simplify_and_reduce ~end_shared ~forget_dead =
+    let tgt_ctx =
+      if forget_dead then forget_dead_locals span src_ctx tgt_ctx else tgt_ctx
+    in
+    let tgt_ctx, cc =
+      comp cc
+        (simplify_dummy_values_useless_abs ~end_shared config span tgt_ctx)
+    in
+    [%ltrace
+      "- tgt_ctx after simplify_dummy_values_useless_abs (ii):\n"
+      ^ eval_ctx_to_string tgt_ctx];
+    let tgt_ctx = undo_copies_out_of_shared_values span src_ctx tgt_ctx in
 
-  (* The fixed point may have destructured an abstraction of the target *)
-  let tgt_ctx = flatten_like_source src_ctx tgt_ctx in
+    (* The fixed point may have destructured an abstraction of the target *)
+    let tgt_ctx = flatten_like_source src_ctx tgt_ctx in
 
-  let tgt_ctx =
-    destructure_returned_projections span ~recoverable fresh_abs_kind fixed_aids
-      tgt_ctx
-  in
+    let tgt_ctx =
+      destructure_returned_projections span ~recoverable fresh_abs_kind
+        fixed_aids tgt_ctx
+    in
 
-  (* Removed the ended shared loans and destructure the shared loans.
+    (* Removed the ended shared loans and destructure the shared loans.
      We destructure the shared loans in the abstractions which appear in
      [tgt_ctx] but not [src_ctx]. TODO: generalize. *)
-  let tgt_ctx, cc =
-    comp cc (destructure_shared_loans span ~recoverable fixed_aids tgt_ctx)
-  in
-  [%ltrace
-    "- tgt_ctx after simplify_ended_shared_loans:\n"
-    ^ eval_ctx_to_string tgt_ctx];
+    let tgt_ctx, cc =
+      comp cc (destructure_shared_loans span ~recoverable fixed_aids tgt_ctx)
+    in
+    [%ltrace
+      "- tgt_ctx after simplify_ended_shared_loans:\n"
+      ^ eval_ctx_to_string tgt_ctx];
 
-  (* Reduce the context - TODO: generalize the join so that we don't need to do this *)
-  let tgt_ctx =
-    reduce_ctx config span ~merge_split:in_loop ~with_abs_conts:true
-      fresh_abs_kind fixed_aids fixed_dids tgt_ctx
+    (* Reduce the context - TODO: generalize the join so that we don't need to do this *)
+    let tgt_ctx =
+      reduce_ctx config span ~merge_split:in_loop ~with_abs_conts:true
+        fresh_abs_kind fixed_aids fixed_dids tgt_ctx
+    in
+    (tgt_ctx, cc)
   in
+  let tgt_ctx, cc = retry_without_shared_calls simplify_and_reduce in
   [%ltrace "- tgt_ctx after reduce_ctx:\n" ^ eval_ctx_to_string tgt_ctx];
   let tgt_ctx = forget_unmatched_shared_borrows fixed_aids src_ctx tgt_ctx in
 

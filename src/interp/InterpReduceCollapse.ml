@@ -855,6 +855,63 @@ let convert_fresh_dummy_values_to_abstractions (span : Meta.span)
 
   ctx
 
+(** Forget the borrows of the shared loans which are in the same abstraction.
+
+    For instance, if [hit] is an element of a mutable iterator:
+    {[
+      hit.name = &hit.name[1..];
+    ]}
+    The abstraction for the lifetime of the names gets back a borrow of a part
+    of the name that it lent. An abstraction ends as a whole, so nothing can
+    observe that such a borrow ends before the loan, and ending a shared borrow
+    gives nothing back. Without the borrow, the loan can end when no other
+    abstraction or variable borrows from it: we remove it in this case, if its
+    value has no loans or borrows. We leave the abstractions [fixed] alone. *)
+let forget_own_shared_borrows (span : Meta.span) (fixed : AbsId.Set.t)
+    (ctx : eval_ctx) : eval_ctx =
+  let update (f : abs -> abs) (ctx : eval_ctx) : eval_ctx =
+    let update (abs : abs) =
+      if AbsId.Set.mem abs.abs_id fixed then abs else f abs
+    in
+    { ctx with env = env_map_abs update ctx.env }
+  in
+  let forgotten = ref BorrowId.Set.empty in
+  let forget_borrows (abs : abs) : abs =
+    let loans =
+      List.filter_map
+        (fun (v : tavalue) ->
+          match v.value with
+          | ALoan (ASharedLoan (PNone, lid, _, _)) -> Some lid
+          | _ -> None)
+        abs.avalues
+      |> BorrowId.Set.of_list
+    in
+    let keep (v : tavalue) =
+      match v.value with
+      | ABorrow (ASharedBorrow (PNone, lid, _)) when BorrowId.Set.mem lid loans
+        ->
+          forgotten := BorrowId.Set.add lid !forgotten;
+          false
+      | _ -> true
+    in
+    { abs with avalues = List.filter keep abs.avalues }
+  in
+  let ctx = update forget_borrows ctx in
+  let borrowed = loans_with_shared_reserved_borrows ctx in
+  let forget_loans (abs : abs) : abs =
+    let keep (v : tavalue) =
+      match v.value with
+      | ALoan (ASharedLoan (PNone, lid, sv, child)) ->
+          (not (BorrowId.Set.mem lid !forgotten))
+          || BorrowId.Set.mem lid borrowed
+          || (not (is_aignored child.value))
+          || value_has_loans_or_borrows (Some span) ctx sv.value
+      | _ -> true
+    in
+    { abs with avalues = List.filter keep abs.avalues }
+  in
+  update forget_loans ctx
+
 (** Reduce an environment.
 
     We do this to simplify an environment, for the purpose of finding a loop
@@ -963,6 +1020,8 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
   (*
    * Merge all the mergeable abs.
    *)
+  (* Does an abstraction contain a shared loan and its borrow? *)
+  let own_borrows = ref false in
   (* Because we need to manipulate different types for the concrete and the
      symbolic loans and borrows, we introduce a functor *)
   let module IterMerge
@@ -970,6 +1029,10 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
       (Set : Collections.Set with type elt = Map.key)
       (Marked : sig
         val get_marker : Map.key -> proj_marker
+
+        (** Is this a concrete, shared loan of an abstraction? *)
+        val is_shared_loan : abs -> Map.key -> bool
+
         val get_borrow_to_abs : abs_borrows_loans_maps -> AbsId.Set.t Map.t
         val get_to_loans : abs_borrows_loans_maps -> Set.t AbsId.Map.t
       end) =
@@ -1005,9 +1068,20 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
         | None -> (* Nothing to to *) None
         | Some abs_ids1 -> (
             (* We need to merge *)
-            match AbsId.Set.elements abs_ids1 with
-            | [] -> None
-            | abs_id1 :: _ ->
+            match
+              ( AbsId.Set.elements (AbsId.Set.remove abs_id0 abs_ids1),
+                AbsId.Set.elements abs_ids1 )
+            with
+            | _, [] -> None
+            | [], _
+              when Marked.get_marker loan = PNone
+                   && Marked.is_shared_loan
+                        (ctx_lookup_abs ctx.ctx abs_id0)
+                        loan ->
+                (* See {!forget_own_shared_borrows} *)
+                own_borrows := true;
+                None
+            | abs_id1 :: _, _ | [], abs_id1 :: _ ->
                 (* The loan and its corresponding borrow may be in the same
                    abstraction. This can only happen with abstractions owning
                    the static region: because we "promote" abstractions to the
@@ -1045,6 +1119,15 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
     IterMerge (MarkedBorrowId.Map) (MarkedBorrowId.Set)
       (struct
         let get_marker (pm, _) = pm
+
+        let is_shared_loan (abs : abs) (_, lid) =
+          List.exists
+            (fun (v : tavalue) ->
+              match v.value with
+              | ALoan (ASharedLoan (PNone, lid', _, _)) -> lid = lid'
+              | _ -> false)
+            abs.avalues
+
         let get_borrow_to_abs info = info.non_unique_borrow_to_abs
         let get_to_loans info = info.abs_to_loans
       end)
@@ -1054,6 +1137,7 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
     IterMerge (MarkedNormSymbProj.Map) (MarkedNormSymbProj.Set)
       (struct
         let get_marker (proj : marked_norm_symb_proj) = proj.pm
+        let is_shared_loan _ _ = false
         let get_borrow_to_abs info = info.borrow_proj_to_abs
         let get_to_loans info = info.abs_to_loan_projs
       end)
@@ -1061,6 +1145,10 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
   (* Apply *)
   let ctx = IterMergeConcrete.iter_merge ctx in
   let ctx = IterMergeSymbolic.iter_merge ctx in
+  let ctx =
+    if !own_borrows then forget_own_shared_borrows span fixed_abs_ids ctx
+    else ctx
+  in
 
   (* Debugging *)
   [%ltrace

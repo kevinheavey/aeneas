@@ -1057,4 +1057,37 @@ pub mod flat {
         v.push(p);
         v.push(start as u64);
     }
+
+    /// A loop over structures, with an iterator over what they borrow
+    pub fn iterators_over_fields(v: &mut Vec<u64>) {
+        struct Hit<'a> {
+            name: &'a [u64],
+            key: u64,
+        }
+        fn number(hits: &mut [Hit<'_>]) {
+            for hit in hits {
+                let mut it = hit.name.iter();
+                it.next();
+                if let Some(&x) = it.next() {
+                    hit.key = x * 10;
+                }
+                if let Some(at) = hit.name.iter().position(|&x| x == 3) {
+                    hit.key += at as u64 + 1;
+                    hit.name = &hit.name[at..];
+                }
+            }
+        }
+        let names = [1, 2, 3, 4, 5, 3];
+        let mut hits = [
+            Hit { name: &names[..], key: 7 },
+            Hit { name: &names[4..], key: 7 },
+            Hit { name: &names[..1], key: 7 },
+        ];
+        number(&mut hits);
+        for hit in &hits {
+            v.push(hit.key);
+            v.push(hit.name.len() as u64);
+            v.push(hit.name[0]);
+        }
+    }
 }

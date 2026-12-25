@@ -72,6 +72,7 @@ fn main() {
     run_flat("branches_in_loops", flat::branches_in_loops);
     run_flat("partly_moved", flat::partly_moved);
     run_flat("callbacks_with_mut_args", flat::callbacks_with_mut_args);
+    run_flat("iterators_over_fields", flat::iterators_over_fields);
     std::panic::set_hook(Box::new(|_| ()));
     assert!(std::panic::catch_unwind(|| run_flat("no_width", flat::no_width)).is_err());
     println!("flat.no_width failed");
