@@ -8103,6 +8103,45 @@ let inline_closures (crate : crate) : crate =
           in
           (* We only use the closure for this call *)
           require (uses closure = 2);
+          (* The closure may come from a variable, as in
+             [let f = |x| ..; xs.for_each(f)]: directly create it in the
+             argument if this is the only use of the variable. The captured
+             values don't change in between: [f] borrowed or copied them. *)
+          let variable =
+            List.find_map
+              (fun (st : statement) ->
+                match st.kind with
+                | Assign
+                    ( { kind = PlaceLocal id; _ },
+                      Use
+                        ( ( Move { kind = PlaceLocal f; _ }
+                          | Copy ({ kind = PlaceLocal f; _ }, _) ),
+                          _ ) )
+                  when id = closure && uses f = 2 -> Some f
+                | _ -> None)
+              before
+          in
+          let before =
+            match variable with
+            | None -> before
+            | Some f ->
+                List.filter_map
+                  (fun (st : statement) ->
+                    match st.kind with
+                    | Assign ({ kind = PlaceLocal id; _ }, _) when id = closure
+                      -> None
+                    | Assign (({ kind = PlaceLocal id; _ } as p), rv)
+                      when id = f ->
+                        Some
+                          {
+                            st with
+                            kind =
+                              Assign ({ p with kind = PlaceLocal closure }, rv);
+                          }
+                    | _ when is_borrowck_of f st -> None
+                    | _ -> Some st)
+                  before
+          in
           let closure_ref, operands =
             unwrap
               (List.find_map
@@ -9064,7 +9103,7 @@ let inline_closures (crate : crate) : crate =
           (match target with
           | `Search (Try, _) -> unfolded_try := true
           | _ -> ());
-          unused := closure :: (removed @ !unused);
+          unused := (closure :: Option.to_list variable) @ removed @ !unused;
           inlined := TypeDeclId.TreeSet.add decl.def_id !inlined;
           List.rev_append before after
         in
