@@ -904,7 +904,8 @@ let normalize_tail_breaks (outer : block) (after : statement list) =
     The interpreter has to join the environments at the exit of the inner loop.
     This is why:
     - if a path initializes the return value while others don't, we store it in
-      an option
+      an option. We do the same for the result of a loop further out, as in
+      [r = 'a: loop { loop { .. break 'a Err(j) .. } .. }]
     - we move the end of the path after the loop if it consumes values which are
       still live in the other paths (e.g., it returns a vector which we
       otherwise keep updating), whenever this is possible. We also do so to
@@ -1009,7 +1010,15 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
       | Call (_, { kind = PlaceLocal id; _ }, _) -> Some id
       | _ -> None
     in
-    let initializes_ret st = initializes st = Some LocalId.zero in
+    (* The local that some exits of the current loop initialize while others
+       don't: this is the return value, or the result of an enclosing loop (see
+       [choose_carried]) *)
+    let carried = ref ret_place in
+    let initializes_carried st =
+      match (initializes st, !carried.kind) with
+      | Some id, PlaceLocal id' -> id = id'
+      | _ -> false
+    in
     (* Mentioned by a statement, not counting the initialized local *)
     let reads (st : statement) : LocalId.Set.t =
       let m = mentions [ st ] in
@@ -1146,7 +1155,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
             in
             closed init ss
       in
-      let needed st = consumes st || (move_ret && initializes_ret st) in
+      let needed st = consumes st || (move_ret && initializes_carried st) in
       let rec suffixes before (ss : statement list) =
         (before, ss)
         ::
@@ -1232,6 +1241,117 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
       && List.for_all2 (fun s0 s1 -> normalize s0 = normalize s1) path0 path1
     in
 
+    (* A [break] can leave several loops and give a value to a variable which we
+       only use after them:
+       {[
+         r = 'a: loop { loop { .. break 'a Err(j); .. } .. }
+       ]}
+       Then the other exits of the inner loop don't have a value for [r], as for
+       the return value. Find [r]:
+       - a path which leaves several loops initializes it
+       - the function only initializes it in the loop around this one
+       - this loop does not read it: after the inner loop, only those paths need
+         its value
+
+       We don't look for another local if a path returns. *)
+    let choose_carried ~(original : block) (loop : block) : place =
+      let exception Found of block in
+      let enclosing =
+        let rec visit_block parent (b : block) =
+          List.iter
+            (fun (st : statement) ->
+              match st.kind with
+              | Loop b when b == original -> (
+                  match parent with
+                  | Some b -> raise (Found b)
+                  | None -> ())
+              | Loop b -> visit_block (Some b) b
+              | Switch (_, bs) -> List.iter (visit_block parent) bs
+              | _ -> ())
+            b.statements
+        in
+        try
+          visit_block None body_block;
+          None
+        with Found b -> Some b
+      in
+      let returns = ref false in
+      let candidates = ref LocalId.Set.empty in
+      (* The locals which a path initializes and keeps *)
+      let rec visit_block depth (b : block) =
+        ignore
+          (List.fold_left
+             (fun init (st : statement) ->
+               match st.kind with
+               | Return ->
+                   returns := true;
+                   init
+               | Break i when i > depth ->
+                   candidates := LocalId.Set.union init !candidates;
+                   init
+               | StorageDead id -> LocalId.Set.remove id init
+               | Loop b ->
+                   visit_block (depth + 1) b;
+                   init
+               | Switch (_, bs) ->
+                   List.iter (visit_block depth) bs;
+                   init
+               | _ -> (
+                   match initializes st with
+                   | Some id -> LocalId.Set.add id init
+                   | None -> init))
+             LocalId.Set.empty b.statements)
+      in
+      visit_block 0 loop;
+      match enclosing with
+      | Some enclosing when not !returns -> (
+          let count_init (b : block) id =
+            let n = ref 0 in
+            let visitor =
+              object
+                inherit [_] iter_statement as super
+
+                method! visit_statement env st =
+                  if initializes st = Some id then incr n;
+                  super#visit_statement env st
+              end
+            in
+            visitor#visit_block () b;
+            !n
+          in
+          let count m id =
+            Option.value (LocalId.Map.find_opt id m) ~default:0
+          in
+          let inside = mentions enclosing.statements in
+          let is_candidate id =
+            id <> LocalId.zero
+            && (not (is_input id))
+            && count total id > count inside id
+            && count_init enclosing id = count inside id
+            && count_init body_block id = count inside id
+          in
+          let has_option =
+            List.exists
+              (fun (d : type_decl) ->
+                ExtractName.match_name crate
+                  (NameMatcher.parse_pattern "core::option::Option")
+                  d.item_meta.name)
+              (TypeDecls.values crate.type_decls)
+          in
+          match
+            LocalId.Set.elements (LocalId.Set.filter is_candidate !candidates)
+          with
+          | [ id ] when has_option ->
+              let l =
+                List.find
+                  (fun (l : local) -> l.index = id)
+                  (body.locals.locals @ !extra)
+              in
+              { kind = PlaceLocal id; ty = l.local_ty }
+          | _ -> ret_place)
+      | _ -> ret_place
+    in
+
     (* Lower a loop.
 
        - [original]: the body of the loop, before lowering the inner loops
@@ -1240,6 +1360,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
     let lower_loop ~(original : block) (st : statement) (loop : block)
         (after : statement list) : statement list =
       let span = st.span in
+      carried := choose_carried ~original loop;
       (* Apply a function to the jumps which exit the loop. We also give it
          the statements before the jump, in the same block (we stop at the first
          branching or inner loop), and a boolean indicating whether the return
@@ -1251,7 +1372,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
            initialized if we reach the end of the block *)
         let rec map_block ret_set (b : block) : bool * block =
           let set_by ret_set before =
-            ret_set || List.exists initializes_ret before
+            ret_set || List.exists initializes_carried before
           in
           let rec go ret_set before (ss : statement list) =
             match ss with
@@ -1339,9 +1460,14 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
 
         (* Analyze the exits *)
         let split ~move_ret ~ret_set path (jump : statement) =
-          let move_ret = move_ret && jump.kind = Return in
+          let move_ret =
+            move_ret
+            &&
+            if !carried = ret_place then jump.kind = Return
+            else not (is_regular_jump jump)
+          in
           let before, moved = split_exit ~move_ret ~own outside dead_ids path in
-          (before, moved, ret_set || List.exists initializes_ret before)
+          (before, moved, ret_set || List.exists initializes_carried before)
         in
         let find exits (moved, (jump : statement), has_ret) =
           List.find_index
@@ -1375,7 +1501,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
           is_regular_jump jump
         in
         (* Do we need to save the return value? *)
-        let ret_is_unit = ret_place.ty = mk_unit_ty in
+        let ret_is_unit = !carried.ty = mk_unit_ty in
         let with_payload =
           (not ret_is_unit)
           && List.exists (fun (_, _, has_ret) -> has_ret) exits
@@ -1406,7 +1532,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
                   {
                     id = d.def_id;
                     generics =
-                      { empty_generic_args with types = [ ret_place.ty ] };
+                      { empty_generic_args with types = [ !carried.ty ] };
                     builtin = None;
                   }
                 in
@@ -1459,7 +1585,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
                 | None -> []
                 | Some (p, tref, none, some) ->
                     let variant, args =
-                      if in_payload exit then (some, [ Move ret_place ])
+                      if in_payload exit then (some, [ Move !carried ])
                       else (none, [])
                     in
                     [
@@ -1522,7 +1648,7 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
             if has_ret && ret_is_unit then
               [
                 mk span
-                  (Assign (ret_place, Use (Constant mk_unit_const, NoRetag)));
+                  (Assign (!carried, Use (Constant mk_unit_const, NoRetag)));
               ]
             else []
           in
@@ -1565,11 +1691,11 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
               let value =
                 {
                   kind = PlaceProjection (p, Field (Some some, FieldId.zero));
-                  ty = ret_place.ty;
+                  ty = !carried.ty;
                 }
               in
               let restore =
-                mk span (Assign (ret_place, Use (Move value, NoRetag)))
+                mk span (Assign (!carried, Use (Move value, NoRetag)))
               in
               let case v =
                 ({ kind = CDiscriminant (tref, v); ty = p.ty } : constant_expr)
@@ -5594,6 +5720,10 @@ let remove_items (crate : crate) (in_group : item_id -> bool) : crate =
                Option.map
                  (fun g -> TraitImplGroup g)
                  (filter (fun id -> IdTraitImpl id) g)
+           | TraitDeclGroup g ->
+               Option.map
+                 (fun g -> TraitDeclGroup g)
+                 (filter (fun id -> IdTraitDecl id) g)
            | MixedGroup g ->
                Option.map (fun g -> MixedGroup g) (filter (fun id -> id) g)
            | g -> Some g))
@@ -5654,6 +5784,195 @@ let remove_unused_closures (closures : TypeDeclId.TreeSet.t) (crate : crate) :
     | Some d -> remove_closures (remove_items crate (is_in_closure d))
   in
   remove_closures crate
+
+(** Remove a method of a trait, if nothing calls it anymore.
+
+    A declaration which we don't need can mention items which we don't support,
+    such as the trait [Try] for [Iterator::try_for_each]. *)
+let remove_unused_method (trait : trait_decl) (name : string) (crate : crate) :
+    crate =
+  let method_ids =
+    TraitMethodId.Map.bindings trait.methods
+    |> List.filter_map (fun (id, (m : trait_method binder)) ->
+           if m.binder_value.name = name then Some id else None)
+  in
+  match method_ids with
+  | [ method_id ] ->
+      let called =
+        let exception Found in
+        let visitor =
+          object
+            inherit [_] iter_crate as super
+
+            method! visit_fn_ptr env f =
+              (match f.kind with
+              | TraitMethod (tr, id)
+                when tr.trait_decl_ref.id = trait.def_id && id = method_id ->
+                  raise Found
+              | _ -> ());
+              super#visit_fn_ptr env f
+          end
+        in
+        try
+          visitor#visit_crate () crate;
+          false
+        with Found -> true
+      in
+      (* The default method and its copies in the implementations *)
+      let removed (d : fun_decl) : bool =
+        match (d.src, d.body) with
+        | _, StructuredBody _ -> false
+        | ( ( TraitDefaultFun (trait_ref, id)
+            | TraitImplFun (_, trait_ref, id, _) ),
+            _ ) -> trait_ref.id = trait.def_id && id = method_id
+        | _ -> false
+      in
+      let removed_ids =
+        FunDecls.fold
+          (fun id d ids ->
+            if removed d then FunDeclId.TreeSet.add id ids else ids)
+          crate.fun_decls FunDeclId.TreeSet.empty
+      in
+      let in_group = function
+        | IdFun id -> FunDeclId.TreeSet.mem id removed_ids
+        | _ -> false
+      in
+      let without methods = TraitMethodId.Map.remove method_id methods in
+      let crate' =
+        {
+          crate with
+          trait_decls =
+            TraitDecls.map
+              (fun (d : trait_decl) ->
+                if d.def_id = trait.def_id then
+                  { d with methods = without d.methods }
+                else d)
+              crate.trait_decls;
+          trait_impls =
+            TraitImpls.map
+              (fun (d : trait_impl) ->
+                if d.impl_trait.id = trait.def_id then
+                  { d with methods = without d.methods }
+                else d)
+              crate.trait_impls;
+        }
+      in
+      if called || is_item_used crate' in_group then crate
+      else remove_items crate' in_group
+  | _ -> crate
+
+(** Do not declare the trait [Try], if nothing uses it.
+
+    [Try] and [Residual] are mutually recursive, which we don't support. A crate
+    that only uses the operator [?] doesn't need them: Charon directly calls
+    functions such as [Option::branch]. But they are also declared for the calls
+    that we just replaced, and for the functions that we don't translate. *)
+let remove_unused_try_trait (crate : crate) : crate =
+  let pattern = NameMatcher.parse_pattern "core::ops::try_trait::Try" in
+  match
+    List.find_opt
+      (fun (d : trait_decl) ->
+        ExtractName.match_name crate pattern d.item_meta.name)
+      (TraitDecls.values crate.trait_decls)
+  with
+  | None -> crate
+  | Some trait ->
+      (* The traits, and the implementations from libraries, that some items
+           use directly *)
+      let uses visit : item_id list =
+        let ids = ref [] in
+        let visitor =
+          object
+            inherit [_] iter_crate
+            method! visit_item_meta _ _ = ()
+            method! visit_fun_source _ _ = ()
+            method! visit_global_source _ _ = ()
+            method! visit_trait_decl_id _ id = ids := IdTraitDecl id :: !ids
+            method! visit_trait_impl_id _ id = ids := IdTraitImpl id :: !ids
+          end
+        in
+        visit visitor;
+        !ids
+      in
+      (* Add what these items use themselves *)
+      let rec close (reached : Meta.AnyDeclIdSet.t) (ids : item_id list) :
+          Meta.AnyDeclIdSet.t =
+        match ids with
+        | [] -> reached
+        | id :: ids when Meta.AnyDeclIdSet.mem id reached -> close reached ids
+        | id :: ids ->
+            let next =
+              match id with
+              | IdTraitDecl id -> (
+                  match TraitDecls.find_opt id crate.trait_decls with
+                  | Some d -> uses (fun v -> v#visit_trait_decl () d)
+                  | None -> [])
+              | IdTraitImpl id -> (
+                  match TraitImpls.find_opt id crate.trait_impls with
+                  | Some d -> uses (fun v -> v#visit_trait_impl () d)
+                  | None -> [])
+              | _ -> []
+            in
+            close (Meta.AnyDeclIdSet.add id reached) (next @ ids)
+      in
+      let close = close Meta.AnyDeclIdSet.empty in
+      (* The trait, what it uses, and their implementations *)
+      let candidates =
+        let traits = close [ IdTraitDecl trait.def_id ] in
+        TraitImpls.fold
+          (fun id (d : trait_impl) ids ->
+            if
+              (not d.item_meta.is_local)
+              && Meta.AnyDeclIdSet.mem (IdTraitDecl d.impl_trait.id) traits
+            then Meta.AnyDeclIdSet.add (IdTraitImpl id) ids
+            else ids)
+          crate.trait_impls traits
+      in
+      let is_candidate id = Meta.AnyDeclIdSet.mem id candidates in
+      (* The tables of the crate also contain items which it doesn't use: only
+           the declaration groups matter *)
+      let declared =
+        let ids mk = function
+          | NonRecGroup id -> [ mk id ]
+          | RecGroup ids -> List.map mk ids
+        in
+        Option.value crate.declarations ~default:[]
+        |> List.concat_map (function
+             | TypeGroup g -> ids (fun id -> IdType id) g
+             | FunGroup g -> ids (fun id -> IdFun id) g
+             | GlobalGroup g -> ids (fun id -> IdGlobal id) g
+             | TraitDeclGroup g -> ids (fun id -> IdTraitDecl id) g
+             | TraitImplGroup g -> ids (fun id -> IdTraitImpl id) g
+             | MixedGroup g -> ids (fun id -> id) g)
+        |> List.filter (fun id -> not (is_candidate id))
+      in
+      let used =
+        close
+          (uses (fun v ->
+               List.iter
+                 (function
+                   | IdType id ->
+                       Option.iter (v#visit_type_decl ())
+                         (TypeDecls.find_opt id crate.type_decls)
+                   | IdFun id ->
+                       Option.iter (v#visit_fun_decl ())
+                         (FunDecls.find_opt id crate.fun_decls)
+                   | IdGlobal id ->
+                       Option.iter (v#visit_global_decl ())
+                         (GlobalDecls.find_opt id crate.global_decls)
+                   | IdTraitDecl id ->
+                       Option.iter (v#visit_trait_decl ())
+                         (TraitDecls.find_opt id crate.trait_decls)
+                   | IdTraitImpl id ->
+                       Option.iter (v#visit_trait_impl ())
+                         (TraitImpls.find_opt id crate.trait_impls))
+                 declared))
+      in
+      let ordered =
+        remove_items crate (fun id ->
+            is_candidate id && not (Meta.AnyDeclIdSet.mem id used))
+      in
+      { crate with declarations = ordered.declarations }
 
 (** Move declarations so that the functions in [callers] come after the ones
     they now use.
@@ -6467,6 +6786,29 @@ let add_declared_methods (used : FunDeclId.TreeSet.t)
     [collect] also calls the closure once for each item and in this order. It
     only reserves memory in another way, which we don't model.
 
+    We also replace [Iterator::try_for_each], if the closure returns an
+    [Option<()>], a [Result<(), E>] or a [ControlFlow<B, ()>]:
+
+    {[
+      x = try_for_each(move it_ref, move f);
+
+        ~~>
+
+      loop {
+        match next(it_ref) {
+          None => { x = Ok(()); break },
+          Some(arg) => {
+            ...; /* inlined body of the closure */
+            match ret { Ok(_) => continue, Err(_) => { x = ret; break } }
+          }
+        }
+      }
+    ]}
+
+    The library stops at the first such value and returns it. It converts the
+    value with [branch] and [from_residual], but both types are the same here,
+    so this gives back what the closure returned.
+
     We then remove the definitions of the closures we inlined. *)
 let inline_closures (crate : crate) : crate =
   let exception Unsupported in
@@ -6502,6 +6844,7 @@ let inline_closures (crate : crate) : crate =
                 variants))
       in
       let none, some = (option_variant "None", option_variant "Some") in
+      let unfolded_try = ref false in
       (* The implementations of [next] we declared *)
       let declared = ref FunDeclId.TreeMap.empty in
       (* If a function is the method [method_name] of [Iterator], return the
@@ -6540,7 +6883,8 @@ let inline_closures (crate : crate) : crate =
               require
                 (not
                    (impl.item_meta.is_local
-                   && (overrides "fold" || overrides "for_each")))
+                   && List.exists overrides
+                        [ "fold"; "for_each"; "try_fold"; "try_for_each" ]))
             in
             let rec check_iterator (tr : trait_ref) =
               if tr.trait_decl_ref.id = iterator.def_id then
@@ -6975,6 +7319,7 @@ let inline_closures (crate : crate) : crate =
             (dest : place) (unwind : block) (used_after : local_id -> bool)
             (target :
               [ `ForEach of fn_ptr
+              | `TryForEach of fn_ptr
               | `Collect of fn_ptr * (fn_ptr * fn_ptr)
               | `Option of bool ]) : statement list =
           let span = st.span in
@@ -6982,13 +7327,31 @@ let inline_closures (crate : crate) : crate =
           (* [Iterator::for_each] or [Iterator::map] followed by [collect] *)
           let is_for_each =
             match target with
-            | `ForEach _ | `Collect _ -> true
+            | `ForEach _ | `TryForEach _ | `Collect _ -> true
             | `Option _ -> false
           in
           let arg, closure =
             match call.args with
             | [ arg; Move { kind = PlaceLocal id; _ } ] -> (arg, id)
             | _ -> raise Unsupported
+          in
+          (* [try_for_each] borrows the iterator. If the borrow was created just
+             for the call we directly use the iterator, as for the captured
+             values below. *)
+          let borrowed_iterator =
+            match (target, arg) with
+            | `TryForEach _, Move { kind = PlaceLocal id; _ } when uses id = 2
+              ->
+                List.find_map
+                  (fun (st : statement) ->
+                    match st.kind with
+                    | Assign
+                        ( { kind = PlaceLocal id'; _ },
+                          RvRef (p, (BMut | BTwoPhaseMut), _) )
+                      when id = id' -> Some (id, p)
+                    | _ -> None)
+                  before
+            | _ -> None
           in
           (* We only use the closure for this call *)
           require (uses closure = 2);
@@ -7128,6 +7491,42 @@ let inline_closures (crate : crate) : crate =
             fresh_local span ~name:l.name l.local_ty
           in
           let ret' = new_local ret in
+          (* For [try_for_each]: the type which the closure returns, the variant
+             with which we continue, and the one with which we stop *)
+          let try_variants () =
+            match ret'.ty with
+            | TAdt ({ generics = { types = output :: _; _ }; _ } as r) -> (
+                let is name =
+                  match find_type_decl_by_name name with
+                  | Some d -> d.def_id = r.id
+                  | None -> false
+                in
+                let variants continue stop =
+                  match TypeDecls.find_opt r.id crate.type_decls with
+                  | Some { kind = Enum variants; _ } ->
+                      let find name =
+                        VariantId.of_int
+                          (unwrap
+                             (List.find_index
+                                (fun (v : variant) -> v.variant_name = name)
+                                variants))
+                      in
+                      (r, find continue, find stop)
+                  | _ -> raise Unsupported
+                in
+                match r.generics.types with
+                | _ when r.builtin <> None -> raise Unsupported
+                | [ _ ] when output = mk_unit_ty && is "core::option::Option" ->
+                    variants "Some" "None"
+                | [ _; _ ] when output = mk_unit_ty && is "core::result::Result"
+                  -> variants "Ok" "Err"
+                | [ _; output ]
+                  when output = mk_unit_ty
+                       && is "core::ops::control_flow::ControlFlow" ->
+                    variants "Continue" "Break"
+                | _ -> raise Unsupported)
+            | _ -> raise Unsupported
+          in
           let args' = new_local args_tuple in
           let others' = List.map new_local others in
           let renamed =
@@ -7216,6 +7615,34 @@ let inline_closures (crate : crate) : crate =
           let exit_closure depth (st : statement) : statement list =
             match (target, dest.ty) with
             | `ForEach _, _ -> cleanup @ [ { st with kind = Continue depth } ]
+            | `TryForEach _, _ ->
+                let r, continue, stop = try_variants () in
+                let block statements : block =
+                  { span; block_id = BlockId.zero; statements }
+                in
+                let case v : constant_expr =
+                  { kind = CDiscriminant (r, v); ty = ret'.ty }
+                in
+                [
+                  mk
+                    (Switch
+                       ( {
+                           scrutinee = SwitchDiscriminant ret';
+                           branches =
+                             [
+                               (case continue, BranchId.of_int 0);
+                               (case stop, BranchId.of_int 1);
+                             ];
+                           fallback = None;
+                         },
+                         [
+                           block (cleanup @ [ mk (Continue depth) ]);
+                           block
+                             (mk (Assign (dest, Use (Move ret', NoRetag)))
+                              :: cleanup
+                             @ [ mk (Break depth) ]);
+                         ] ));
+                ]
             | `Collect (_, (_, push)), _ ->
                 let vec = Option.get collected in
                 let vec_ref =
@@ -7254,11 +7681,78 @@ let inline_closures (crate : crate) : crate =
                 ]
             | _ -> raise Unsupported
           in
+          (* [try_for_each]: does a statement give a known variant to the output
+             of the closure? This is the case for [Ok(())], [Err(x)] and the
+             operator [?], which only returns failures. Then we directly jump and
+             don't look at the output, which other paths may not have. *)
+          let known_variant (st : statement) : variant_id option =
+            match st.kind with
+            | Assign
+                ( { kind = PlaceLocal id; _ },
+                  Aggregate (AggregatedAdt (_, Some v, None), _) )
+              when id = ret.index -> Some v
+            | Call
+                ( { func = FnOpRegular { kind = Fun fid; _ }; _ },
+                  { kind = PlaceLocal id; _ },
+                  _ )
+              when id = ret.index -> (
+                match FunDecls.find_opt fid crate.fun_decls with
+                | Some { src = TraitImplFun (_, trait_ref, _, _); _ } -> (
+                    match
+                      TraitDecls.find_opt trait_ref.id crate.trait_decls
+                    with
+                    | Some d
+                      when ExtractName.match_name crate
+                             (NameMatcher.parse_pattern
+                                "core::ops::try_trait::FromResidual")
+                             d.item_meta.name ->
+                        let _, _, stop = try_variants () in
+                        Some stop
+                    | _ -> None)
+                | _ -> None)
+            | _ -> None
+          in
+          let rec known_exit after (before : statement list) =
+            match before with
+            | ({ kind = StorageDead _ | StorageLive _ | Borrowck _; _ } as st)
+              :: before -> known_exit (st :: after) before
+            | st :: before ->
+                Option.map
+                  (fun v -> (List.rev before, v, st, after))
+                  (known_variant st)
+            | [] -> None
+          in
           let rec update_block depth (b : block) : block =
-            {
-              b with
-              statements = List.concat_map (update_statement depth) b.statements;
-            }
+            let known =
+              match (target, List.rev b.statements) with
+              | `TryForEach _, ({ kind = Return; _ } as jump) :: before ->
+                  Option.map (fun x -> (jump, x)) (known_exit [] before)
+              | _ -> None
+            in
+            let update = List.concat_map (update_statement depth) in
+            let statements =
+              match known with
+              | None -> update b.statements
+              | Some (jump, (before, variant, st, after)) ->
+                  let _, continue, stop = try_variants () in
+                  if variant = continue then
+                    update (before @ after)
+                    @ cleanup
+                    @ [ { jump with kind = Continue depth } ]
+                  else (
+                    require (variant = stop);
+                    let set_dest (st : statement) =
+                      match st.kind with
+                      | Assign (_, rv) -> { st with kind = Assign (dest, rv) }
+                      | Call (c, _, u) -> { st with kind = Call (c, dest, u) }
+                      | _ -> raise Unsupported
+                    in
+                    update before
+                    @ List.map set_dest (update_statement depth st)
+                    @ update after @ cleanup
+                    @ [ { jump with kind = Break depth } ])
+            in
+            { b with statements }
           and update_statement depth (st : statement) : statement list =
             match st.kind with
             | (StorageLive id | StorageDead id) when id = self.index -> []
@@ -7364,14 +7858,38 @@ let inline_closures (crate : crate) : crate =
           in
           let after =
             match (target, dest.ty) with
-            | (`ForEach next | `Collect (next, _)), _ ->
+            | (`ForEach next | `TryForEach next | `Collect (next, _)), _ -> (
+                let iterator =
+                  match (target, borrowed_iterator, arg_ty) with
+                  | `TryForEach _, Some (_, p), _ -> p
+                  | `TryForEach _, None, TRef (_, ty, RMut) ->
+                      { kind = PlaceProjection (it, Deref); ty }
+                  | `TryForEach _, _, _ -> raise Unsupported
+                  | _ -> it
+                in
                 let it_ref =
-                  fresh_local span (TRef (fresh_region (), arg_ty, RMut))
+                  fresh_local span (TRef (fresh_region (), iterator.ty, RMut))
+                in
+                (* What to do when there are no more items *)
+                let finish =
+                  match target with
+                  | `TryForEach _ ->
+                      let r, continue, _ = try_variants () in
+                      [
+                        mk
+                          (Assign
+                             ( dest,
+                               Aggregate
+                                 ( AggregatedAdt (r, Some continue, None),
+                                   [ Constant mk_unit_const ] ) ));
+                      ]
+                  | _ -> []
                 in
                 let loop =
                   [
                     mk
-                      (Assign (it_ref, RvRef (it, BMut, Constant mk_unit_const)));
+                      (Assign
+                         (it_ref, RvRef (iterator, BMut, Constant mk_unit_const)));
                     mk
                       (Call
                          ( {
@@ -7382,7 +7900,7 @@ let inline_closures (crate : crate) : crate =
                            item,
                            unwind ));
                     mk (StorageDead (place_id it_ref));
-                    match_item (cleanup @ [ mk (Break 0) ]) [];
+                    match_item (finish @ cleanup @ [ mk (Break 0) ]) [];
                   ]
                   @ call_closure
                 in
@@ -7396,21 +7914,23 @@ let inline_closures (crate : crate) : crate =
                              unwind ));
                     ]
                 | _ -> [])
-                @ [
-                    mk (Assign (it, Use (arg, NoRetag)));
-                    { st with kind = Loop (mk_block loop) };
-                  ]
+                @ (if borrowed_iterator = None then
+                     [ mk (Assign (it, Use (arg, NoRetag))) ]
+                   else [])
+                @ [ { st with kind = Loop (mk_block loop) } ]
                 @ dead (it :: locals)
-                @ [
-                    (match collected with
-                    | Some vec -> mk (Assign (dest, Use (Move vec, NoRetag)))
-                    | None ->
-                        mk
-                          (Assign
-                             ( dest,
-                               Aggregate
-                                 (AggregatedAdt (unit_ref, None, None), []) )));
-                  ]
+                @
+                match (collected, target) with
+                | Some vec, _ -> [ mk (Assign (dest, Use (Move vec, NoRetag))) ]
+                | None, `TryForEach _ -> []
+                | None, _ ->
+                    [
+                      mk
+                        (Assign
+                           ( dest,
+                             Aggregate (AggregatedAdt (unit_ref, None, None), [])
+                           ));
+                    ])
             | `Option _, TAdt output ->
                 let none_case =
                   [
@@ -7437,6 +7957,7 @@ let inline_closures (crate : crate) : crate =
                 | `Place (id, _) -> Some id
                 | `Local _ -> None)
               captured
+            @ List.map fst (Option.to_list borrowed_iterator)
           in
           let before =
             List.concat_map
@@ -7457,6 +7978,9 @@ let inline_closures (crate : crate) : crate =
               before
           in
           changed := true;
+          (match target with
+          | `TryForEach _ -> unfolded_try := true
+          | _ -> ());
           unused := closure :: (removed @ !unused);
           inlined := TypeDeclId.TreeSet.add decl.def_id !inlined;
           List.rev_append before after
@@ -7552,7 +8076,14 @@ let inline_closures (crate : crate) : crate =
                             match next_of_method "for_each" fresh_region f with
                             | Some next ->
                                 Some (`ForEach next, before, call, None, [])
-                            | None -> find_map_collect before f call dest)
+                            | None -> (
+                                match
+                                  next_of_method "try_for_each" fresh_region f
+                                with
+                                | Some next ->
+                                    Some
+                                      (`TryForEach next, before, call, None, [])
+                                | None -> find_map_collect before f call dest))
                       in
                       match target with
                       | None -> go (st :: before) ss
@@ -7563,7 +8094,7 @@ let inline_closures (crate : crate) : crate =
                           in
                           let used =
                             match target with
-                            | `ForEach next -> [ next ]
+                            | `ForEach next | `TryForEach next -> [ next ]
                             | `Collect (next, (new_, push)) ->
                                 [ next; new_; push ]
                             | `Option _ -> []
@@ -7647,6 +8178,10 @@ let inline_closures (crate : crate) : crate =
         { crate with fun_decls }
         |> add_declared_methods used !declared
         |> remove_unused_closures !inlined
+        |> (match iterator_decl with
+           | Some trait when !unfolded_try ->
+               remove_unused_method trait "try_for_each"
+           | _ -> fun crate -> crate)
         |> reorder_new_callees
              (FunDeclId.TreeMap.map
                 (fun ids ->
@@ -11652,6 +12187,7 @@ let apply_passes (crate : crate) : crate =
   let crate = recover_static_capture crate in
   let crate = select_borrowed_as_deref_mut crate in
   let crate = inline_closures crate in
+  let crate = remove_unused_try_trait crate in
   let crate = inline_closure_users crate in
   let crate = inline_closure_calls crate in
   let crate = split_iterators crate in
