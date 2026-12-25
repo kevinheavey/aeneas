@@ -590,6 +590,9 @@ module type CheckEquivMatcher = sig
   val match_loan_id : loan_id -> loan_id -> loan_id
   val match_loan_idl : loan_id list -> loan_id list -> loan_id list
   val match_loan_ids : loan_id_set -> loan_id_set -> loan_id_set
+
+  val match_symbolic_value_ids :
+    symbolic_value_id -> symbolic_value_id -> symbolic_value_id
 end
 
 (** See {!InterpLoopsMatchCtxs.match_ctxs} *)

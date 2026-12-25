@@ -8,8 +8,7 @@ pub fn pick_vec(rows: &Vec<&mut [u32]>, row: usize, column: usize) -> u32 {
     value.wrapping_add(11)
 }
 
-// Here the inner reference is part of the shared input. The two
-// continuations can be translated separately if matching fails.
+// Here the inner reference is part of the shared input.
 pub fn pick_slice(rows: &[&mut [u32]], row: usize, column: usize) -> u32 {
     let mut value = 0;
     if let Some(global) = rows[row].get(column) {

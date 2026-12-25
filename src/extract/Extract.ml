@@ -933,7 +933,18 @@ let rec extract_texpr (span : Meta.span) (ctx : extraction_ctx)
       extract_App span ctx fmt ~inside ~inside_do e [] e.ty
   | Let (_, _, _, _) -> extract_lets span ctx fmt ~inside ~inside_do e
   | Switch (scrut, body) ->
-      extract_Switch span ctx fmt ~inside ~inside_do scrut body
+      (* In Lean, a [match] can't be an argument without parentheses *)
+      let parens =
+        inside
+        && backend () = Lean
+        &&
+        match body with
+        | Match _ -> true
+        | If _ -> false
+      in
+      if parens then F.pp_print_string fmt "(";
+      extract_Switch span ctx fmt ~inside ~inside_do scrut body;
+      if parens then F.pp_print_string fmt ")"
   | Meta (m, e) -> extract_meta span ctx fmt ~inside ~inside_do m e
   | StructUpdate supd -> extract_StructUpdate span ctx fmt ~inside supd e.ty
   | Loop _ ->

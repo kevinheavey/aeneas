@@ -14,7 +14,7 @@ example (rows : Slice (Slice Std.U32)) (row column : Std.Usize)
     pick_slice rows row column = ok (core.num.U32.wrapping_add
       (s.val[column.val]?.getD 0#u32) 11#u32) := by
   simp [pick_slice, Slice.index_usize, h, core.slice.Slice.get]
-  cases s.val[column.val]? <;> rfl
+  cases s.val[column.val]? <;> simp
 
 example (rows : alloc.vec.Vec (Slice Std.U32)) (row column : Std.Usize)
     (h : rows.val[row.val]? = none) :

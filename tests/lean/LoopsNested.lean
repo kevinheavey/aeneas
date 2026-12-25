@@ -163,10 +163,10 @@ def update_array_loop0.body
   := do
   if i < 4#usize
   then
-    let a ← Array.update out i 0#u8
-    let out1 ← update_array_loop0_loop0 a 0#usize
+    let out1 ← Array.update out i 0#u8
+    let out2 ← update_array_loop0_loop0 out1 0#usize
     let i1 ← i + 1#usize
-    ok (cont (out1, i1))
+    ok (cont (out2, i1))
   else ok (done ())
 
 /-- [loops_nested::update_array]: loop 0:
@@ -431,11 +431,11 @@ def generate_matrix_loop0.body
   := do
   if i < 4#u8
   then
-    let a ← Array.update coordinates 1#usize i
-    let (key1, state_work1, coordinates1) ←
-      generate_matrix_loop0_loop0 key state_base state_work a i 0#u8
+    let coordinates1 ← Array.update coordinates 1#usize i
+    let (key1, state_work1, coordinates2) ←
+      generate_matrix_loop0_loop0 key state_base state_work coordinates1 i 0#u8
     let i1 ← i + 1#u8
-    ok (cont (key1, state_work1, coordinates1, i1))
+    ok (cont (key1, state_work1, coordinates2, i1))
   else ok (done (key, state_work))
 
 /-- [loops_nested::generate_matrix]: loop 0:

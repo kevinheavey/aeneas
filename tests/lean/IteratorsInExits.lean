@@ -403,11 +403,13 @@ def kept_item_loop0
 @[rust_loop_body]
 def kept_item_loop1.body
   (iter : core.ops.range.Range Std.U64)
-  (back : Option Std.U64 → core.slice.iter.IterMut Std.U64)
-  (last : Option Std.U64) :
-  Result (ControlFlow ((core.ops.range.Range Std.U64) × (Option Std.U64 →
+  (back : core.slice.iter.IterMut Std.U64 → Option Std.U64 →
+  core.slice.iter.IterMut Std.U64) (last : Option Std.U64) :
+  Result (ControlFlow ((core.ops.range.Range Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → Option Std.U64 →
     core.slice.iter.IterMut Std.U64) × (Option Std.U64)) ((Option Std.U64) ×
-    (Option Std.U64 → core.slice.iter.IterMut Std.U64)))
+    (core.slice.iter.IterMut Std.U64 → Option Std.U64 →
+    core.slice.iter.IterMut Std.U64)))
   := do
   let (o, iter1) ←
     core.iter.range.IteratorRange.next core.iter.range.StepU64 iter
@@ -415,14 +417,15 @@ def kept_item_loop1.body
   | none => ok (done (last, back))
   | some i =>
     match last with
-    | none => ok (cont (iter1, fun (o1 : Option Std.U64) => back none, none))
+    | none =>
+      ok (cont (iter1, fun im (o1 : Option Std.U64) => back im none, none))
     | some _ =>
       ok (cont (iter1,
-        fun o1 =>
+        fun im o1 =>
           let i1 := match o1 with
                     | some i2 => i2
                     | _ => i
-          back (some i1), o))
+          back im (some i1), o))
 
 /-- [iterators_in_exits::kept_item]: loop 1:
     Source: 'tests/src/iterators_in_exits.rs', lines 71:4-75:5
@@ -430,10 +433,10 @@ def kept_item_loop1.body
 @[rust_loop]
 def kept_item_loop1
   (iter : core.ops.range.Range Std.U64)
-  (back : Option Std.U64 → core.slice.iter.IterMut Std.U64)
-  (last : Option Std.U64) :
-  Result ((Option Std.U64) × (Option Std.U64 → core.slice.iter.IterMut
-    Std.U64))
+  (back : core.slice.iter.IterMut Std.U64 → Option Std.U64 →
+  core.slice.iter.IterMut Std.U64) (last : Option Std.U64) :
+  Result ((Option Std.U64) × (core.slice.iter.IterMut Std.U64 → Option
+    Std.U64 → core.slice.iter.IterMut Std.U64))
   := do
   loop
     (fun (iter1, back1, last1) => kept_item_loop1.body iter1 back1 last1)
@@ -451,8 +454,8 @@ def kept_item
     kept_item_loop0 { start := 0#u64, «end» := n }
       (fun im (o : Option Std.U64) => im) it none
   let (last1, back1) ←
-    kept_item_loop1 { start := 0#u64, «end» := n } (fun o => back it1 o) last
-  let back2 := fun o => let im := back1 o
+    kept_item_loop1 { start := 0#u64, «end» := n } back last
+  let back2 := fun o => let im := back1 it1 o
                         iter_mut_back im
   ok (last1, back2)
 
@@ -576,5 +579,273 @@ def inside
   := do
   let (i, a1) ← inside_loop0 { start := 0#usize, «end» := n } a b
   ok (i, a1, b)
+
+/-- [iterators_in_exits::change_item]: loop body 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 101:8-104:9
+    Visibility: public -/
+@[rust_loop_body]
+def change_item_loop0_loop0.body
+  (iter : core.slice.iter.Iter Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (x : Std.U64) (iter1 : core.slice.iter.IterMut Std.U64) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64) ×
+    Std.U64 × (core.slice.iter.IterMut Std.U64)) (Std.U64 ×
+    (core.slice.iter.IterMut Std.U64)))
+  := do
+  let (o, iter2) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done (x, back iter1))
+  | some y =>
+    let (o1, iter3, next_back) ← core.slice.iter.IteratorIterMut.next iter1
+    match o1 with
+    | none => ok (done (x, let im := next_back iter3 none
+                           back im))
+    | some _ =>
+      ok (cont (iter2, fun im => let im1 := next_back im (some 7#u64)
+                                 back im1, y, iter3))
+
+/-- [iterators_in_exits::change_item]: loop 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 101:8-104:9
+    Visibility: public -/
+@[rust_loop]
+def change_item_loop0_loop0
+  (iter : core.slice.iter.Iter Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (x : Std.U64) (iter1 : core.slice.iter.IterMut Std.U64) :
+  Result (Std.U64 × (core.slice.iter.IterMut Std.U64))
+  := do
+  loop
+    (fun (iter2, back1, x1, iter3) => change_item_loop0_loop0.body iter2 back1
+      x1 iter3)
+    (iter, back, x, iter1)
+
+/-- [iterators_in_exits::change_item]: loop body 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 100:4-105:5
+    Visibility: public -/
+@[rust_loop_body]
+def change_item_loop0.body
+  (b : Slice Std.U64) (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (a : Slice Std.U64) :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64) ×
+    (Slice Std.U64)) ((Slice Std.U64) × (core.slice.iter.IterMut Std.U64)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (a, let im := next_back iter1 none
+                         back im))
+  | some x =>
+    let iter2 ← core.slice.Slice.iter b
+    let (iter3, iter_mut_back) ← core.slice.Slice.iter_mut a
+    let (x1, back1) ← change_item_loop0_loop0 iter2 (fun im => im) x iter3
+    let s := iter_mut_back back1
+    ok (cont (iter1, fun im => let im1 := next_back im (some x1)
+                               back im1, s))
+
+/-- [iterators_in_exits::change_item]: loop 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 100:4-105:5
+    Visibility: public -/
+@[rust_loop]
+def change_item_loop0
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (a : Slice Std.U64) (b : Slice Std.U64) :
+  Result ((Slice Std.U64) × (core.slice.iter.IterMut Std.U64))
+  := do
+  loop
+    (fun (iter1, back1, a1) => change_item_loop0.body b iter1 back1 a1)
+    (iter, back, a)
+
+/-- [iterators_in_exits::change_item]:
+    Source: 'tests/src/iterators_in_exits.rs', lines 99:0-106:1
+    Visibility: public -/
+def change_item
+  (a : Slice Std.U64) (b : Slice Std.U64) (c : Slice Std.U64) :
+  Result ((Slice Std.U64) × (Slice Std.U64))
+  := do
+  let (iter, iter_mut_back) ← core.slice.Slice.iter_mut c
+  let (a1, back) ← change_item_loop0 iter (fun im => im) a b
+  let c1 := iter_mut_back back
+  ok (a1, c1)
+
+/-- [iterators_in_exits::change_item_until]: loop body 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 113:16-113:51
+    Visibility: public -/
+@[rust_loop_body]
+def change_item_until_loop0_loop0.body
+  (n : Std.U64) (it : core.slice.iter.Iter Std.U64) (x : Std.U64) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Std.U64) Std.U64)
+  := do
+  let (o, it1) ← core.slice.iter.IteratorSliceIter.next it
+  match o with
+  | none => ok (done x)
+  | some y => if y = n
+              then ok (done x)
+              else ok (cont (it1, 7#u64))
+
+/-- [iterators_in_exits::change_item_until]: loop 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 113:16-113:51
+    Visibility: public -/
+@[rust_loop]
+def change_item_until_loop0_loop0
+  (it : core.slice.iter.Iter Std.U64) (n : Std.U64) (x : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (it1, x1) => change_item_until_loop0_loop0.body n it1 x1)
+    (it, x)
+
+/-- [iterators_in_exits::change_item_until]: loop body 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 110:4-119:5
+    Visibility: public -/
+@[rust_loop_body]
+def change_item_until_loop0.body
+  (b : Slice Std.U64) (n : Std.U64) (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64))
+    (core.slice.iter.IterMut Std.U64))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (let im := next_back iter1 none
+                      back im))
+  | some x =>
+    let it ← core.slice.Slice.iter b
+    let x1 ← change_item_until_loop0_loop0 it n x
+    ok (cont (iter1, fun im => let im1 := next_back im (some x1)
+                               back im1))
+
+/-- [iterators_in_exits::change_item_until]: loop 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 110:4-119:5
+    Visibility: public -/
+@[rust_loop]
+def change_item_until_loop0
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (b : Slice Std.U64) (n : Std.U64) :
+  Result (core.slice.iter.IterMut Std.U64)
+  := do
+  loop
+    (fun (iter1, back1) => change_item_until_loop0.body b n iter1 back1)
+    (iter, back)
+
+/-- [iterators_in_exits::change_item_until]:
+    Source: 'tests/src/iterators_in_exits.rs', lines 109:0-120:1
+    Visibility: public -/
+def change_item_until
+  (b : Slice Std.U64) (c : Slice Std.U64) (n : Std.U64) :
+  Result (Slice Std.U64)
+  := do
+  let (iter, iter_mut_back) ← core.slice.Slice.iter_mut c
+  let back ← change_item_until_loop0 iter (fun im => im) b n
+  ok (iter_mut_back back)
+
+/-- [iterators_in_exits::dead_option]: loop body 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 129:8-133:9
+    Visibility: public -/
+@[rust_loop_body]
+def dead_option_loop0_loop0.body
+  (s : Std.U64) (iter : core.ops.range.Range Std.Usize) (a : Slice Std.U64) :
+  Result (ControlFlow ((core.ops.range.Range Std.Usize) × (Slice Std.U64))
+    (Slice Std.U64))
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok (done a)
+  | some i =>
+    if s = 4#u64
+    then let s1 ← Slice.update a i 10#u64
+         ok (cont (iter1, s1))
+    else ok (cont (iter1, a))
+
+/-- [iterators_in_exits::dead_option]: loop 1:
+    Source: 'tests/src/iterators_in_exits.rs', lines 129:8-133:9
+    Visibility: public -/
+@[rust_loop]
+def dead_option_loop0_loop0
+  (iter : core.ops.range.Range Std.Usize) (a : Slice Std.U64) (s : Std.U64) :
+  Result (Slice Std.U64)
+  := do
+  loop
+    (fun (iter1, a1) => dead_option_loop0_loop0.body s iter1 a1)
+    (iter, a)
+
+/-- [iterators_in_exits::dead_option]: loop body 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 124:4-135:5
+    Visibility: public -/
+@[rust_loop_body]
+def dead_option_loop0.body
+  (s : Std.U64) (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (a : Slice Std.U64) :
+  Result (ControlFlow ((core.slice.iter.IterMut Std.U64) ×
+    (core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64) ×
+    (Slice Std.U64)) ((Slice Std.U64) × (core.slice.iter.IterMut Std.U64)))
+  := do
+  let (o, iter1, next_back) ← core.slice.iter.IteratorIterMut.next iter
+  match o with
+  | none => ok (done (a, let im := next_back iter1 none
+                         back im))
+  | some _ =>
+    let (s1, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeFullSlice Std.U64) a ()
+    let (o1, as_deref_mut_borrowed_back, as_deref_mut_borrowed_back1) ←
+      core.option.Option.as_deref_mut_borrowed (some s1)
+    let (s2, back1) ←
+      match o1 with
+      | none =>
+        let o2 := as_deref_mut_borrowed_back none
+        let s3 :=
+          match as_deref_mut_borrowed_back1 o2 with
+          | some s4 => s4
+          | _ => s1
+        ok (s3, fun i im => next_back im (some i))
+      | some p =>
+        do
+        let p1 ← Slice.update p 1#usize s
+        let o2 := as_deref_mut_borrowed_back (some p1)
+        let s3 :=
+          match as_deref_mut_borrowed_back1 o2 with
+          | some s4 => s4
+          | _ => s1
+        ok (s3, fun i im => next_back im (some i))
+    let a1 := index_mut_back s2
+    let a2 ←
+      dead_option_loop0_loop0 { start := 0#usize, «end» := 3#usize } a1 s
+    let z ← Slice.index_usize a2 0#usize
+    ok (cont (iter1, fun im => let im1 := back1 z im
+                               back im1, a2))
+
+/-- [iterators_in_exits::dead_option]: loop 0:
+    Source: 'tests/src/iterators_in_exits.rs', lines 124:4-135:5
+    Visibility: public -/
+@[rust_loop]
+def dead_option_loop0
+  (iter : core.slice.iter.IterMut Std.U64)
+  (back : core.slice.iter.IterMut Std.U64 → core.slice.iter.IterMut Std.U64)
+  (a : Slice Std.U64) (s : Std.U64) :
+  Result ((Slice Std.U64) × (core.slice.iter.IterMut Std.U64))
+  := do
+  loop
+    (fun (iter1, back1, a1) => dead_option_loop0.body s iter1 back1 a1)
+    (iter, back, a)
+
+/-- [iterators_in_exits::dead_option]:
+    Source: 'tests/src/iterators_in_exits.rs', lines 123:0-136:1
+    Visibility: public -/
+def dead_option
+  (a : Slice Std.U64) (b : Slice Std.U64) (s : Std.U64) :
+  Result ((Slice Std.U64) × (Slice Std.U64))
+  := do
+  let (iter, iter_mut_back) ← core.slice.Slice.iter_mut b
+  let (a1, back) ← dead_option_loop0 iter (fun im => im) a s
+  let b1 := iter_mut_back back
+  ok (a1, b1)
 
 end iterators_in_exits

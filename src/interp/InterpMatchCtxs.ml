@@ -2483,6 +2483,25 @@ struct
       ty;
     }
 
+  (** Match what remains of the parts of a projector which we ended. We only
+      accept identical parts, as in an abstraction from outside of a loop which
+      the loop does not change: the values in them are then the same on both
+      sides, so they can't come from an iteration. *)
+  let match_projected_parts (parts0 : (mconsumed_symb * aproj) list)
+      (parts1 : (mconsumed_symb * aproj) list) : unit =
+    [%sanity_check_recover] S.recover span (parts0 = parts1);
+    let visitor =
+      object
+        inherit [_] iter_tavalue
+        method! visit_ty _ _ = ()
+
+        method! visit_symbolic_value_id _ id =
+          let id' = match_symbolic_value_ids id id in
+          [%sanity_check_recover] S.recover span (id = id')
+      end
+    in
+    List.iter (fun (_, proj) -> visitor#visit_aproj () proj) parts0
+
   let match_aproj_borrows (_match_values : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) _ty0 pm0 (proj0 : aproj_borrows) _ty1 pm1
       (proj1 : aproj_borrows) ty proj_ty : tavalue =
@@ -2494,11 +2513,11 @@ struct
     [%sanity_check_recover] S.recover span (pm0 = PNone && pm1 = PNone);
     let { proj = proj0; loans = loans0 } : aproj_borrows = proj0 in
     let { proj = proj1; loans = loans1 } : aproj_borrows = proj1 in
-    [%sanity_check_recover] S.recover span (loans0 = [] && loans1 = []);
+    match_projected_parts loans0 loans1;
     (* Match the ids of the symbolic values *)
     let sv_id = match_symbolic_value_ids proj0.sv_id proj1.sv_id in
     let proj : symbolic_proj = { sv_id; proj_ty } in
-    { value = ASymbolic (PNone, AProjBorrows { proj; loans = [] }); ty }
+    { value = ASymbolic (PNone, AProjBorrows { proj; loans = loans0 }); ty }
 
   let match_aproj_loans (_match_values : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) _ty0 pm0 (proj0 : aproj_loans) _ty1 pm1
@@ -2517,12 +2536,12 @@ struct
         =
       proj1
     in
-    [%sanity_check_recover] S.recover span (consumed0 = [] && consumed1 = []);
-    [%sanity_check_recover] S.recover span (borrows0 = [] && borrows1 = []);
+    match_projected_parts consumed0 consumed1;
+    match_projected_parts borrows0 borrows1;
     (* Match the ids of the symbolic values *)
     let sv_id = match_symbolic_value_ids proj0.sv_id proj1.sv_id in
     let proj : symbolic_proj = { sv_id; proj_ty } in
-    let proj = AProjLoans { proj; consumed = []; borrows = [] } in
+    let proj = AProjLoans { proj; consumed = consumed0; borrows = borrows0 } in
     { value = ASymbolic (PNone, proj); ty }
 
   let match_aproj_shared_borrows (ctx0 : eval_ctx) (ctx1 : eval_ctx) _ty0
@@ -2572,6 +2591,18 @@ let equal_tvalue_up_to_shared_borrow_ids (v0 : tvalue) (v1 : tvalue) : bool =
     visitor#visit_tvalue ()
   in
   equal_tvalue (erase v0) (erase v1)
+
+let same_avalue_up_to_shared_borrow_ids (v0 : tavalue) (v1 : tavalue) : bool =
+  let erase =
+    let visitor =
+      object
+        inherit [_] map_tavalue
+        method! visit_shared_borrow_id _ _ = SharedBorrowId.zero
+      end
+    in
+    visitor#visit_tavalue ()
+  in
+  erase v0 = erase v1
 
 let match_ctxs (span : Meta.span) ~(check_equiv : bool)
     ?(check_kind : bool = true) ?(check_can_end : bool = true)
@@ -2793,6 +2824,33 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
         "Region abstractions with distinct sets of ended sub-abstractions";
 
     [%ldebug "match_abstractions: matching values"];
+    let match_same_avalue (v : tavalue) : unit =
+      let visitor =
+        object
+          inherit [_] iter_tavalue
+
+          method! visit_region _ r =
+            match r with
+            | RVar (Free id) -> ignore (RecoverCEM.match_rid id id)
+            | _ -> ()
+
+          method! visit_borrow_id _ id =
+            ignore (RecoverCEM.match_borrow_id id id)
+
+          method! visit_loan_id _ id = ignore (RecoverCEM.match_loan_id id id)
+
+          method! visit_symbolic_value_id _ id =
+            ignore (RecoverCEM.match_symbolic_value_ids id id)
+
+          method! visit_symbolic_value _ sv =
+            ignore
+              (RecoverCEM.match_symbolic_values
+                 (RecoverM.match_tvalues ctx0 ctx1)
+                 ctx0 ctx1 sv sv)
+        end
+      in
+      visitor#visit_tavalue () v
+    in
     (* The ignored values do not have any meaning: they stand for instance for
        the arguments which do not contain borrows. Merging or simplifying
        abstractions may remove them. *)
@@ -2824,25 +2882,35 @@ let match_ctxs (span : Meta.span) ~(check_equiv : bool)
           List.iter
             (fun (v0, v1) -> ignore (match_tavalues ctx0 ctx1 v0 v1))
             (List.combine avalues0 avalues1)
-        with Distinct _ | Errors.RFailure when recover ->
-          (* The order of the values depends on their ids, which can differ
+        with
+        | (Distinct _ | Errors.RFailure)
+          when recover
+               && List.for_all2 same_avalue_up_to_shared_borrow_ids avalues0
+                    avalues1 ->
+            (* The matcher does not support all the values, for instance those
+               of which some borrows ended. But if the values are the same on
+               both sides, it is enough to map their ids to themselves. *)
+            restore_maps maps;
+            List.iter match_same_avalue avalues0
+        | (Distinct _ | Errors.RFailure) when recover ->
+            (* The order of the values depends on their ids, which can differ
              between the contexts, but has no meaning. Try to match every value
              with the first one for which this works. *)
-          restore_maps maps;
-          let rec take (v0 : tavalue) (skipped : tavalue list) :
-              tavalue list -> tavalue list = function
-            | [] -> raise_distinct "No value matches"
-            | v1 :: avl -> (
-                let maps = save_maps () in
-                try
-                  ignore (match_tavalues ctx0 ctx1 v0 v1);
-                  List.rev_append skipped avl
-                with Distinct _ | Errors.RFailure ->
-                  restore_maps maps;
-                  take v0 (v1 :: skipped) avl)
-          in
-          ignore
-            (List.fold_left (fun avl v0 -> take v0 [] avl) avalues1 avalues0)
+            restore_maps maps;
+            let rec take (v0 : tavalue) (skipped : tavalue list) :
+                tavalue list -> tavalue list = function
+              | [] -> raise_distinct "No value matches"
+              | v1 :: avl -> (
+                  let maps = save_maps () in
+                  try
+                    ignore (match_tavalues ctx0 ctx1 v0 v1);
+                    List.rev_append skipped avl
+                  with Distinct _ | Errors.RFailure ->
+                    restore_maps maps;
+                    take v0 (v1 :: skipped) avl)
+            in
+            ignore
+              (List.fold_left (fun avl v0 -> take v0 [] avl) avalues1 avalues0)
     in
     [%ldebug "match_abstractions: values matched OK"];
     ()

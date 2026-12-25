@@ -1767,79 +1767,6 @@ let rec assigned_first (id : local_id) (b : block) : bool =
       | Loop body -> assigned_first id body
       | _ -> false)
 
-(** If a loop has several exits, what follows it is in the branch which leaves
-    it:
-    {[
-      loop {
-        match next(&mut iter) {
-          None => { loop { ... }; ...; break 0 }
-          Some => { ... }
-        }
-        ... // This can return
-      }
-    ]}
-
-    End the lifetimes of some variables at the beginning of such a branch, if it
-    doesn't use them. The variables must not be used after the loop. [body] is
-    the body of the loop. We leave the branches without loops as they are. *)
-let end_in_exits (dead : LocalId.Set.t) (body : block) : block =
-  (* Do all the paths leave the loop? *)
-  let rec exits (b : block) : bool =
-    match List.rev b.statements with
-    | { kind = Break _ | Return; _ } :: _ -> true
-    | { kind = Continue i; _ } :: _ -> i > 0
-    | { kind = Switch (_, bs); _ } :: _ -> List.for_all exits bs
-    | _ -> false
-  in
-  let continues (b : block) : bool =
-    let visitor =
-      object
-        inherit [_] iter_statement as super
-        method! visit_Loop depth b = super#visit_Loop (depth + 1) b
-        method! visit_Continue depth i = if i = depth then raise Found
-      end
-    in
-    try
-      visitor#visit_block 0 b;
-      false
-    with Found -> true
-  in
-  let has_loop (b : block) : bool =
-    List.exists
-      (fun (st : statement) ->
-        match st.kind with
-        | Loop _ -> true
-        | _ -> false)
-      b.statements
-  in
-  let rec update (dead : LocalId.Set.t) (b : block) : block =
-    if LocalId.Set.is_empty dead then b
-    else
-      let update_statement (st : statement) : statement =
-        match st.kind with
-        | Switch (data, bs) ->
-            { st with kind = Switch (data, List.map (update_branch dead) bs) }
-        | _ -> st
-      in
-      { b with statements = List.map update_statement b.statements }
-  and update_branch dead (b : block) : block =
-    match b.statements with
-    | st :: _ when has_loop b && exits b && not (continues b) ->
-        let uses = count_uses b in
-        let used, unused =
-          LocalId.Set.partition (fun id -> LocalId.Map.mem id uses) dead
-        in
-        let b = update used b in
-        let ends =
-          List.map
-            (fun id -> { st with kind = StorageDead id })
-            (LocalId.Set.elements unused)
-        in
-        { b with statements = ends @ b.statements }
-    | _ -> update dead b
-  in
-  update dead body
-
 (** End the lifetimes of some variables after the last statement which uses
     them, in the innermost block which contains all their uses. All the paths
     which join after this block then agree on those variables.
@@ -1848,12 +1775,9 @@ let end_in_exits (dead : LocalId.Set.t) (body : block) : block =
     it.
 
     If the last use of a variable of [matched] is a switch, every branch ends
-    it, so that the branches agree on it when they join.
-
-    We leave a variable as it is if the block already ends it later, unless it
-    is in [early]. *)
-let rec end_after_last_use ?(matched = LocalId.Set.empty)
-    ?(early = LocalId.Set.empty) (dead : LocalId.Set.t) (b : block) : block =
+    it, so that the branches agree on it when they join. *)
+let rec end_after_last_use ?(matched = LocalId.Set.empty) (dead : LocalId.Set.t)
+    (b : block) : block =
   if LocalId.Set.is_empty dead then b
   else
     let rec go dead ended (ss : statement list) : statement list =
@@ -1861,10 +1785,7 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty)
       match ss with
       | [] -> []
       | ({ kind = StorageDead id; _ } as st) :: before ->
-          let ended =
-            if LocalId.Set.mem id early then ended else LocalId.Set.add id ended
-          in
-          go dead ended before @ [ st ]
+          go dead (LocalId.Set.add id ended) before @ [ st ]
       | st :: before ->
           let uses = count_uses { b with statements = [ st ] } in
           let here =
@@ -1885,7 +1806,7 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty)
                       here
                   in
                   ( LocalId.Set.diff after inside,
-                    end_after_last_use ~matched ~early inside b :: bs )
+                    end_after_last_use ~matched inside b :: bs )
                 in
                 let after, bs = List.fold_left visit_branch (here, []) bs in
                 let split = LocalId.Set.inter after matched in
@@ -1896,7 +1817,7 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty)
                       (fun id -> LocalId.Map.mem id uses_b)
                       split
                   in
-                  let b = end_after_last_use ~matched ~early used b in
+                  let b = end_after_last_use ~matched used b in
                   let ends =
                     List.map
                       (fun id -> { st with kind = StorageDead id })
@@ -1914,10 +1835,8 @@ let rec end_after_last_use ?(matched = LocalId.Set.empty)
                       && assigned_first id body)
                     here
                 in
-                let body = end_after_last_use ~matched ~early inside body in
-                let after = LocalId.Set.diff here inside in
-                let body = end_in_exits (LocalId.Set.inter after early) body in
-                ({ st with kind = Loop body }, after)
+                let body = end_after_last_use ~matched inside body in
+                ({ st with kind = Loop body }, LocalId.Set.diff here inside)
             | Return | Break _ | Continue _ | Panic _ -> (st, LocalId.Set.empty)
             | _ -> (st, here)
           in
@@ -1988,121 +1907,6 @@ let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
   let body = visit ~top:true body in
   (body, !names)
 
-(** The mutable iterators over slices which only loops use:
-    {[
-      let mut it = a.iter_mut();
-      for x in b { let Some(y) = it.next() else { break }; ... }
-      // [it] is still alive, but nothing uses it
-      for i in 0..2 { a[i] = 0; }
-    ]}
-
-    The last loop can only write to [a] once we ended the borrow in [it]. If we
-    do so when it needs it, that is, inside of the loop, then the environments
-    before and after an iteration disagree about [it]. So we end the iterator
-    after the last loop which uses it. This has no effect at runtime, because
-    those iterators don't implement [Drop], and it can't make us accept a wrong
-    program: we could not read the iterator afterwards.
-
-    We require that all the borrows of the iterator are in a loop which doesn't
-    contain its creation. This way, no such borrow is alive when we end it. *)
-let loop_iterators (crate : crate) (body : expr_body) : LocalId.Set.t =
-  let patterns =
-    List.map NameMatcher.parse_pattern
-      [
-        "core::slice::iter::IterMut";
-        "core::slice::iter::ChunksMut";
-        "core::slice::iter::ChunksExactMut";
-      ]
-  in
-  let is_iterator (ty : ty) =
-    match ty with
-    | TAdt { id; _ } -> (
-        match TypeDecls.find_opt id crate.type_decls with
-        | Some d ->
-            List.exists
-              (fun p -> ExtractName.match_name crate p d.item_meta.name)
-              patterns
-        | None -> false)
-    | _ -> false
-  in
-  let candidates =
-    List.filter_map
-      (fun (var : local) ->
-        if
-          LocalId.to_int var.index > body.locals.arg_count
-          && is_iterator var.local_ty
-        then Some var.index
-        else None)
-      body.locals.locals
-    |> LocalId.Set.of_list
-  in
-  if LocalId.Set.is_empty candidates then candidates
-  else
-    let named =
-      List.filter_map
-        (fun (var : local) -> if var.name <> None then Some var.index else None)
-        body.locals.locals
-    in
-    (* The loops around the creation of each iterator *)
-    let created = ref LocalId.Map.empty in
-    let rejected = ref LocalId.Set.empty in
-    let reject id = rejected := LocalId.Set.add id !rejected in
-    let fresh = ref 0 in
-    let visitor =
-      object (self)
-        inherit [_] iter_statement as super
-
-        method! visit_Loop loops b =
-          incr fresh;
-          super#visit_Loop (!fresh :: loops) b
-
-        method! visit_StorageLive _ _ = ()
-        method! visit_StorageDead _ _ = ()
-        method! visit_Borrowck _ _ = ()
-
-        method! visit_Call loops call dest u =
-          (match dest.kind with
-          | PlaceLocal id -> self#create loops id
-          | _ -> super#visit_place loops dest);
-          super#visit_call loops call;
-          super#visit_block loops u
-
-        method! visit_Assign loops p rv =
-          match (p.kind, rv) with
-          | PlaceLocal r, RvRef ({ kind = PlaceLocal id; _ }, _, _)
-            when LocalId.Set.mem id candidates ->
-              let rec strictly_inside inner outer =
-                match inner with
-                | [] -> false
-                | _ :: inner -> inner = outer || strictly_inside inner outer
-              in
-              let ok =
-                match LocalId.Map.find_opt id !created with
-                | Some outer -> strictly_inside loops outer
-                | None -> false
-              in
-              if List.mem r named || not ok then reject id
-          | PlaceLocal id, Use (Move { kind = PlaceLocal id'; _ }, _) ->
-              (* We don't end an iterator which moves *)
-              self#create loops id;
-              reject id'
-          | _ ->
-              (match p.kind with
-              | PlaceLocal id -> self#create loops id
-              | _ -> super#visit_place loops p);
-              super#visit_rvalue loops rv
-
-        (* All the other uses *)
-        method! visit_local_id _ id = reject id
-
-        method private create loops id =
-          if LocalId.Map.mem id !created then reject id
-          else created := LocalId.Map.add id loops !created
-      end
-    in
-    visitor#visit_block [] body.body;
-    LocalId.Set.diff candidates !rejected
-
 (** Charon introduces temporaries, for instance to turn indexing operations into
     function calls, and only ends their lifetimes at the end of the function. In
     a loop, we have to join them with those of the previous iterations. This is
@@ -2117,7 +1921,7 @@ let loop_iterators (crate : crate) (body : expr_body) : LocalId.Set.t =
 
     The same goes for a temporary such as an [Option<&&T>], on which a [match]
     branches: its variants can't be joined, so every branch ends it. *)
-let end_temporaries (crate : crate) (f : fun_decl) : fun_decl =
+let end_temporaries (_ : crate) (f : fun_decl) : fun_decl =
   match f.body with
   | StructuredBody body ->
       (* The uses of a borrowed variable are not all visible. This is the case
@@ -2252,9 +2056,432 @@ let end_temporaries (crate : crate) (f : fun_decl) : fun_decl =
         |> LocalId.Set.of_list
       in
       let dead = LocalId.Set.union (LocalId.Set.of_list temporaries) matched in
-      let early = loop_iterators crate body in
-      let dead = LocalId.Set.union dead early in
-      let block = end_after_last_use ~matched ~early dead body.body in
+      let block = end_after_last_use ~matched dead body.body in
+      { f with body = StructuredBody { body with body = block } }
+  | _ -> f
+
+(** End the borrows that nothing uses anymore before every loop:
+    {[
+      let mut it = a.iter_mut();
+      for x in b { let Some(y) = it.next() else { break }; ... }
+      // [it] is still alive, but nothing uses it
+      for i in 0..2 { a[i] = 0; }
+    ]}
+
+    The last loop can only write to [a] once we ended the borrow in [it]. If we
+    do so when it needs it, that is, inside of the loop, then the environments
+    before and after an iteration disagree about [it], and we can't join them.
+
+    We only do this for types which do nothing when they are dropped, so it has
+    no effect at runtime. It can't make us accept a wrong program either: we
+    could not use the variables afterwards. For the same reason, we don't end a
+    variable if another one can hold a borrow of it, and is still used. *)
+let end_before_loops (crate : crate) (f : fun_decl) : fun_decl =
+  let has_loops (b : block) =
+    let visitor =
+      object
+        inherit [_] iter_statement
+        method! visit_Loop _ _ = raise Found
+      end
+    in
+    try
+      visitor#visit_block () b;
+      false
+    with Found -> true
+  in
+  match f.body with
+  | StructuredBody body when has_loops body.body ->
+      let type_ids names =
+        let patterns = List.map NameMatcher.parse_pattern names in
+        TypeDecls.values crate.type_decls
+        |> List.filter_map (fun (d : type_decl) ->
+               if
+                 List.exists
+                   (fun p -> ExtractName.match_name crate p d.item_meta.name)
+                   patterns
+               then Some d.def_id
+               else None)
+        |> TypeDeclId.Set.of_list
+      in
+      let options = type_ids [ "core::option::Option" ] in
+      let iterators =
+        type_ids
+          [
+            "core::slice::iter::Iter";
+            "core::slice::iter::IterMut";
+            "core::slice::iter::Chunks";
+            "core::slice::iter::ChunksMut";
+            "core::slice::iter::ChunksExact";
+            "core::slice::iter::ChunksExactMut";
+          ]
+      in
+      let is_iterator id = TypeDeclId.Set.mem id iterators in
+      let has_regions (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_ty
+            method! visit_region _ _ = raise Found
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
+      in
+      (* Does nothing happen when we drop a value of this type? *)
+      let rec no_drop (ty : ty) =
+        match ty with
+        | TRef _ | TScalar _ -> true
+        | TAdt { builtin = Some TTuple; generics; _ } ->
+            List.for_all no_drop generics.types
+        | TAdt { id; builtin = None; generics } ->
+            is_iterator id
+            || TypeDeclId.Set.mem id options
+               && List.for_all no_drop generics.types
+        | _ -> false
+      in
+      let rec holds_mut_borrow (ty : ty) =
+        match ty with
+        | TRef (_, ty, kind) -> kind = RMut || holds_mut_borrow ty
+        | TAdt { id; builtin; generics } ->
+            (builtin = None && is_iterator id)
+            || List.exists holds_mut_borrow generics.types
+        | _ -> false
+      in
+      let locals_of visit =
+        let ids = ref LocalId.Set.empty in
+        let visitor =
+          object
+            inherit [_] iter_statement
+            method! visit_local_id _ id = ids := LocalId.Set.add id !ids
+          end
+        in
+        visit visitor;
+        !ids
+      in
+      let candidates =
+        List.filter_map
+          (fun (var : local) ->
+            if
+              LocalId.to_int var.index > body.locals.arg_count
+              && no_drop var.local_ty
+              && holds_mut_borrow var.local_ty
+            then Some var.index
+            else None)
+          body.locals.locals
+        |> LocalId.Set.of_list
+      in
+      let tys =
+        List.fold_left
+          (fun m (var : local) -> LocalId.Map.add var.index var.local_ty m)
+          LocalId.Map.empty body.locals.locals
+      in
+      let ty_of id = LocalId.Map.find id tys in
+      let rec base (p : place) =
+        match p.kind with
+        | PlaceLocal id -> Some id
+        | PlaceProjection (p, _) -> base p
+        | _ -> None
+      in
+      (* The variables which may hold a borrow taken from another one *)
+      let holders = ref LocalId.Map.empty in
+      let holders_of id =
+        Option.value
+          (LocalId.Map.find_opt id !holders)
+          ~default:LocalId.Set.empty
+      in
+      let add_holder x y =
+        if x <> y && has_regions (ty_of y) then
+          holders :=
+            LocalId.Map.add x (LocalId.Set.add y (holders_of x)) !holders
+      in
+      (* Can a function store a borrow behind this argument? *)
+      let can_store (ty : ty) =
+        match ty with
+        | TRef (_, ty, _) -> has_regions ty
+        | TAdt { id; builtin = None; generics } when is_iterator id ->
+            List.exists has_regions generics.types
+        | _ -> has_regions ty
+      in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_Assign env p rv =
+            Option.iter
+              (fun y ->
+                LocalId.Set.iter
+                  (fun x -> add_holder x y)
+                  (locals_of (fun v -> v#visit_rvalue () rv));
+                match rv with
+                | RvRef (q, _, _) when has_regions q.ty ->
+                    Option.iter (fun x -> add_holder y x) (base q)
+                | _ -> ())
+              (base p);
+            super#visit_Assign env p rv
+
+          method! visit_Call env call dest u =
+            let args = locals_of (fun v -> v#visit_call () call) in
+            LocalId.Set.iter
+              (fun x ->
+                Option.iter (add_holder x) (base dest);
+                LocalId.Set.iter
+                  (fun y -> if can_store (ty_of y) then add_holder x y)
+                  args)
+              args;
+            super#visit_Call env call dest u
+        end
+      in
+      visitor#visit_block () body.body;
+      let rec reach id seen =
+        if LocalId.Set.mem id seen then seen
+        else LocalId.Set.fold reach (holders_of id) (LocalId.Set.add id seen)
+      in
+      let reachable =
+        LocalId.Set.fold
+          (fun id m -> LocalId.Map.add id (reach id LocalId.Set.empty) m)
+          candidates LocalId.Map.empty
+      in
+      (* The branches in a loop also have to agree on those which contain borrows
+         without being references: we can't join an option which only one of the
+         branches changed. Joining the references gives shorter code. *)
+      let compound =
+        LocalId.Set.filter
+          (fun id ->
+            match ty_of id with
+            | TRef _ -> false
+            | _ -> true)
+          candidates
+      in
+      (* Update the statements, and compute the variables which are alive before
+         them, given those alive after them, after each loop around them, and at
+         the beginning of each loop around them. *)
+      let union = LocalId.Set.union in
+      let assigned (p : place) reads live =
+        match p.kind with
+        | PlaceLocal id -> union reads (LocalId.Set.remove id live)
+        | _ ->
+            union (union reads live) (locals_of (fun v -> v#visit_place () p))
+      in
+      (* End the variables which are dead before [st] *)
+      let ends_before ?(among = candidates) (st : statement) live =
+        LocalId.Set.filter
+          (fun id -> LocalId.Set.disjoint live (LocalId.Map.find id reachable))
+          among
+        |> LocalId.Set.elements
+        |> List.map (fun id -> { st with kind = StorageDead id })
+      in
+      let falls_through (b : block) =
+        match List.rev b.statements with
+        | { kind = Break _ | Continue _ | Return | Panic _; _ } :: _ -> false
+        | _ -> true
+      in
+      let rec visit_block (b : block) live breaks continues =
+        let live, statements =
+          List.fold_right
+            (fun st (live, sts) ->
+              let live, st = visit_statement st live breaks continues in
+              (live, st @ sts))
+            b.statements (live, [])
+        in
+        (live, { b with statements })
+      and visit_statement (st : statement) live breaks continues =
+        match st.kind with
+        | StorageLive id | StorageDead id -> (LocalId.Set.remove id live, [ st ])
+        | Borrowck _ -> (live, [ st ])
+        | Assign (p, rv) ->
+            let reads = locals_of (fun v -> v#visit_rvalue () rv) in
+            (assigned p reads live, [ st ])
+        | Call (call, p, _) ->
+            let reads = locals_of (fun v -> v#visit_call () call) in
+            (assigned p reads live, [ st ])
+        | Break i -> (List.nth breaks i, [ st ])
+        | Continue i -> (List.nth continues i, [ st ])
+        | Return -> (LocalId.Set.singleton LocalId.zero, [ st ])
+        | Panic _ -> (LocalId.Set.empty, [ st ])
+        | Switch (data, bs) ->
+            let reads =
+              locals_of (fun v ->
+                  v#visit_statement () { st with kind = Switch (data, []) })
+            in
+            let ends =
+              if breaks = [] then [] else ends_before ~among:compound st live
+            in
+            let live, bs =
+              List.fold_left_map
+                (fun acc b ->
+                  let live, b = visit_block b live breaks continues in
+                  let b =
+                    if falls_through b then
+                      { b with statements = b.statements @ ends }
+                    else b
+                  in
+                  (union acc live, b))
+                reads bs
+            in
+            (live, [ { st with kind = Switch (data, bs) } ])
+        | Loop b ->
+            let rec fixed_point start =
+              let start', b' =
+                visit_block b start (live :: breaks) (start :: continues)
+              in
+              if LocalId.Set.subset start' start then (start, b')
+              else fixed_point (union start start')
+            in
+            let live, b = fixed_point LocalId.Set.empty in
+            (live, ends_before st live @ [ { st with kind = Loop b } ])
+        | _ ->
+            (union live (locals_of (fun v -> v#visit_statement () st)), [ st ])
+      in
+      if LocalId.Set.is_empty candidates then f
+      else
+        let _, block = visit_block body.body LocalId.Set.empty [] [] in
+        { f with body = StructuredBody { body with body = block } }
+  | _ -> f
+
+(** If all the exits of a loop end a mutable reference which comes from outside
+    of the loop, end it after the loop instead:
+    {[
+      loop {
+        if a { StorageDead(x); break 0 }            loop {
+        if b { StorageDead(x); break 0 }              if a { break 0 }
+        *x = 7                              ~~>       if b { break 0 }
+      }                                               *x = 7
+                                                    }
+                                                    StorageDead(x)
+    ]}
+
+    The value behind the reference is then an output of the loop. If we end the
+    reference inside, this value goes to the abstraction which contains the
+    loan, and what follows the loop doesn't know the values introduced in it.
+
+    This has no effect at runtime. We only do so if the exits don't use the
+    reference afterwards, and if the value behind it contains no borrows. *)
+let end_references_after_loops (_ : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      let has_regions (ty : ty) =
+        let visitor =
+          object
+            inherit [_] iter_ty
+            method! visit_region _ _ = raise Found
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
+      in
+      let references =
+        List.filter_map
+          (fun (var : local) ->
+            match var.local_ty with
+            | TRef (_, ty, RMut) when not (has_regions ty) -> Some var.index
+            | _ -> None)
+          body.locals.locals
+        |> LocalId.Set.of_list
+      in
+      (* The locals that the statements at the end of a block end *)
+      let rec trailing acc (ss : statement list) =
+        match ss with
+        | { kind = StorageDead id; _ } :: ss ->
+            trailing (LocalId.Set.add id acc) ss
+        | _ -> acc
+      in
+      (* Apply a function to the statements before each exit, in reverse order *)
+      let map_exits update (b : block) =
+        let visitor =
+          object
+            inherit [_] map_statement as super
+            method! visit_Loop _ b = Loop b
+
+            method! visit_block env b =
+              let b = super#visit_block env b in
+              match List.rev b.statements with
+              | ({ kind = Break 0; _ } as jump) :: before ->
+                  { b with statements = List.rev (jump :: update before) }
+              | _ -> b
+          end
+        in
+        visitor#visit_block () b
+      in
+      (* Does the loop assign one of those references itself? *)
+      let assigned (b : block) =
+        let ids = ref LocalId.Set.empty in
+        let add (p : place) =
+          match p.kind with
+          | PlaceLocal id -> ids := LocalId.Set.add id !ids
+          | _ -> ()
+        in
+        let visitor =
+          object
+            inherit [_] iter_statement as super
+
+            method! visit_Assign env p rv =
+              add p;
+              super#visit_Assign env p rv
+
+            method! visit_Call env call p u =
+              add p;
+              super#visit_Call env call p u
+          end
+        in
+        visitor#visit_block () b;
+        !ids
+      in
+      let update_loop (b : block) : LocalId.Set.t * block =
+        let exits = ref [] in
+        let _ =
+          map_exits
+            (fun before ->
+              exits := trailing LocalId.Set.empty before :: !exits;
+              before)
+            b
+        in
+        match !exits with
+        | first :: (_ :: _ as others) ->
+            let common = List.fold_left LocalId.Set.inter first others in
+            let uses = count_uses b in
+            let moved =
+              LocalId.Set.filter
+                (fun id -> LocalId.Map.mem id uses)
+                (LocalId.Set.inter common references)
+            in
+            let moved =
+              if LocalId.Set.is_empty moved then moved
+              else LocalId.Set.diff moved (assigned b)
+            in
+            let rec remove (ss : statement list) =
+              match ss with
+              | { kind = StorageDead id; _ } :: ss when LocalId.Set.mem id moved
+                -> remove ss
+              | ({ kind = StorageDead _; _ } as st) :: ss -> st :: remove ss
+              | _ -> ss
+            in
+            if LocalId.Set.is_empty moved then (moved, b)
+            else (moved, map_exits remove b)
+        | _ -> (LocalId.Set.empty, b)
+      in
+      let visitor =
+        object
+          inherit [_] map_statement as super
+
+          method! visit_block env b =
+            let b = super#visit_block env b in
+            let update (st : statement) =
+              match st.kind with
+              | Loop b ->
+                  let moved, b = update_loop b in
+                  { st with kind = Loop b }
+                  :: List.map
+                       (fun id -> { st with kind = StorageDead id })
+                       (LocalId.Set.elements moved)
+              | _ -> [ st ]
+            in
+            { b with statements = List.concat_map update b.statements }
+        end
+      in
+      let block = visitor#visit_block () body.body in
       { f with body = StructuredBody { body with body = block } }
   | _ -> f
 
@@ -11362,8 +11589,10 @@ let apply_passes (crate : crate) : crate =
       ("resolve_forward_breaks", resolve_forward_breaks);
       ("update_loop", update_loops);
       ("distribute_loop_cleanup", distribute_loop_cleanup);
+      ("end_references_after_loops", end_references_after_loops);
       ("remove_useless_joins", remove_useless_joins);
       ("end_temporaries", end_temporaries);
+      ("end_before_loops", end_before_loops);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
       ("fold_promoted_rows", fold_promoted_rows);

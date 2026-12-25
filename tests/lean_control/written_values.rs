@@ -878,4 +878,88 @@ pub mod flat {
             }
         }
     }
+    /// Loops with two exits which change an item of the loop around them
+    pub fn outer_items(v: &mut Vec<u64>) {
+        fn fold(a: &mut [u64], b: &[u64], c: &mut [u64], stop: u64) {
+            for x in c.iter_mut() {
+                for (y, z) in b.iter().zip(a.iter_mut()) {
+                    if *y == stop {
+                        break;
+                    }
+                    *x = *x * 2 + *y;
+                    *z += *x;
+                }
+                let mut o = Some(&mut a[..]);
+                if let Some(p) = o.as_deref_mut() {
+                    p[1] += 100;
+                }
+                for i in 0..2 {
+                    a[i] += *x;
+                }
+            }
+        }
+        for stop in [0, 5, 6] {
+            let mut a = [1, 2, 3];
+            let mut c = [4, 9];
+            fold(&mut a, &[5, 6], &mut c, stop);
+            for x in a {
+                v.push(x);
+            }
+            for x in c {
+                v.push(x);
+            }
+        }
+    }
+    /// Branches of which only one writes, and loops inside of a loop over borrows
+    pub fn branches_in_loops(v: &mut Vec<u64>) {
+        fn branches(a: &mut [u64], b: &mut [u64]) {
+            for z in b.iter_mut() {
+                let mut o = Some(&mut a[..]);
+                if let Some(p) = o.as_deref_mut() {
+                    if *z % 2 == 1 {
+                        p[1] += *z;
+                    } else {
+                        *z = p[1];
+                    }
+                }
+                a[0] += a[1];
+            }
+        }
+        fn largest(rows: &[(Vec<u64>, Option<&[u64]>)], stop: u64) -> Result<u64, usize> {
+            let mut max = 0;
+            for row in rows {
+                for (i, &x) in row.0.iter().enumerate() {
+                    if x == stop {
+                        return Err(i);
+                    }
+                    if x > max {
+                        max = x;
+                    }
+                }
+            }
+            Ok(max)
+        }
+        let mut a = [1, 2];
+        let mut b = [3, 4, 5];
+        branches(&mut a, &mut b);
+        for x in a {
+            v.push(x);
+        }
+        for x in b {
+            v.push(x);
+        }
+        let mut rows = Vec::new();
+        for i in 0..3 {
+            let mut row = Vec::new();
+            row.push(i);
+            row.push(10 - i);
+            rows.push((row, None));
+        }
+        for stop in [0, 9, 20] {
+            v.push(match largest(&rows, stop) {
+                Ok(x) => 100 + x,
+                Err(i) => i as u64,
+            });
+        }
+    }
 }

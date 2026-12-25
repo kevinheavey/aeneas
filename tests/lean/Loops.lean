@@ -913,42 +913,37 @@ def issue270 (v : List (List Std.U8)) : Result (Option (List Std.U8)) := do
     Source: 'tests/src/loops.rs', lines 440:4-447:5 -/
 @[rust_loop_body]
 def issue400_1_loop.body
-  (cond : Bool) (back : Std.I32 → (Std.I32 × Std.I32)) (y : Std.I32)
-  (i : Std.I32) :
-  Result (ControlFlow ((Std.I32 → (Std.I32 × Std.I32)) × Std.I32 ×
-    Std.I32) (Std.I32 × Std.I32))
+  (cond : Bool) (a : Std.I32) (b : Std.I32) (i : Std.I32) :
+  Result (ControlFlow (Std.I32 × Std.I32 × Std.I32) (Std.I32 × Std.I32))
   := do
   if i < 32#i32
   then
-    let (y1, back1) ←
+    let (y, back) ←
       if cond
-      then let (a, b) := back y
-           ok (a, fun i1 => (i1, b))
-      else let (a, b) := back y
-           ok (b, fun i1 => (a, i1))
+      then ok (a, fun i1 => (i1, b))
+      else ok (b, fun i1 => (a, i1))
     let i1 ← i + 1#i32
-    ok (cont (back1, y1, i1))
-  else let (i1, i2) := back y
-       ok (done (i1, i2))
+    let (i2, i3) := back y
+    ok (cont (i2, i3, i1))
+  else ok (done (a, b))
 
 /-- [loops::issue400_1]: loop 0:
     Source: 'tests/src/loops.rs', lines 440:4-447:5 -/
 @[rust_loop]
 def issue400_1_loop
-  (back : Std.I32 → (Std.I32 × Std.I32)) (cond : Bool) (y : Std.I32)
-  (i : Std.I32) :
+  (a : Std.I32) (b : Std.I32) (cond : Bool) (i : Std.I32) :
   Result (Std.I32 × Std.I32)
   := do
   loop
-    (fun (back1, y1, i1) => issue400_1_loop.body cond back1 y1 i1)
-    (back, y, i)
+    (fun (a1, b1, i1) => issue400_1_loop.body cond a1 b1 i1)
+    (a, b, i)
 
 /-- [loops::issue400_1]:
     Source: 'tests/src/loops.rs', lines 437:0-448:1 -/
 @[reducible]
 def issue400_1
   (a : Std.I32) (b : Std.I32) (cond : Bool) : Result (Std.I32 × Std.I32) := do
-  issue400_1_loop (fun i => (i, b)) cond a 0#i32
+  issue400_1_loop a b cond 0#i32
 
 /-- [loops::issue400_2]: loop body 0:
     Source: 'tests/src/loops.rs', lines 455:4-464:5 -/

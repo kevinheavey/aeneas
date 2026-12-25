@@ -94,3 +94,43 @@ pub fn inside(a: &mut [u64], b: &mut [u64], n: usize) -> u64 {
     }
     a[1]
 }
+
+/// The inner loop has two exits, and changes an item of the outer one
+pub fn change_item(a: &mut [u64], b: &[u64], c: &mut [u64]) {
+    for x in c.iter_mut() {
+        for (y, z) in b.iter().zip(a.iter_mut()) {
+            *x = *y;
+            *z = 7;
+        }
+    }
+}
+
+/// The same for loops that we write by hand
+pub fn change_item_until(b: &[u64], c: &mut [u64], n: u64) {
+    for x in c.iter_mut() {
+        let mut it = b.iter();
+        loop {
+            let Some(y) = it.next() else { break };
+            if *y == n {
+                break;
+            }
+            *x = 7;
+        }
+    }
+}
+
+/// Nothing uses the option after the first loop
+pub fn dead_option(a: &mut [u64], b: &mut [u64], s: u64) {
+    for z in b.iter_mut() {
+        let mut o = Some(&mut a[..]);
+        if let Some(p) = o.as_deref_mut() {
+            p[1] = s;
+        }
+        for i in 0..3 {
+            if s == 4 {
+                a[i] = 10;
+            }
+        }
+        *z = a[0];
+    }
+}

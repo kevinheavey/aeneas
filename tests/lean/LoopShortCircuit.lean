@@ -557,10 +557,10 @@ def mask_loop.body
             do
             let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
             let b ← is_short s
-            let i1 ← if b
-                       then ok (n1.flags ||| 1#u64)
-                       else ok n1.flags
-            ok (iter1, i1)
+            let flags1 ← if b
+                           then ok (n1.flags ||| 1#u64)
+                           else ok n1.flags
+            ok (iter1, flags1)
           else ok (iter1, n1.flags)
         else ok (iter1, n1.flags)
       if flags = 2#u64
@@ -607,10 +607,11 @@ def mask_loop.body
                 do
                 let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
                 let b1 ← is_short s
-                let i2 ← if b1
-                           then ok (n1.flags ||| 1#u64)
-                           else ok n1.flags
-                ok (iter1, i2)
+                let flags1 ←
+                  if b1
+                  then ok (n1.flags ||| 1#u64)
+                  else ok n1.flags
+                ok (iter1, flags1)
               else ok (iter1, n1.flags)
             else ok (iter1, n1.flags)
           if flags = 2#u64
@@ -646,10 +647,10 @@ def mask_loop.body
               do
               let s ← alloc.vec.Vec.as_slice alloc.alloc.Global n1.name
               let b ← is_short s
-              let i1 ← if b
-                         then ok (n1.flags ||| 1#u64)
-                         else ok n1.flags
-              ok (iter1, i1)
+              let flags1 ← if b
+                             then ok (n1.flags ||| 1#u64)
+                             else ok n1.flags
+              ok (iter1, flags1)
             else ok (iter1, n1.flags)
           else ok (iter1, n1.flags)
         if flags = 2#u64

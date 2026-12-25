@@ -791,21 +791,19 @@ def issue270 (v : List (List Std.U8)) : Result (Option (List Std.U8)) := do
     Source: 'tests/src/loops-rec.rs', lines 442:4-449:5 -/
 @[rust_loop]
 def issue400_1_loop
-  (back : Std.I32 → (Std.I32 × Std.I32)) (cond : Bool) (y : Std.I32)
-  (i : Std.I32) :
+  (a : Std.I32) (b : Std.I32) (cond : Bool) (i : Std.I32) :
   Result (Std.I32 × Std.I32)
   := do
   if i < 32#i32
   then
-    let (y1, back1) ←
+    let (y, back) ←
       if cond
-      then let (a, b) := back y
-           ok (a, fun i1 => (i1, b))
-      else let (a, b) := back y
-           ok (b, fun i1 => (a, i1))
+      then ok (a, fun i1 => (i1, b))
+      else ok (b, fun i1 => (a, i1))
     let i1 ← i + 1#i32
-    issue400_1_loop back1 cond y1 i1
-  else ok (back y)
+    let (i2, i3) := back y
+    issue400_1_loop i2 i3 cond i1
+  else ok (a, b)
 partial_fixpoint
 
 /-- [loops_rec::issue400_1]:
@@ -813,7 +811,7 @@ partial_fixpoint
 @[reducible]
 def issue400_1
   (a : Std.I32) (b : Std.I32) (cond : Bool) : Result (Std.I32 × Std.I32) := do
-  issue400_1_loop (fun i => (i, b)) cond a 0#i32
+  issue400_1_loop a b cond 0#i32
 
 /-- [loops_rec::issue400_2]: loop 0:
     Source: 'tests/src/loops-rec.rs', lines 457:4-466:5 -/
