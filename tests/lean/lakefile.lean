@@ -231,6 +231,7 @@ package «tests» {}
 @[default_target] lean_lib WrappingSigned
 @[default_target] lean_lib ZipMutIterators
 @[default_target] lean_lib MapCollect
+@[default_target] lean_lib LoopStaticArrays
 @[default_target] lean_lib CharCasts
 @[default_target] lean_lib ClosureUsers
 @[default_target] lean_lib MutRegionsWithShared

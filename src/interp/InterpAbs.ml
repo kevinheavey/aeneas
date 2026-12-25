@@ -1485,7 +1485,21 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
         { pat = PIgnored; ty = output.ty }
     | EAdt adt ->
         let pats = List.map (bind_output regions) adt.fields in
-        { pat = PAdt (adt.variant_id, pats); ty = output.ty }
+        (* The value may also be an array: we can't decompose it with a
+           pattern, but we don't need to if there is nothing to bind *)
+        if Charon.TypesUtils.ty_is_adt output.ty then
+          { pat = PAdt (adt.variant_id, pats); ty = output.ty }
+        else
+          let rec is_ignored (pat : tepat) =
+            match pat.pat with
+            | PIgnored -> true
+            | PAdt (_, pats) -> List.for_all is_ignored pats
+            | POpen _ | PBound -> false
+          in
+          [%cassert] span
+            (List.for_all is_ignored pats)
+            "Mutable borrows inside of an array are not supported yet";
+          { pat = PIgnored; ty = output.ty }
     | ELoan _ ->
         (* We shouldn't reach a loan which is not itself inside a borrow *)
         [%craise] span "Unexpected"

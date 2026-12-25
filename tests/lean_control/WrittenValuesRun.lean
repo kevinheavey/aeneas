@@ -63,4 +63,6 @@ def runFlat (n : String) (f : alloc.vec.Vec U64 → Result (alloc.vec.Vec U64)) 
 #eval runFlat "passed_slot" written_values.flat.passed_slot
 #eval runFlat "passed_borrow" written_values.flat.passed_borrow
 #eval runFlat "chars" written_values.flat.chars
+#eval runFlat "passed_dyn" written_values.flat.passed_dyn
+#eval runFlat "escapes" written_values.flat.escapes
 #eval runFlat "no_width" written_values.flat.no_width

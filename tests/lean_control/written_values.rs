@@ -691,4 +691,50 @@ pub mod flat {
             v.push(d as u64);
         }
     }
+    pub fn passed_dyn(v: &mut Vec<u64>) {
+        fn ask(x: u64, f: &mut dyn FnMut(u64) -> bool) -> bool {
+            f(x) && f(100)
+        }
+        fn count(xs: &[u64], f: &mut dyn FnMut(u64) -> bool) -> u64 {
+            let mut n = 0;
+            for &x in xs {
+                if f(x) || ask(x + 1, f) {
+                    n += 1;
+                }
+            }
+            n
+        }
+        let mut sum = 0;
+        let mut add = |x| {
+            sum = sum * 2 + x;
+            x > 3
+        };
+        let a = count(v, &mut add);
+        let b = count(&v[2..], &mut add);
+        add(1000);
+        v.push(a);
+        v.push(b);
+        v.push(sum);
+    }
+    /// A loop over an array of constant strings, inside another loop
+    pub fn escapes(v: &mut Vec<u64>) {
+        fn decode(bytes: &[u8], out: &mut Vec<u64>) {
+            let mut at = 0;
+            while at < bytes.len() {
+                let mut byte = bytes[at];
+                if byte == b'%' {
+                    for (name, decoded) in [(b"%[a]".as_slice(), b','), (b"%[bc]", b'{')] {
+                        if bytes[at..].starts_with(name) {
+                            byte = decoded;
+                            at += name.len() - 1;
+                            break;
+                        }
+                    }
+                }
+                out.push(byte as u64);
+                at += 1;
+            }
+        }
+        decode(b"x%[bc]%y%[a]%[a", v);
+    }
 }

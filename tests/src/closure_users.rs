@@ -130,3 +130,39 @@ pub fn recursive(n: u32) -> u32 {
     walk(n, &mut |x| s = s.wrapping_add(x));
     s
 }
+
+fn ask(x: u32, f: &mut dyn FnMut(u32) -> bool) -> bool {
+    f(x) && f(1)
+}
+
+fn count(xs: &[u32], f: &mut dyn FnMut(u32) -> bool) -> usize {
+    let mut n = 0;
+    for &x in xs {
+        if f(x) || ask(x, f) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// We use the type of the closure instead of the dynamic one
+pub fn dynamic(xs: &[u32]) -> (usize, u32) {
+    let mut sum = 0u32;
+    let n = count(xs, &mut |x| {
+        sum = sum.wrapping_add(x);
+        x > 3
+    });
+    (n, sum)
+}
+
+/// A closure which captures another one, which we also use later
+pub fn captured(xs: &[u32]) -> u32 {
+    let mut sum = 0u32;
+    let mut add = |x: u32| {
+        sum = sum.wrapping_add(x);
+        Ok(())
+    };
+    let _ = until(xs, |x| add(x | 1));
+    let _ = add(4);
+    sum
+}

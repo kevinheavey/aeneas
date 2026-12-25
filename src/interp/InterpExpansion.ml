@@ -686,6 +686,9 @@ let greedy_expand_symbolics_with_borrows (span : Meta.span) : cm_fun =
         if
           ValuesUtils.symbolic_value_is_greedily_expandable (Some span)
             ctx.type_ctx.type_decls ctx.type_ctx.type_infos sv
+          (* Nothing can use a value whose lifetimes ended: we can't expand it
+             either *)
+          && not (symbolic_value_has_ended_regions ctx.ended_regions sv)
         then raise (FoundSymbolicValue sv)
         else ()
     end

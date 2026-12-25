@@ -840,4 +840,182 @@ def recursive (n : Std.U32) : Result Std.U32 := do
   let s := c
   ok s
 
+/-- [closure_users::dynamic::{closure}]
+    Source: 'tests/src/closure_users.rs', lines 151:27-154:5 -/
+@[reducible]
+def dynamic.closure := Std.U32
+
+/-- [closure_users::dynamic::{impl core::ops::function::FnMut<(u32,), bool> for closure_users::dynamic::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'tests/src/closure_users.rs', lines 151:27-154:5 -/
+def dynamic.closure.Insts.CoreOpsFunctionFnMutTupleU32Bool.call_mut
+  (c : dynamic.closure) (tupled_args : Std.U32) :
+  Result (Bool × dynamic.closure × (dynamic.closure → dynamic.closure))
+  := do
+  let i ← lift (core.num.U32.wrapping_add c tupled_args)
+  let back := fun c1 => c1
+  ok (tupled_args > 3#u32, i, back)
+
+/-- [closure_users::dynamic::{impl core::ops::function::FnOnce<(u32,), bool> for closure_users::dynamic::{closure}<'_0, '_1>}::call_once]:
+    Source: 'tests/src/closure_users.rs', lines 151:27-154:5 -/
+def dynamic.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once
+  (c : dynamic.closure) (i : Std.U32) : Result (Bool × dynamic.closure) := do
+  let (b, c1, call_mut_back) ←
+    dynamic.closure.Insts.CoreOpsFunctionFnMutTupleU32Bool.call_mut c i
+  ok (b, call_mut_back c1)
+
+/-- Trait implementation: [closure_users::dynamic::{impl core::ops::function::FnOnce<(u32,), bool> for closure_users::dynamic::{closure}<'_0, '_1>}]
+    Source: 'tests/src/closure_users.rs', lines 151:27-154:5 -/
+@[reducible]
+def dynamic.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool :
+  core.ops.function.FnOnce dynamic.closure Std.U32 Bool := {
+  call_once := core.ops.function.FnOnce.dropBack
+    (dynamic.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool.call_once)
+}
+
+/-- Trait implementation: [closure_users::dynamic::{impl core::ops::function::FnMut<(u32,), bool> for closure_users::dynamic::{closure}<'_0, '_1>}]
+    Source: 'tests/src/closure_users.rs', lines 151:27-154:5 -/
+@[reducible]
+def dynamic.closure.Insts.CoreOpsFunctionFnMutTupleU32Bool :
+  core.ops.function.FnMut dynamic.closure Std.U32 Bool := {
+  FnOnceInst := dynamic.closure.Insts.CoreOpsFunctionFnOnceTupleU32Bool
+  call_mut := core.ops.function.FnMut.dropBack
+    (dynamic.closure.Insts.CoreOpsFunctionFnMutTupleU32Bool.call_mut)
+}
+
+/-- [closure_users::dynamic]: loop body 0:
+    Source: 'tests/src/closure_users.rs', lines 140:4-144:5
+    Visibility: public -/
+@[rust_loop_body]
+def dynamic_loop.body
+  (iter : core.slice.iter.Iter Std.U32) (sum1 : Std.U32) (n : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × Std.U32 × Std.Usize)
+    (Std.Usize × Std.U32))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done (n, sum1))
+  | some x =>
+    let sum2 ← lift (core.num.U32.wrapping_add sum1 x)
+    if x > 3#u32
+    then let n1 ← n + 1#usize
+         ok (cont (iter1, sum2, n1))
+    else
+      let sum3 ← lift (core.num.U32.wrapping_add sum2 x)
+      let (sum4, b) ←
+        if x > 3#u32
+        then
+          do
+          let sum5 ← lift (core.num.U32.wrapping_add sum3 1#u32)
+          ok (sum5, 1#u32 > 3#u32)
+        else ok (sum3, false)
+      if b
+      then let n1 ← n + 1#usize
+           ok (cont (iter1, sum4, n1))
+      else ok (cont (iter1, sum4, n))
+
+/-- [closure_users::dynamic]: loop 0:
+    Source: 'tests/src/closure_users.rs', lines 140:4-144:5
+    Visibility: public -/
+@[rust_loop]
+def dynamic_loop
+  (iter : core.slice.iter.Iter Std.U32) (sum1 : Std.U32) (n : Std.Usize) :
+  Result (Std.Usize × Std.U32)
+  := do
+  loop
+    (fun (iter1, sum2, n1) => dynamic_loop.body iter1 sum2 n1)
+    (iter, sum1, n)
+
+/-- [closure_users::dynamic]:
+    Source: 'tests/src/closure_users.rs', lines 149:0-156:1
+    Visibility: public -/
+def dynamic (xs : Slice Std.U32) : Result (Std.Usize × Std.U32) := do
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter xs
+  dynamic_loop iter 0#u32 0#usize
+
+/-- [closure_users::captured::{closure}]
+    Source: 'tests/src/closure_users.rs', lines 161:18-164:5 -/
+@[reducible]
+def captured.closure := Std.U32
+
+/-- [closure_users::captured::{closure#1}]
+    Source: 'tests/src/closure_users.rs', lines 165:22-165:36 -/
+@[reducible]
+def captured.closure_1 := captured.closure
+
+/-- [closure_users::captured::{impl core::ops::function::FnMut<(u32,), core::result::Result<(), u32>> for closure_users::captured::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'tests/src/closure_users.rs', lines 161:18-164:5 -/
+def captured.closure.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut
+  (c : captured.closure) (tupled_args : Std.U32) :
+  Result ((core.result.Result Unit Std.U32) × captured.closure ×
+    (captured.closure → captured.closure))
+  := do
+  let i ← lift (core.num.U32.wrapping_add c tupled_args)
+  let back := fun c1 => c1
+  ok (core.result.Result.Ok (), i, back)
+
+/-- [closure_users::captured::{impl core::ops::function::FnMut<(u32,), core::result::Result<(), u32>> for closure_users::captured::{closure#1}<'_0, '_1, '_2>}::call_mut]:
+    Source: 'tests/src/closure_users.rs', lines 165:22-165:36 -/
+def
+  captured.closure_1.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut
+  (c : captured.closure_1) (tupled_args : Std.U32) :
+  Result ((core.result.Result Unit Std.U32) × captured.closure_1 ×
+    (captured.closure_1 → captured.closure_1))
+  := do
+  let i ← lift (tupled_args ||| 1#u32)
+  let (r, c1, call_mut_back) ←
+    captured.closure.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut
+      c i
+  let back := fun c2 => call_mut_back c2
+  ok (r, c1, back)
+
+/-- [closure_users::captured::{impl core::ops::function::FnOnce<(u32,), core::result::Result<(), u32>> for closure_users::captured::{closure#1}<'_0, '_1, '_2>}::call_once]:
+    Source: 'tests/src/closure_users.rs', lines 165:22-165:36 -/
+def
+  captured.closure_1.Insts.CoreOpsFunctionFnOnceTupleU32ResultTupleU32.call_once
+  (c : captured.closure_1) (i : Std.U32) :
+  Result ((core.result.Result Unit Std.U32) × captured.closure_1)
+  := do
+  let (r, c1, call_mut_back) ←
+    captured.closure_1.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut
+      c i
+  ok (r, call_mut_back c1)
+
+/-- Trait implementation: [closure_users::captured::{impl core::ops::function::FnOnce<(u32,), core::result::Result<(), u32>> for closure_users::captured::{closure#1}<'_0, '_1, '_2>}]
+    Source: 'tests/src/closure_users.rs', lines 165:22-165:36 -/
+@[reducible]
+def captured.closure_1.Insts.CoreOpsFunctionFnOnceTupleU32ResultTupleU32 :
+  core.ops.function.FnOnce captured.closure_1 Std.U32 (core.result.Result Unit
+  Std.U32) := {
+  call_once := core.ops.function.FnOnce.dropBack
+    (captured.closure_1.Insts.CoreOpsFunctionFnOnceTupleU32ResultTupleU32.call_once)
+}
+
+/-- Trait implementation: [closure_users::captured::{impl core::ops::function::FnMut<(u32,), core::result::Result<(), u32>> for closure_users::captured::{closure#1}<'_0, '_1, '_2>}]
+    Source: 'tests/src/closure_users.rs', lines 165:22-165:36 -/
+@[reducible]
+def captured.closure_1.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32 :
+  core.ops.function.FnMut captured.closure_1 Std.U32 (core.result.Result Unit
+  Std.U32) := {
+  FnOnceInst :=
+    captured.closure_1.Insts.CoreOpsFunctionFnOnceTupleU32ResultTupleU32
+  call_mut := core.ops.function.FnMut.dropBack
+    (captured.closure_1.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut)
+}
+
+/-- [closure_users::captured]:
+    Source: 'tests/src/closure_users.rs', lines 159:0-168:1
+    Visibility: public -/
+def captured (xs : Slice Std.U32) : Result Std.U32 := do
+  let (_, c) ←
+    «until»
+      captured.closure_1.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32 xs
+      0#u32
+  let i := c
+  let (_, add, call_mut_back) ←
+    captured.closure.Insts.CoreOpsFunctionFnMutTupleU32ResultTupleU32.call_mut
+      i 4#u32
+  let sum1 := call_mut_back add
+  ok sum1
+
 end closure_users

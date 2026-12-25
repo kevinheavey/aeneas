@@ -7179,6 +7179,10 @@ let inline_closures (crate : crate) : crate =
     inline a call if:
     - the function does something else with the closure
     - the function takes [impl FnMut] and receives [&mut f]
+    - the function takes [&mut dyn FnMut]: we replace the dynamic type by the
+      type of the closure
+    - the closure belongs to a generic function and captured one of its
+      parameters, which is itself a closure
     - the function passes mutable borrows to the closure
     - it is in a loop which would have to carry the closure
 
@@ -7252,14 +7256,43 @@ let inline_closure_users (crate : crate) : crate =
     | TVar _ -> true
     | _ -> false
   in
+  let is_closure (ty : ty) : bool = captured_tys ty <> None in
+  (* Did a closure of a generic function capture a closure that the function
+     received? {!NestedClosures.copy_captured_closures} can't handle it, because
+     it only knows a type variable. *)
+  let captured_param (ty : ty) : bool =
+    match (ty, captured_tys ty) with
+    | TAdt r, Some tys -> (
+        match TypeDecls.find_opt r.id crate.type_decls with
+        | Some { kind = Struct fields; _ } ->
+            List.exists2
+              (fun (f : field) ty ->
+                match (f.field_ty, ty) with
+                | TRef (_, TVar _, RMut), TRef (_, ty, RMut) ->
+                    is_mut_closure ty
+                | _ -> false)
+              fields tys
+        | _ -> false)
+    | _ -> false
+  in
+  let is_dyn = function
+    | TDynTrait _ -> true
+    | _ -> false
+  in
+  (* The type of the parameters [&mut dyn FnMut] *)
+  let as_dyn_param = function
+    | TRef (_, (TDynTrait _ as ty), RMut) -> Some (ty_erase_regions ty)
+    | _ -> None
+  in
   (* Does a function pass mutable borrows to a closure? *)
   let has_mut_callback (d : fun_decl) =
-    List.exists
-      (fun (c : trait_param) ->
-        match c.trait.binder_value.generics.types with
-        | TVar _ :: args -> List.exists has_mut_borrow args
-        | _ -> false)
-      d.generics.trait_clauses
+    List.exists (fun ty -> as_dyn_param ty <> None) d.signature.inputs
+    || List.exists
+         (fun (c : trait_param) ->
+           match c.trait.binder_value.generics.types with
+           | TVar _ :: args -> List.exists has_mut_borrow args
+           | _ -> false)
+         d.generics.trait_clauses
   in
   (* Does nothing happen when we drop the closure? *)
   let drops_nothing (ty : ty) : bool =
@@ -7272,8 +7305,45 @@ let inline_closure_users (crate : crate) : crate =
           tys
     | None -> false
   in
+  (* The implementation of [FnMut] for the type of a closure *)
+  let fn_mut_impl (ty : ty) : trait_impl_ref option =
+    match ty with
+    | TAdt r -> (
+        match TypeDecls.find_opt r.id crate.type_decls with
+        | Some ({ src = ClosureType { fn_mut_impl = Some impl; _ }; _ } as d) ->
+            (* We erase the lifetimes of the arguments *)
+            let erase =
+              object
+                inherit [_] map_ty
+
+                method! visit_RVar _ r =
+                  match r with
+                  | Bound (0, _) -> RErased
+                  | _ -> RVar r
+              end
+            in
+            let impl =
+              {
+                impl.binder_value with
+                generics =
+                  erase#visit_generic_args () impl.binder_value.generics;
+              }
+            in
+            let subst =
+              Charon.Substitute.make_subst_from_generics d.generics r.generics
+                Self
+            in
+            Some
+              {
+                impl with
+                generics =
+                  Charon.Substitute.generic_args_substitute subst impl.generics;
+              }
+        | _ -> None)
+    | _ -> None
+  in
   (* Call the methods of the closures directly *)
-  let resolve_calls (b : block) : block =
+  let resolve_calls (caller : fun_decl_id) (b : block) : block =
     let resolve (f : fn_ptr) : fn_ptr =
       match f.kind with
       | TraitMethod
@@ -7290,6 +7360,68 @@ let inline_closure_users (crate : crate) : crate =
               with
               | Some m -> { kind = Fun m.id; generics = m.generics }
               | None -> f))
+      (* We replaced a type [dyn FnMut] by a type parameter of the caller *)
+      | TraitMethod
+          ( ({
+               kind = Dyn;
+               trait_decl_ref =
+                 { generics = { types = TVar (Free v) :: _; _ }; _ };
+             } as tr),
+            id ) -> (
+          let clause =
+            Option.bind (FunDecls.find_opt caller crate.fun_decls)
+              (fun (d : fun_decl) ->
+                List.find_opt
+                  (fun (c : trait_param) ->
+                    c.trait.binder_value.id = tr.trait_decl_ref.id
+                    &&
+                    match c.trait.binder_value.generics.types with
+                    | TVar (Free v') :: _ -> v = v'
+                    | _ -> false)
+                  d.generics.trait_clauses)
+          in
+          match clause with
+          | None -> raise Unsupported
+          | Some c ->
+              {
+                f with
+                kind =
+                  TraitMethod
+                    ( {
+                        tr with
+                        kind =
+                          Clause
+                            ( Free c.clause_id,
+                              {
+                                regions =
+                                  List.map
+                                    (fun _ -> RErased)
+                                    c.trait.binder_regions;
+                              } );
+                      },
+                      id );
+              })
+      (* We replaced a type [dyn FnMut] by the type of a closure *)
+      | TraitMethod
+          ( {
+              kind = Dyn;
+              trait_decl_ref = { generics = { types = ty :: _; _ }; _ };
+              _;
+            },
+            id )
+        when is_closure ty -> (
+          match fn_mut_impl ty with
+          | None -> raise Unsupported
+          | Some r -> (
+              match TraitImpls.find_opt r.id crate.trait_impls with
+              | None -> raise Unsupported
+              | Some impl -> (
+                  match
+                    Charon.Substitute.lookup_and_subst_trait_impl_method impl id
+                      r.generics f.generics
+                  with
+                  | Some m -> { kind = Fun m.id; generics = m.generics }
+                  | None -> raise Unsupported)))
       | _ -> f
     in
     let visitor =
@@ -7398,7 +7530,29 @@ let inline_closure_users (crate : crate) : crate =
               | _ -> None)
             before
         in
+        let cast =
+          List.find_map
+            (fun (st : statement) ->
+              match st.kind with
+              | Assign
+                  ( { kind = PlaceLocal r'; _ },
+                    ( UnaryOp
+                        ( Cast (CastUnsize _),
+                          Move { kind = PlaceLocal r0; ty = TRef (_, ty, RMut) }
+                        )
+                    | Use
+                        ( Move { kind = PlaceLocal r0; ty = TRef (_, ty, RMut) },
+                          _ ) ) )
+                when r = r' && (is_closure ty || is_ty_var ty) && uses r0 = 2 ->
+                  Some r0
+              | _ -> None)
+            before
+        in
         match q with
+        | None when cast <> None ->
+            Option.map
+              (fun (p, rs) -> (p, r :: rs))
+              (borrowed (Option.get cast))
         | Some ({ kind = PlaceLocal _; _ } as p) -> Some (p, [ r ])
         | Some
             { kind = PlaceProjection ({ kind = PlaceLocal r'; _ }, Deref); _ }
@@ -7432,6 +7586,30 @@ let inline_closure_users (crate : crate) : crate =
              args
         |> List.filter_map (fun x -> x)
       in
+      (* The parameters [&mut dyn FnMut] which get a closure: we use the type of
+         the closure instead of the dynamic type *)
+      let by_dyn =
+        List.filteri
+          (fun i _ -> i < List.length args)
+          (List.tl callee_body.locals.locals)
+        |> List.map2
+             (fun op (l : local) ->
+               match (as_dyn_param l.local_ty, op) with
+               | Some dyn, Move { kind = PlaceLocal r; _ } when uses r = 2 -> (
+                   match borrowed r with
+                   | Some (p, rs) when is_closure p.ty || is_ty_var p.ty ->
+                       Some (l.index, dyn, p, rs)
+                   | _ -> None)
+               | _ -> None)
+             args
+        |> List.filter_map (fun x -> x)
+      in
+      (* We can't tell them apart *)
+      require
+        (List.length by_dyn <= 1
+        || List.length
+             (List.sort_uniq compare (List.map (fun (_, d, _, _) -> d) by_dyn))
+           = List.length by_dyn);
       let generics =
         let closure_of (p : type_param) =
           List.find_map
@@ -7482,7 +7660,7 @@ let inline_closure_users (crate : crate) : crate =
             (List.tl callee_body.locals.locals)
         in
         require
-          (by_borrow <> []
+          (by_borrow <> [] || by_dyn <> []
           || List.exists2
                (fun op (l : local) ->
                  match op with
@@ -7497,7 +7675,7 @@ let inline_closure_users (crate : crate) : crate =
                            | _ -> false)
                  | Move { ty; _ } ->
                      is_mut_closure ty
-                     && (has_mut_callback callee
+                     && (has_mut_callback callee || captured_param ty
                         || not (List.mem_assoc l.index only_called))
                  | _ -> false)
                args params);
@@ -7506,6 +7684,55 @@ let inline_closure_users (crate : crate) : crate =
       in
       let callee_body =
         instantiate_fun_body num_regions callee generics callee_body
+      in
+      let callee_body =
+        if by_dyn = [] then callee_body
+        else
+          let closure_of (ty : ty) =
+            if is_dyn ty then
+              let ty = ty_erase_regions ty in
+              List.find_map
+                (fun (_, dyn, (p : place), _) ->
+                  if dyn = ty then Some p.ty else None)
+                by_dyn
+            else None
+          in
+          let visitor =
+            object (self)
+              inherit [_] map_statement as super
+
+              method! visit_ty env ty =
+                match closure_of ty with
+                | Some ty -> ty
+                | None -> super#visit_ty env ty
+
+              method! visit_rvalue env rv =
+                match rv with
+                (* The closure has no metadata *)
+                | RvRef (p, kind, _) when closure_of p.ty <> None ->
+                    RvRef (self#visit_place env p, kind, Constant mk_unit_const)
+                (* We already replaced the type *)
+                | UnaryOp
+                    ( Cast (CastUnsize (TRef (_, dst, RMut), _, _)),
+                      (Move { ty = TRef (_, src, RMut); _ } as op) )
+                  when closure_of src <> None && closure_of dst <> None ->
+                    Use (self#visit_operand env op, NoRetag)
+                | _ -> super#visit_rvalue env rv
+            end
+          in
+          {
+            callee_body with
+            body = visitor#visit_block () callee_body.body;
+            locals =
+              {
+                callee_body.locals with
+                locals =
+                  List.map
+                    (fun (l : local) ->
+                      { l with local_ty = visitor#visit_ty () l.local_ty })
+                    callee_body.locals.locals;
+              };
+          }
       in
       let ret, params, others =
         match callee_body.locals.locals with
@@ -7538,6 +7765,16 @@ let inline_closure_users (crate : crate) : crate =
                   in
                   removed := rs @ !removed;
                   `Alias p
+              | _ when List.exists (fun (id, _, _, _) -> id = l.index) by_dyn ->
+                  let p, rs =
+                    List.find_map
+                      (fun (id, _, p, rs) ->
+                        if id = l.index then Some (p, rs) else None)
+                      by_dyn
+                    |> Option.get
+                  in
+                  removed := rs @ !removed;
+                  `Borrow p
               | Move ({ kind = PlaceLocal c; _ } as p)
                 when is_mut_closure p.ty && uses c = 2 -> `Alias p
               | Move { kind = PlaceLocal r; ty = TRef (_, ty, RMut) }
@@ -7714,7 +7951,7 @@ let inline_closure_users (crate : crate) : crate =
         | InlineAsm _ -> raise Unsupported
         | _ -> [ visitor#visit_statement () st' ]
       in
-      let block = resolve_calls (update_block 0 callee_body.body) in
+      let block = resolve_calls caller (update_block 0 callee_body.body) in
       let assign =
         List.filter_map
           (fun (_, b) ->
@@ -7771,7 +8008,8 @@ let inline_closure_users (crate : crate) : crate =
               when List.exists
                      (function
                        | Move { ty = TRef (_, ty, RMut); _ } ->
-                           is_mut_closure ty || is_ty_var ty
+                           is_mut_closure ty || is_ty_var ty || is_dyn ty
+                           || is_closure ty
                        | Move { ty; _ } -> is_mut_closure ty
                        | _ -> false)
                      args -> (
