@@ -2106,6 +2106,21 @@ let concrete_symbolic_in_ctx (ctx : eval_ctx) sv_id =
     false
   with Found -> true
 
+(** All the values for which {!concrete_symbolic_in_ctx} is true *)
+let concrete_symbolics_of_ctx (ctx : eval_ctx) : SymbolicValueId.Set.t =
+  let ids = ref SymbolicValueId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
+
+      method! visit_VSymbolic _ sv =
+        ids := SymbolicValueId.Set.add sv.sv_id !ids
+    end
+  in
+  visitor#visit_eval_ctx () ctx;
+  !ids
+
 (** After a mutable iterator gives back an element unchanged except for scalar
     fields, the abstraction for the longer shared lifetime contains both the
     original loan projection and the corresponding return. Only eliminate a
@@ -2589,7 +2604,14 @@ exception FoundAbsId of AbsId.id
 
     This function may raise a [FoundAbsProj] exception. *)
 let find_first_endable_loan_proj_in_abs ?(shared_only = false)
-    (span : Meta.span) (ctx : eval_ctx) (abs : abs) : unit =
+    ?(symbolics : SymbolicValueId.Set.t Lazy.t option) (span : Meta.span)
+    (ctx : eval_ctx) (abs : abs) : unit =
+  (* [symbolics]: {!concrete_symbolics_of_ctx}, if we already computed it *)
+  let is_concrete id =
+    match symbolics with
+    | Some ids -> SymbolicValueId.Set.mem id (Lazy.force ids)
+    | None -> concrete_symbolic_in_ctx ctx id
+  in
   let visitor =
     object
       inherit [_] iter_abs as super
@@ -2607,7 +2629,7 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
                or symbolic values with the same id *)
             let explore_shared = true in
             (* Look for the symbolic values first *)
-            if not (concrete_symbolic_in_ctx ctx proj.proj.sv_id) then begin
+            if not (is_concrete proj.proj.sv_id) then begin
               (* If we got there it means the symbolic value doesn't appear
                    in a concrete value in the context: check if there are
                    borrow projectors *)
@@ -2750,6 +2772,10 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
  fun ctx ->
   let simplify_abs = true in
   let simplify_borrows = true in
+  (* We look at the same context until we end something: compute this once *)
+  let borrowed = lazy (loans_with_shared_reserved_borrows ctx) in
+  let symbolics = lazy (concrete_symbolics_of_ctx ctx) in
+  let is_borrowed (l : loan_id) = BorrowId.Set.mem l (Lazy.force borrowed) in
   (* Small utilities: we do not modify the region abstractions marked as frozen
      (i.e., which should not be ended) - it is usually important that those remain
      the same, for instance when computing fixed points. *)
@@ -2792,7 +2818,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         when (not (AbsId.Set.is_empty abs.parents))
              && is_aignored child.value
              && (not (value_has_loans_or_borrows (Some span) ctx sv.value))
-             && lookup_shared_reserved_borrows l ctx = [] ->
+             && not (is_borrowed l) ->
           changed := true;
           mk_aignored span v.ty None
       | _ -> v
@@ -2827,12 +2853,12 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
                 | VSharedLoan (l, value) -> begin
                     [%ldebug
                       "Found shared loan:\n" ^ loan_content_to_string ctx lc];
-                    match lookup_shared_reserved_borrows l ctx with
-                    | [] ->
+                    match is_borrowed l with
+                    | false ->
                         (* End the loan *)
                         changed := true;
                         self#visit_value end_borrows value.value
-                    | _ -> super#visit_VLoan false lc
+                    | true -> super#visit_VLoan false lc
                   end
                 | _ -> super#visit_VLoan false lc
 
@@ -2898,12 +2924,12 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
               | VSharedLoan (l, value) -> begin
                   [%ldebug
                     "Found shared loan:\n" ^ loan_content_to_string ctx lc];
-                  match lookup_shared_reserved_borrows l ctx with
-                  | [] ->
+                  match is_borrowed l with
+                  | false ->
                       (* End the loan *)
                       changed := true;
                       self#visit_value end_borrows value.value
-                  | _ -> super#visit_VLoan false lc
+                  | true -> super#visit_VLoan false lc
                 end
               | _ -> super#visit_VLoan false lc
           end
@@ -2926,23 +2952,23 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
               (* Check if we can end the loan, but don't dive inside *)
               match lc with
               | VSharedLoan (l, value) -> begin
-                  match lookup_shared_reserved_borrows l ctx with
-                  | [] ->
+                  match is_borrowed l with
+                  | false ->
                       (* End the loan *)
                       changed := true;
                       super#visit_value () value.value
-                  | _ -> super#visit_VLoan () lc
+                  | true -> super#visit_VLoan () lc
                 end
               | _ -> super#visit_VLoan () lc
 
             method! visit_ASharedLoan () pm l sv child =
               [%sanity_check] span (pm = PNone);
-              match lookup_shared_reserved_borrows l ctx with
-              | [] ->
+              match is_borrowed l with
+              | false ->
                   (* End the loan *)
                   changed := true;
                   super#visit_AEndedSharedLoan () sv child
-              | _ -> super#visit_ASharedLoan () pm l sv child
+              | true -> super#visit_ASharedLoan () pm l sv child
           end
         in
         let abs = forget_ended (visitor#visit_abs () abs) in
@@ -2983,7 +3009,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             (* There are remaining loans: we can't end the abstraction *)
             (* Check if we can end some loan projectors (because there doesn't
                remain corresponding borrow projectors in the context) *)
-            find_first_endable_loan_proj_in_abs span ctx abs;
+            find_first_endable_loan_proj_in_abs ~symbolics span ctx abs;
             (* Continue *)
             EAbs abs :: explore_env ctx env)
     | EAbs abs :: env
@@ -2992,7 +3018,8 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         (* The parent is still live, so the abstraction must remain. A
            shared projection with no readers can nevertheless end. *)
         let abs = forget_ended abs in
-        find_first_endable_loan_proj_in_abs ~shared_only:true span ctx abs;
+        find_first_endable_loan_proj_in_abs ~shared_only:true ~symbolics span
+          ctx abs;
         EAbs abs :: explore_env ctx env
     | b :: env -> b :: explore_env ctx env
   in

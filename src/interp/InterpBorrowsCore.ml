@@ -1027,6 +1027,23 @@ let lookup_shared_reserved_borrows (l : loan_id) (ctx : eval_ctx) :
   obj#visit_eval_ctx () ctx;
   List.rev !borrows
 
+(** The loans for which {!lookup_shared_reserved_borrows} finds something *)
+let loans_with_shared_reserved_borrows (ctx : eval_ctx) : BorrowId.Set.t =
+  let loans = ref BorrowId.Set.empty in
+  let add l = loans := BorrowId.Set.add l !loans in
+  let obj =
+    object
+      inherit [_] iter_eval_ctx
+      method! visit_ty _ _ = ()
+      method! visit_VSharedBorrow _ l _ = add l
+      method! visit_VReservedMutBorrow _ l _ = add l
+      method! visit_ASharedBorrow _ _ l _ = add l
+      method! visit_AsbBorrow _ l _ = add l
+    end
+  in
+  obj#visit_eval_ctx () ctx;
+  !loans
+
 (** Update a borrow content.
 
     The borrow is referred to by a borrow id.

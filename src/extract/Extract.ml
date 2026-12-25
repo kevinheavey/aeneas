@@ -907,6 +907,46 @@ let extract_texpr_errors (fmt : F.formatter) =
   | Lean -> F.pp_print_string fmt "sorry"
   | HOL4 -> F.pp_print_string fmt "(* ERROR: could not generate the code *)"
 
+(** A switch with the results [(true, fun x => ..)] and [(n < m, fun x => ..)]:
+    Lean elaborates the functions last. Until then it doesn't know the type of
+    the pairs. If a comparison isn't in the first of them, its type stays open,
+    and a later [if] can't decide it.
+
+    [types]: the types of the components *)
+let compares_after_function (span : Meta.span) (types : ty list) (e : texpr) :
+    bool =
+  let rec results (e : texpr) : texpr list =
+    match e.e with
+    | Let (_, _, _, e) | Meta (_, e) -> results e
+    | Switch (_, If (e0, e1)) -> results e0 @ results e1
+    | Switch (_, Match branches) ->
+        List.concat_map (fun (b : match_branch) -> results b.branch) branches
+    | _ -> Option.to_list (opt_destruct_ret e)
+  in
+  let compares (e : texpr) =
+    match opt_destruct_tuple_texpr span e with
+    | Some fields ->
+        List.exists
+          (fun (e : texpr) ->
+            e.ty = TLiteral TBool
+            &&
+            match fst (destruct_apps e) with
+            | { e = Qualif { id = FunOrOp (Binop _); _ }; _ } -> true
+            | _ -> false)
+          fields
+    | None -> false
+  in
+  List.mem (TLiteral TBool) types
+  && List.exists
+       (function
+         | TArrow _ -> true
+         | _ -> false)
+       types
+  &&
+  match results e with
+  | _ :: later -> List.exists compares later
+  | [] -> false
+
 (** - [inside_do]: [true] if we are inside a do block. In Lean, controls whether
       we can print let-bindings or if we need to insert a [do] first. *)
 let rec extract_texpr (span : Meta.span) (ctx : extraction_ctx)
@@ -1833,7 +1873,8 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
            result *)
         let with_type =
           match (backend (), lv.ty, lv.pat, re.e) with
-          | Lean, TAdt (TTuple, _), PAdt _, Switch _ -> not monadic
+          | Lean, TAdt (TTuple, { types; _ }), PAdt _, Switch _ ->
+              (not monadic) || compares_after_function span types re
           | _ -> false
         in
         if with_type then F.pp_print_string fmt "(";
@@ -1841,7 +1882,8 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
         if with_type then (
           F.pp_print_string fmt " :";
           F.pp_print_space fmt ();
-          extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false lv.ty;
+          extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false
+            (if monadic then mk_result_ty lv.ty else lv.ty);
           F.pp_print_string fmt ")");
         F.pp_close_box fmt ();
         (ctx, end_let)

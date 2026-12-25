@@ -32,6 +32,13 @@ pub fn flip<'a>(x: &'a mut [u64], y: &'a mut [u64], c: bool) -> (&'a mut [u64], 
 }
 pub fn each<F: FnMut(usize)>(n: usize, mut f: F) { for i in 0..n { f(i); } }
 pub fn each_item<F: FnMut(&mut u64)>(s: &mut [u64], mut f: F) { for x in s { f(x); } }
+fn both(x: &mut u64, y: &mut u64, f: impl Fn(&mut u64, &mut u64)) { f(x, y); f(y, x); }
+fn answer(x: &mut u64, f: impl Fn(&mut u64) -> (u64, u64)) -> u64 { let (a, b) = f(x); u64::wrapping_add(a, u64::wrapping_mul(b, 3)) }
+fn on_rows(s: &mut [u64], t: &[u64], f: impl Fn(&mut [u64], &[u64])) { f(s, t); f(s, &t[1..]); }
+fn cross(x: &mut u64, y: &mut u64) { *x = u64::wrapping_add(u64::wrapping_mul(*x, 3), *y); *y ^= 1; }
+fn bump(x: &mut u64) -> (u64, u64) { let old = *x; *x ^= 5; (old, 2) }
+fn shift(s: &mut [u64], t: &[u64]) { s[1] = u64::wrapping_mul(s[0], 5); s[0] = t[0]; }
+fn mix(s: &mut [u64], t: &[u64]) { s[2] ^= t[1]; s[3] = u64::wrapping_add(s[3], t[0]); }
 pub fn until<F: FnMut(u64) -> Result<(), u64>>(s: &[u64], mut f: F) -> Result<(), u64> { for &x in s { f(x)?; } Ok(()) }
 pub fn row<'a>(t: &'a mut [&mut [u64]], i: usize) -> &'a mut [u64] { t[i] }
 pub trait Rows { fn set(&mut self, i: usize, j: usize, v: u64); }
@@ -117,6 +124,14 @@ class Generator:
 
     def cond(self, c):
         r = self.rng
+        if self.iterators and r.random() < 0.1:
+            # Many exits lead to the same code
+            parts = [f"({self.test(c)} {r.choice(['&&', '||'])} {self.test(c)})" for _ in range(r.randint(3, 6))]
+            return parts[0] + "".join(f" {r.choice(['&&', '||'])} {part}" for part in parts[1:]).replace(" && ", " && !", 1)
+        return self.test(c)
+
+    def test(self, c):
+        r = self.rng
         return f"{self.expr(c, 1)} & {r.choice([1, 3, 7])} {r.choice(['==', '!=', '<'])} {r.randint(1, 3)}"
 
     def write(self, c):
@@ -156,7 +171,7 @@ class Generator:
             if c["s"] and "s.rows" in c["tables"] and "s.inner.xs" in c["slices"]:
                 kinds += ["method", "method", "method_row"]
         if self.iterators and depth < 3 and c["slices"]:
-            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value", "search", "lazy"] * 2
+            kinds += ["chunks", "zip_nested", "zip_nested", "collect", "callback", "callback", "option", "option", "try_each", "value", "search", "lazy", "update", "update"] * 2
         if c["loop"]:
             kinds += ["leave"] * 2
         if depth > 0:
@@ -275,6 +290,21 @@ class Generator:
                 return self.nest("", [f"let {y} = until(&{one}[..], |{x}| {{", f"    {stop}",
                                       *[f"    {self.write(less)}" for _ in range(r.randint(1, 2))], "    Ok(())", "});",
                                       f"if let Err(e) = {y} {{ {r.choice(c['nums'])} = e; }}"])
+            case "update":
+                # The function that gets the callback has to give back what it writes to its arguments
+                less = self.scope(c, slices=both, loop=False)
+                num = r.choice(c["nums"])
+                shape = r.choice(["both", "on_rows"] if other else ["answer"]) if r.random() < 0.7 else "answer"
+                if shape == "answer":
+                    given = r.choice(["bump", f"|{x}| {{ *{x} = {self.expr(self.scope(less, refs=refs + [x]))}; ({self.expr(less)}, *{x}) }}"])
+                    return self.nest("", [f"let {y} = answer(&mut {one}[{self.index(c)}], {given});", f"{num} = {y};"])
+                if shape == "both":
+                    inner = self.scope(less, refs=refs + [x, y])
+                    given = r.choice(["cross", f"|{x}, {y}| {{ *{x} = {self.expr(inner)}; *{y} = {self.expr(inner)}; }}"])
+                    return [f"both(&mut {one}[{self.index(c)}], &mut {other}[{self.index(c)}], {given});"]
+                inner = self.scope(less, slices=[x], refs=[], tables=[], s=False)
+                given = r.choice(["shift", "mix", f"|{x}, {y}| {{ {x}[{self.index(c)}] = {self.expr(inner)}; {x}[{r.randint(0, 3)}] = {y}[{r.randint(0, 2)}]; }}"])
+                return [f"on_rows({arg(one)}, &{other}[..], {given});"]
             case "try_each":
                 # Nor can this one, but its loops can leave it
                 less = self.scope(c, slices=rest, refs=refs + [x], loop=False)
