@@ -568,6 +568,18 @@ let eval_function_call_symbolic_inst (span : Meta.span) (func : fn_ptr)
           | TraitImpl _ -> false
           | _ -> true);*)
       let trait_decl = ctx_lookup_trait_decl span ctx trait_decl_ref.id in
+      (* The definition of the trait must say what the callback leaves behind
+         the borrows it receives. Otherwise the translation would use another
+         value: the second component of the result of [Fn(&mut A) -> (B, A)]
+         has the type of the updated argument. *)
+      (match (trait_ref.kind, trait_decl_ref.generics.types) with
+      | TraitImpl _, _ -> ()
+      | _, _ :: args ->
+          [%cassert] span
+            (not (PrePasses.is_lossy_callback ctx.crate trait_decl_ref.id args))
+            "Unimplemented: call of a callback which writes to its arguments, \
+             in a function which we can't inline into its callers"
+      | _ -> ());
       let meth =
         ([%silent_unwrap] span (lookup_trait_decl_method trait_decl method_id))
           .item_binder_value

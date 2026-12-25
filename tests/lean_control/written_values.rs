@@ -999,4 +999,62 @@ pub mod flat {
             v.push(sum);
         }
     }
+
+    /// What the callbacks write to each of their arguments
+    pub fn callbacks_with_mut_args(v: &mut Vec<u64>) {
+        struct Region<'a> {
+            rows: &'a mut [u64],
+            start: usize,
+        }
+        fn shift(x: &mut u64, y: &mut u64) {
+            *x = *x * 10 + *y;
+            *y += 1;
+        }
+        fn copy(to: &mut [u64], from: &[u64]) {
+            to[1] = to[0];
+            to[0] = from[0];
+        }
+        fn both(x: &mut u64, y: &mut u64, f: impl Fn(&mut u64, &mut u64)) {
+            f(x, y);
+            f(y, x);
+        }
+        fn on_rows(rows: &mut [u64], from: &[u64], f: impl Fn(&mut [u64], &[u64])) {
+            f(rows, from);
+            f(rows, &from[1..]);
+        }
+        fn pair(x: &mut u64, f: impl Fn(&mut u64) -> (u64, u64)) -> u64 {
+            let (a, b) = f(x);
+            a * 10 + b
+        }
+        fn fill<'a>(region: Region<'a>, f: impl FnOnce(Region<'a>) -> Region<'a>) -> usize {
+            let region = f(region);
+            region.rows[0] += 7;
+            region.start
+        }
+        let mut x = 1;
+        let mut y = 2;
+        both(&mut x, &mut y, shift);
+        both(&mut x, &mut y, |a, b| {
+            *a += 3;
+            core::mem::swap(a, b)
+        });
+        let mut rows = [4, 5];
+        on_rows(&mut rows, &[8, 9], copy);
+        let mut z = 3;
+        let p = pair(&mut z, |a| {
+            *a = 6;
+            (1, 2)
+        });
+        let start = fill(Region { rows: &mut rows, start: 1 }, |region| {
+            region.rows[region.start] = 30;
+            Region { rows: region.rows, start: 0 }
+        });
+        v.push(x);
+        v.push(y);
+        v.push(rows[0]);
+        v.push(rows[1]);
+        v.push(z);
+        v.push(p);
+        v.push(start as u64);
+    }
 }

@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/lost_callback_updates.llbc
+[[91mError[39m] Unimplemented: call of a callback which writes to its arguments, in a function which we can't inline into its callers
+Source: 'tests/src/lost_callback_updates.rs', lines 10:4-10:8
+Compiler source: interp/InterpStatements.ml, line 578
+

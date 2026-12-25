@@ -1749,6 +1749,24 @@ let ctx_compute_trait_decl_name (ctx : extraction_ctx) (trait_decl : trait_decl)
   in
   ctx_compute_type_name trait_decl.item_meta ctx llbc_name
 
+(** Charon implements [Fn], etc. for the type of each function that is used as a
+    value. We don't put the function in the name of the implementation, only the
+    trait and its arguments. Is there another function with the same ones? *)
+let is_ambiguous_fn_item_impl (ctx : extraction_ctx) (impl : LlbcAst.trait_impl) :
+    bool =
+  let key (impl : LlbcAst.trait_impl) =
+    match impl.impl_trait.generics.types with
+    | TFnDef _ :: args ->
+        Some (impl.impl_trait.id, List.map TypesUtils.ty_erase_regions args)
+    | _ -> None
+  in
+  let k = key impl in
+  k <> None
+  && List.exists
+       (fun (impl' : LlbcAst.trait_impl) ->
+         impl'.def_id <> impl.def_id && key impl' = k)
+       (Charon.GAstUtils.TraitImpls.values ctx.crate.trait_impls)
+
 let ctx_compute_trait_impl_name_raw (ctx : extraction_ctx)
     (trait_impl_id : trait_impl_id) : string =
   let trait_impl =
@@ -1856,6 +1874,15 @@ let ctx_compute_trait_impl_name_raw (ctx : extraction_ctx)
                       name_with_generics_to_simple_name ctx.trans_ctx name
                         params generics
                       |> flatten_name)
+              | TFnDef { binder_value = { kind = Fun id; _ }; _ }
+                when is_ambiguous_fn_item_impl ctx trait_impl ->
+                  let decl =
+                    [%unwrap_with_span] span
+                      (Charon.GAstUtils.FunDecls.find_opt id ctx.crate.fun_decls)
+                      "Missing function declaration"
+                  in
+                  ctx_compute_simple_name decl.item_meta ctx decl.item_meta.name
+                  |> flatten_name
               | _ ->
                   let name =
                     NameMatcher.ty_to_pattern nm_ctx

@@ -8581,6 +8581,172 @@ let mentions_mut_borrow (ty : ty) : bool =
     false
   with Found -> true
 
+(** The same, looking also into the fields of structures and enumerations:
+    [Rows<'a>] holds a mutable borrow if its declaration has one. *)
+let holds_mut_borrow (crate : crate) (ty : ty) : bool =
+  let exception Found in
+  let visited = ref TypeDeclId.TreeSet.empty in
+  let visitor =
+    object (self)
+      inherit [_] iter_ty as super
+
+      method! visit_TRef env r ty kind =
+        if kind = RMut then raise Found;
+        super#visit_TRef env r ty kind
+
+      method! visit_TAdt env r =
+        super#visit_TAdt env r;
+        if not (TypeDeclId.TreeSet.mem r.id !visited) then (
+          visited := TypeDeclId.TreeSet.add r.id !visited;
+          match TypeDecls.find_opt r.id crate.type_decls with
+          | Some { kind = Struct fields; _ } ->
+              List.iter (fun (f : field) -> self#visit_ty env f.field_ty) fields
+          | Some { kind = Enum variants; _ } ->
+              List.iter
+                (fun (v : variant) ->
+                  List.iter
+                    (fun (f : field) -> self#visit_ty env f.field_ty)
+                    v.fields)
+                variants
+          | _ -> ())
+    end
+  in
+  try
+    visitor#visit_ty () ty;
+    false
+  with Found -> true
+
+(** What a callback leaves behind the mutable borrows that it receives must go
+    back to its caller. Can the Lean structure for its trait express this?
+
+    [FnOnce] can if the only argument is a mutable borrow, or if the arguments
+    are two of them and there is a result (see {!ExtractTypes.updating_fn_once}
+    and {!ExtractTypes.updating_fn_pair}). [FnMut] only can in the second case.
+
+    [args]: the arguments of the trait, after the type of the callback. *)
+let callback_gives_updates (crate : crate) (trait : trait_decl_id)
+    (args : ty list) : bool =
+  let is_simple = function
+    | TRef (_, ty, RMut) -> not (holds_mut_borrow crate ty)
+    | _ -> false
+  in
+  let has_result =
+    match args with
+    | [ _; output ] -> output <> mk_unit_ty
+    | _ -> true
+  in
+  match (TraitDecls.find_opt trait crate.trait_decls, args) with
+  | Some d, TAdt { builtin = Some TTuple; generics = { types; _ }; _ } :: _
+    -> (
+      match (d.item_meta.lang_item, types) with
+      | Some RustcLangItemFnOnce, [ TRef (_, _, RMut) ] -> true
+      | Some (RustcLangItemFnOnce | RustcLangItemFnMut), [ ty0; ty1 ] ->
+          is_simple ty0 && is_simple ty1 && has_result
+      | _ -> false)
+  | _ -> false
+
+(** Is [trait] one of [FnOnce], [FnMut] and [Fn], for a callback that can write
+    to its arguments, without giving back what it wrote? *)
+let is_lossy_callback (crate : crate) (trait : trait_decl_id) (args : ty list) :
+    bool =
+  (match TraitDecls.find_opt trait crate.trait_decls with
+    | Some d -> (
+        match d.item_meta.lang_item with
+        | Some (RustcLangItemFnOnce | RustcLangItemFnMut | RustcLangItemFn) ->
+            true
+        | _ -> false)
+    | None -> false)
+  && List.exists (holds_mut_borrow crate) args
+  && not (callback_gives_updates crate trait args)
+
+(** Leave out the implementations of [FnOnce], [FnMut] and [Fn] that nothing
+    uses, if their Lean structures can't give back what the callback writes to
+    its arguments (see {!callback_gives_updates}): Lean rejects them.
+
+    Charon generates them for each closure and for each function which is used
+    as a value. We only remove them from the list of the declarations that we
+    translate, because their methods are named after them. *)
+let skip_unused_callback_impls (crate : crate) : crate =
+  let is_callback (ty : ty) =
+    match ty with
+    | TFnDef _ -> true
+    | TAdt r -> (
+        match TypeDecls.find_opt r.id crate.type_decls with
+        | Some { src = ClosureType _; _ } -> true
+        | _ -> false)
+    | _ -> false
+  in
+  let candidates =
+    TraitImpls.values crate.trait_impls
+    |> List.filter (fun (d : trait_impl) ->
+           match d.impl_trait.generics.types with
+           | self :: args ->
+               is_callback self
+               && is_lossy_callback crate d.impl_trait.id args
+           | [] -> false)
+  in
+  (* The implementations that an item uses. The source of a method and the one
+     of the type of a closure mention implementations without using them. *)
+  let uses = ref [] in
+  let visitor =
+    object
+      inherit [_] iter_crate
+      method! visit_fun_source _ _ = ()
+      method! visit_ClosureType _ _ = ()
+      method! visit_trait_impl_id _ id = uses := id :: !uses
+    end
+  in
+  let used_by visit =
+    uses := [];
+    visit ();
+    TraitImplId.TreeSet.of_list !uses
+  in
+  let by_others =
+    used_by (fun () ->
+        FunDecls.iter (fun _ d -> visitor#visit_fun_decl () d) crate.fun_decls;
+        TypeDecls.iter (fun _ d -> visitor#visit_type_decl () d) crate.type_decls;
+        TraitDecls.iter
+          (fun _ d -> visitor#visit_trait_decl () d)
+          crate.trait_decls;
+        GlobalDecls.iter
+          (fun _ d -> visitor#visit_global_decl () d)
+          crate.global_decls)
+  in
+  let by_impls =
+    TraitImpls.values crate.trait_impls
+    |> List.map (fun (d : trait_impl) ->
+           ( d.def_id,
+             TraitImplId.TreeSet.remove d.def_id
+               (used_by (fun () -> visitor#visit_trait_impl () d)) ))
+  in
+  (* An implementation of [Fn] uses the one of [FnMut]: repeat until we don't
+     make any progress *)
+  let rec skip (skipped : TraitImplId.TreeSet.t) =
+    let is_unused (d : trait_impl) =
+      (not (TraitImplId.TreeSet.mem d.def_id skipped))
+      && (not (TraitImplId.TreeSet.mem d.def_id by_others))
+      && not
+           (List.exists
+              (fun (id, used) ->
+                (not (TraitImplId.TreeSet.mem id skipped))
+                && TraitImplId.TreeSet.mem d.def_id used)
+              by_impls)
+    in
+    match List.find_opt is_unused candidates with
+    | Some d -> skip (TraitImplId.TreeSet.add d.def_id skipped)
+    | None -> skipped
+  in
+  let skipped = skip TraitImplId.TreeSet.empty in
+  if TraitImplId.TreeSet.is_empty skipped then crate
+  else
+    let impls = crate.trait_impls in
+    let crate =
+      remove_items crate (function
+        | IdTraitImpl id -> TraitImplId.TreeSet.mem id skipped
+        | _ -> false)
+    in
+    { crate with trait_impls = impls }
+
 (** Inline some calls which receive a closure that captures mutable borrows:
 
     {[
@@ -8622,7 +8788,9 @@ let mentions_mut_borrow (ty : ty) : bool =
     - the closure belongs to a generic function and captured one of its
       parameters, which is itself a closure
     - the function passes mutable borrows to the closure, whatever the closure
-      captured: the translated trait does not return what it leaves in them
+      captured, and the translated trait does not return what it leaves in them
+      (see {!callback_gives_updates}). We also do this for a function that is
+      given as a value, like [each(xs, clear)].
     - it is in a loop which would have to carry the closure
 
     We do not inline functions without a body, nor recursive functions. *)
@@ -8681,6 +8849,11 @@ let inline_closure_users (crate : crate) : crate =
     | _ -> false
   in
   let is_closure (ty : ty) : bool = captured_tys ty <> None in
+  let is_callback (ty : ty) : bool =
+    match ty with
+    | TFnDef _ -> true
+    | _ -> is_closure ty
+  in
   (* Did a closure of a generic function capture a closure that the function
      received? {!NestedClosures.copy_captured_closures} can't handle it, because
      it only knows a type variable. *)
@@ -8718,18 +8891,14 @@ let inline_closure_users (crate : crate) : crate =
            | _ -> false)
          d.generics.trait_clauses
   in
-  (* The same for a closure which the function can call several times. The trait
-     [FnOnce] returns what the closure leaves in its arguments, but [FnMut]
-     doesn't. *)
-  let has_repeated_mut_callback (d : fun_decl) =
+  (* The same if the trait can't return what the closure leaves in its
+     arguments *)
+  let has_lossy_callback (d : fun_decl) =
     List.exists
       (fun (c : trait_param) ->
         let c = c.trait.binder_value in
         match c.generics.types with
-        | TVar _ :: args when List.exists mentions_mut_borrow args -> (
-            match TraitDecls.find_opt c.id crate.trait_decls with
-            | Some d -> d.item_meta.lang_item <> Some RustcLangItemFnOnce
-            | None -> false)
+        | TVar _ :: args -> is_lossy_callback crate c.id args
         | _ -> false)
       d.generics.trait_clauses
   in
@@ -8790,7 +8959,8 @@ let inline_closure_users (crate : crate) : crate =
         when match generics.types with
              | ty :: args ->
                  is_mut_closure ty
-                 || (is_closure ty && List.exists mentions_mut_borrow args)
+                 || is_callback ty
+                    && List.exists (holds_mut_borrow crate) args
              | [] -> false -> (
           match TraitImpls.find_opt r.id crate.trait_impls with
           | None -> f
@@ -9106,7 +9276,7 @@ let inline_closure_users (crate : crate) : crate =
                (fun op (l : local) ->
                  match op with
                  | Move { ty = TRef (_, ty, RMut); kind = PlaceLocal r } ->
-                     (is_closure ty && has_repeated_mut_callback callee)
+                     (is_closure ty && has_lossy_callback callee)
                      || is_mut_closure ty
                         && (has_mut_callback callee
                            || in_loop
@@ -9115,12 +9285,14 @@ let inline_closure_users (crate : crate) : crate =
                               | Some ({ kind = PlaceLocal c; _ }, _) ->
                                   not (is_created before c)
                               | _ -> false)
+                 | Constant { ty = TFnDef _; _ } -> has_lossy_callback callee
+                 | Copy ({ ty; _ }, _) -> is_callback ty && has_lossy_callback callee
                  | Move { ty; _ } ->
-                     (is_closure ty && has_repeated_mut_callback callee)
+                     (is_callback ty && has_lossy_callback callee)
                      || is_mut_closure ty
                         && (has_mut_callback callee || captured_param ty
                            || not (List.mem_assoc l.index only_called))
-                 | _ -> false)
+                 | Constant _ | Read _ -> false)
                args params);
         if by_borrow = [] then f.generics
         else { f.generics with types; trait_refs }
@@ -9453,8 +9625,9 @@ let inline_closure_users (crate : crate) : crate =
                        | Move { ty = TRef (_, ty, RMut); _ } ->
                            is_mut_closure ty || is_ty_var ty || is_dyn ty
                            || is_closure ty
-                       | Move { ty; _ } -> is_closure ty
-                       | _ -> false)
+                       | Move { ty; _ } | Copy ({ ty; _ }, _) -> is_callback ty
+                       | Constant { ty; _ } -> is_callback ty
+                       | Read _ -> false)
                      args -> (
                 let saved = (!num_regions, !num_locals, !extra, !unused) in
                 try
@@ -9517,7 +9690,8 @@ let inline_closure_users (crate : crate) : crate =
       match FunDecls.find_opt id crate.fun_decls with
       | Some d ->
           ((not d.item_meta.started_from)
-          || ((not d.item_meta.attr_info.public) && has_mut_callback d))
+          || (not d.item_meta.attr_info.public)
+             && (has_mut_callback d || has_lossy_callback d))
           && not (is_item_used crate (fun id' -> id' = IdFun id))
       | None -> false
     in
@@ -12415,6 +12589,7 @@ let apply_passes (crate : crate) : crate =
   let crate = remove_unused_try_trait crate in
   let crate = inline_closure_users crate in
   let crate = inline_closure_calls crate in
+  let crate = skip_unused_callback_impls crate in
   let crate = split_iterators crate in
   let crate =
     if !Config.opt_backend = Some Lean then recover_slice_patterns crate
