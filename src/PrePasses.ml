@@ -8067,6 +8067,35 @@ let recover_reborrowed_operands (f : fun_decl) : fun_decl =
     returns some value: see {!inline_closures} *)
 type search = Try | Any | All | Find | FindMap | Position
 
+(** Do these arguments mention a region which no binder in them binds? The
+    arguments in a function's body don't, if they are well-formed. *)
+let has_unbound_region (generics : generic_args) : bool =
+  let exception Found in
+  let visitor =
+    object
+      inherit [_] iter_statement
+
+      (* The environment: how many regions each binder around us binds *)
+      method! visit_binder visit env x =
+        visit (List.length x.binder_params.regions :: env) x.binder_value
+
+      method! visit_region_binder visit env x =
+        visit (List.length x.binder_regions :: env) x.binder_value
+
+      method! visit_RVar env var =
+        match var with
+        | Bound (depth, id) -> (
+            match List.nth_opt env depth with
+            | Some n when RegionId.to_int id < n -> ()
+            | _ -> raise Found)
+        | Free _ -> ()
+    end
+  in
+  try
+    visitor#visit_generic_args [] generics;
+    false
+  with Found -> true
+
 (** Replace the calls to [Iterator::for_each] with loops.
 
     {[
@@ -8393,14 +8422,15 @@ let inline_closures (crate : crate) : crate =
                         Charon.Substitute.make_subst_from_generics d.generics
                           f.generics Self
                       in
-                      Some
-                        (of_impl
-                           {
-                             impl_ref with
-                             generics =
-                               Charon.Substitute.generic_args_substitute subst
-                                 impl_ref.generics;
-                           })
+                      let generics =
+                        Charon.Substitute.generic_args_substitute subst
+                          impl_ref.generics
+                      in
+                      (* Charon's library shifts too many regions if the
+                         proof of a clause itself contains a binder, as in
+                         [for<'a> Fn(&'a [u8])] *)
+                      if has_unbound_region generics then None
+                      else Some (of_impl { impl_ref with generics })
                   | Some { src = TraitDefaultFun (trait_ref, id); _ }
                     when trait_ref.id = iterator.def_id && is_method name id ->
                       let tr =
