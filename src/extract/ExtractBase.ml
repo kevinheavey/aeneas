@@ -759,12 +759,13 @@ let id_to_string (span : Meta.span option) (id : id) (ctx : extraction_ctx) :
       in
       trait_decl_id_to_string trait_decl_id ^ ", method name: " ^ method_name
 
-let lean_keywords_set : StringSet.t Lazy.t =
-  lazy (StringSet.of_list LeanKeywords.lean_keywords)
+(* Not lazy, because several domains can use it at once. *)
+let lean_keywords_set : StringSet.t =
+  StringSet.of_list LeanKeywords.lean_keywords
 
 (** [true] if [s] is a Lean keyword. These need to be escaped with [«...»]. *)
 let is_lean_keyword (s : string) : bool =
-  StringSet.mem s (Lazy.force lean_keywords_set)
+  StringSet.mem s lean_keywords_set
 
 (** [true] if [s] is a name escaped with French quotes ([«...»]). *)
 let is_quoted_name (s : string) : bool =

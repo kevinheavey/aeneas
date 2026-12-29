@@ -44,7 +44,9 @@ let keeping_functions : string list =
     "core::option::{core::option::Option<@T>}::as_deref_mut";
   ]
 
-let patterns = lazy (List.map NameMatcher.parse_pattern keeping_functions)
+(* Not lazy: functions are translated in parallel, and two domains which force
+   the same lazy value at once raise [CamlinternalLazy.Undefined]. *)
+let patterns = List.map NameMatcher.parse_pattern keeping_functions
 
 (** The regions are erased inside of the functions, but the analysis of the
     types needs some. We don't distinguish them. *)
@@ -162,7 +164,7 @@ let rec keeps_borrows (crate : crate) (infos : TypesAnalysis.type_infos)
                            (fun pattern ->
                              ExtractName.match_name crate pattern
                                d.item_meta.name)
-                           (Lazy.force patterns)
+                           patterns
                      | None -> false
                    in
                    if not (known || keeps_borrows crate infos visited id) then
