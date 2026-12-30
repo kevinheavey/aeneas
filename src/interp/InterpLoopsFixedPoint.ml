@@ -82,7 +82,7 @@ let remove_empty_abs (fixed_aids : AbsId.Set.t) (ctx : eval_ctx) : eval_ctx =
 (* TODO: remove the output ids_sets *)
 let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
     (loop_id : LoopId.id) (eval_loop_body : stl_cm_fun) (ctx0 : eval_ctx) :
-    eval_ctx * ids_sets =
+    eval_ctx * eval_ctx list * ids_sets =
   (* Introduce "reborrows" for the shared values in the abstractions, so that
      the shared values in the fixed abstractions never get modified (technically,
      they are immutable, but in practice we can introduce more shared loans, or
@@ -188,7 +188,8 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
   let max_num_iter = Config.loop_fixed_point_max_num_iters in
   (* Keep a trace of the subsequent contexts we computed *)
   let joined_ctxs = ref [ ctx ] in
-  let rec compute_fixed_point (ctx : eval_ctx) (i0 : int) (i : int) : eval_ctx =
+  let rec compute_fixed_point (ctx : eval_ctx) (i0 : int) (i : int) :
+      eval_ctx * eval_ctx list =
     if i = 0 then (
       [%ltrace
         "Joined contexts:\n"
@@ -255,12 +256,23 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
         ^ "\n"];
 
       (* Check if we reached a fixed point: if not, iterate *)
-      if equiv_ctxs i ctx ctx1 then ctx1
+      if equiv_ctxs i ctx ctx1 then
+        (* We evaluated the body from [ctx]: if we return this context instead of
+           [ctx1], we already have the contexts at the breaks *)
+        let keep_break_ctx (ctx, res) =
+          match res with
+          | Break i ->
+              (* We don't support breaks to outer loops *)
+              [%cassert] span (i = 0) "Breaks to outer loops not supported yet";
+              Some ctx
+          | _ -> None
+        in
+        (ctx, List.filter_map keep_break_ctx ctx_resl)
       else (
         joined_ctxs := ctx1 :: !joined_ctxs;
         compute_fixed_point ctx1 i0 (i - 1))
   in
-  let fp = compute_fixed_point ctx max_num_iter max_num_iter in
+  let fp, break_ctxs = compute_fixed_point ctx max_num_iter max_num_iter in
 
   [%ltrace
     "- fixed point:\n" ^ eval_ctx_to_string ~span:(Some span) ~filter:false fp];
@@ -268,13 +280,14 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
   (* Update the region abstractions to introduce continuation expressions, etc. *)
   update_fixed_ids [ fp ];
   let fp = remove_empty_abs !fixed_ids.aids fp in
+  let break_ctxs = List.map (remove_empty_abs !fixed_ids.aids) break_ctxs in
   let fp = loop_abs_reorder_and_add_info span !fixed_ids fp in
 
   [%ltrace
     "- fixed point:\n" ^ eval_ctx_to_string ~span:(Some span) ~filter:false fp];
 
   (* Return *)
-  (fp, !fixed_ids)
+  (fp, break_ctxs, !fixed_ids)
 
 (** Give new ids to everything which was introduced since a given context, as if
     we evaluated the same statements again *)
@@ -371,7 +384,7 @@ type break_ctx =
   | Multiple of (eval_ctx * abs list)  (** We joined multiple break contexts *)
 
 let compute_loop_break_context (config : config) (span : Meta.span)
-    (loop_id : LoopId.id) (eval_loop_body : stl_cm_fun) (fp_ctx : eval_ctx)
+    (loop_id : LoopId.id) (break_ctxs : eval_ctx list) (fp_ctx : eval_ctx)
     (fixed_aids : AbsId.Set.t) (fixed_dids : DummyVarId.Set.t) : break_ctx =
   [%ltrace
     "Initial fixed-point context:\n"
@@ -401,24 +414,6 @@ let compute_loop_break_context (config : config) (span : Meta.span)
      leading to a unification issue. In order to address the issue, we add a copy
      of every context with fresh ids: joining all the resulting break contexts
      then introduces all the necessary abstractions. *)
-  let eval_break_ctxs () =
-    (* Evaluate the loop body to register the different contexts at a break. *)
-    let ctx_resl, _ = eval_for_context (fun () -> eval_loop_body fp_ctx) in
-    let keep_break_ctx (ctx, res) : eval_ctx option =
-      [%ltrace "register_break_ctx"];
-      match res with
-      | Return | Panic | Continue _ -> None
-      | Unit ->
-          (* See the comment in {!eval_loop} *)
-          [%craise] span "Unreachable"
-      | Break i ->
-          (* We don't support breaks to outer loops *)
-          [%cassert] span (i = 0) "Breaks to outer loops not supported yet";
-          Some ctx
-    in
-    List.filter_map keep_break_ctx ctx_resl
-  in
-  let break_ctxs = eval_break_ctxs () in
 
   [%ltrace
     "about to join the contexts at the breaks:\n"

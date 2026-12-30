@@ -354,7 +354,7 @@ let eval_loop_symbolic (config : config) (span : span)
   let loop_id = ctx.fresh_loop_id () in
 
   (* Compute the fixed point at the loop entrance *)
-  let fp_ctx, fixed_ids =
+  let fp_ctx, break_ctxs, fixed_ids =
     compute_loop_entry_fixed_point config span loop_id eval_loop_body ctx
   in
   (* The fixed point may have destructured abstractions which the loop doesn't
@@ -382,7 +382,7 @@ let eval_loop_symbolic (config : config) (span : span)
   let fixed_aids = InterpJoinCore.compute_fixed_abs_ids ctx fp_ctx in
   let fixed_dids = ctx_get_dummy_var_ids ctx in
   let break_info =
-    compute_loop_break_context config span loop_id eval_loop_body fp_ctx
+    compute_loop_break_context config span loop_id break_ctxs fp_ctx
       fixed_aids fixed_dids
   in
   (* Debug *)

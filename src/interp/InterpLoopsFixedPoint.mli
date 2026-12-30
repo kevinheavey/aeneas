@@ -1,5 +1,4 @@
 open Values
-open Cps
 open Contexts
 open InterpUtils
 
@@ -9,6 +8,7 @@ val evaluating_for_context : unit -> bool
 
 (** Compute a fixed-point for the context at the entry of the loop. We also
     return:
+    - the contexts at the breaks, if we evaluate the body from the fixed point
     - the sets of fixed ids
     - the map from region group id to the corresponding abstraction appearing in
       the fixed point (this is useful to compute the return type of the loop
@@ -29,7 +29,7 @@ val compute_loop_entry_fixed_point :
      is mutually recursive with [eval_statement], but doesn't live in the same module. *)
   Cps.stl_cm_fun ->
   eval_ctx ->
-  eval_ctx * ids_sets
+  eval_ctx * eval_ctx list * ids_sets
 
 type break_ctx =
   | NoBreak  (** The loop doesn't contain any break *)
@@ -42,7 +42,7 @@ val compute_loop_break_context :
   config ->
   Meta.span ->
   LoopId.id ->
-  stl_cm_fun ->
+  eval_ctx list ->
   eval_ctx ->
   AbsId.Set.t ->
   DummyVarId.Set.t ->
