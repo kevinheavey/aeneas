@@ -354,7 +354,7 @@ let eval_loop_symbolic (config : config) (span : span)
   let loop_id = ctx.fresh_loop_id () in
 
   (* Compute the fixed point at the loop entrance *)
-  let fp_ctx, fixed_ids =
+  let fp_ctx, break_ctxs, fixed_ids =
     compute_loop_entry_fixed_point config span loop_id eval_loop_body ctx
   in
   (* The fixed point may have destructured abstractions which the loop doesn't
@@ -382,7 +382,7 @@ let eval_loop_symbolic (config : config) (span : span)
   let fixed_aids = InterpJoinCore.compute_fixed_abs_ids ctx fp_ctx in
   let fixed_dids = ctx_get_dummy_var_ids ctx in
   let break_info =
-    compute_loop_break_context config span loop_id eval_loop_body fp_ctx
+    compute_loop_break_context config span loop_id break_ctxs fp_ctx
       fixed_aids fixed_dids
   in
   (* Debug *)
@@ -453,9 +453,13 @@ let eval_loop_symbolic (config : config) (span : span)
   let break_info', loop_body =
     let fixed_aids = InterpJoinCore.compute_fixed_abs_ids ctx fp_ctx in
     let fixed_dids = ctx_get_dummy_var_ids ctx in
-    eval_loop_symbolic_synthesize_loop_body config span eval_loop_body loop_id
-      fp_ctx input_abs_ids_list fp_input_svalue_ids fixed_aids fixed_dids
-      break_info
+    if evaluating_for_context () && Option.is_some break_info then
+      (* Nobody uses the expression *)
+      (None, SA.Panic)
+    else
+      eval_loop_symbolic_synthesize_loop_body config span eval_loop_body loop_id
+        fp_ctx input_abs_ids_list fp_input_svalue_ids fixed_aids fixed_dids
+        break_info
   in
 
   let break_ctx, break_abs, break_input_svalues =
@@ -546,7 +550,9 @@ let eval_loop (config : config) (span : span) (eval_loop_body : stl_cm_fun) :
              ~with_abs_conts:true ctx)
       in
       let (ctx, res), cc =
-        comp cc (eval_loop_symbolic config span eval_loop_body ctx)
+        comp cc
+          (InterpBorrows.retry_ending_shared_calls (fun () ->
+               eval_loop_symbolic config span eval_loop_body ctx))
       in
       let cf (el : SymbolicAst.expr list) : SymbolicAst.expr =
         match el with

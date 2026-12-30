@@ -22,6 +22,58 @@ let log = L.statements_log
     [eval_switch] *)
 exception Join_failed
 
+(** The switches whose branches we must match with the joined context, even if we
+    only need the contexts (see [eval_switch_with_join_aux]). [None]: all of
+    them. *)
+let switches_to_match_key : Meta.span list option Domain.DLS.key =
+  Domain.DLS.new_key (fun () -> None)
+
+(** Evaluate the body of a function, without matching the branches of a switch
+    with the joined context while we compute the fixed point of a loop: we only
+    need the joined context then. The matches happen when we evaluate the loop
+    from its fixed point. If one of them fails, we join in another way (see
+    [eval_switch]), and the fixed point may be wrong: note the switch, and start
+    again if we can not translate the function. *)
+let skipping_matches (eval : unit -> 'a) : 'a =
+  let with_switches : type b.
+      Meta.span list option -> (unit -> b) -> b * Meta.span list option =
+   fun spans f ->
+    let saved = Domain.DLS.get switches_to_match_key in
+    Domain.DLS.set switches_to_match_key spans;
+    Fun.protect
+      ~finally:(fun () -> Domain.DLS.set switches_to_match_key saved)
+      (fun () ->
+        let x = f () in
+        (x, Domain.DLS.get switches_to_match_key))
+  in
+  let rec eval_with (n : int) (spans : Meta.span list) : 'a =
+    let x, spans' =
+      with_switches (Some spans) (fun () -> Errors.attempt eval)
+    in
+    match (x, spans') with
+    | Some x, _ -> x
+    | None, Some spans'
+      when n > 0 && List.compare_lengths spans' spans > 0 ->
+        eval_with (n - 1) spans'
+    | None, _ -> fst (with_switches None eval)
+  in
+  if !Config.recover_joins then eval () else eval_with 2 []
+
+(** Can we skip the matches of this switch? *)
+let skip_matches (span : Meta.span) : bool =
+  InterpLoopsFixedPoint.evaluating_for_context ()
+  &&
+  match Domain.DLS.get switches_to_match_key with
+  | None -> false
+  | Some spans -> not (List.mem span spans)
+
+(** Remember that a match failed *)
+let match_failed (span : Meta.span) : unit =
+  match Domain.DLS.get switches_to_match_key with
+  | Some spans when not (List.mem span spans) ->
+      Domain.DLS.set switches_to_match_key (Some (span :: spans))
+  | _ -> ()
+
 (** Drop a value at a given place - TODO: factorize this with [assign_to_place]
 *)
 let drop_value (config : config) (span : Meta.span) (p : place) : cm_fun =
@@ -621,15 +673,29 @@ let rec evaluated_global span ctx subst (c : constant_expr) : tvalue =
       { value = VLiteral (constant_expr_as_literal c); ty }
   | _ -> [%craise] span "Unsupported evaluated global constant"
 
-(** Are the borrows in this type all shared and static, and visible in it, as in
-    [[(&'static [u8], u32); 3]]? The fields of a structure don't count. *)
-let rec only_static_shared_refs (ty : ty) : bool =
+(** Are the borrows in this type all shared, for the given regions (usually only
+    ['static]), and visible in it, as in
+    [[(&'static [u8], u32); 3]], or in the arguments of a type, as in
+    [Rows<'static>]? The fields of a structure don't count. *)
+let rec only_shared_refs (ctx : eval_ctx) (regions : region_set) (ty : ty) :
+    bool =
+  let only_shared_refs = only_shared_refs ctx regions in
+  let accepted r = RegionSet.mem r regions in
   match ty with
-  | TRef (RStatic, ty, RShared) | TArray (ty, _, _) | TSlice (ty, _) ->
-      only_static_shared_refs ty
+  | TRef (r, ty, RShared) when accepted r -> only_shared_refs ty
+  | TArray (ty, _, _) | TSlice (ty, _) ->
+      only_shared_refs ty
   | TAdt { builtin = Some TTuple; generics; _ } ->
-      List.for_all only_static_shared_refs generics.types
+      List.for_all only_shared_refs generics.types
+  | TAdt { builtin = None; generics; _ } ->
+      ty_no_regions ty
+      || List.for_all accepted generics.regions
+         && List.for_all only_shared_refs generics.types
+         && not (ty_has_mut_borrows ctx.type_ctx.type_infos ty)
   | ty -> ty_no_regions ty
+
+let only_static_shared_refs (ctx : eval_ctx) (ty : ty) : bool =
+  only_shared_refs ctx (RegionSet.singleton RStatic) ty
 
 (** Helper: introduce a fresh symbolic value for a global.
 
@@ -641,16 +707,40 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
     eval_ctx * tvalue * rty * (SA.expr -> SA.expr) =
   let generics = gref.generics in
   let global = ctx_lookup_global_decl span ctx gref.id in
+  (* The constants of a type with lifetimes have a value for all lifetimes, for
+     instance [const NONE: Rows<'a> = Rows(&[])]. The lifetimes don't change the
+     value, and we only accept shared borrows. We evaluate it for a lifetime which
+     we introduce here: contrary to ['static], we can end it and merge it with
+     others. If the constant is itself a borrow, we use ['static]. *)
+  let lifetime =
+    match global.ty with
+    | TRef _ -> RStatic
+    | ty when ty_no_regions ty -> RStatic
+    | _ -> RVar (Free (ctx.fresh_region_id ()))
+  in
+  let set_lifetime (ty : ty) : ty =
+    let visitor =
+      object
+        inherit [_] map_ty
+
+        method! visit_region _ r =
+          match r with
+          | RVar _ | RErased -> lifetime
+          | _ -> r
+      end
+    in
+    visitor#visit_ty () ty
+  in
   (* The global might itself be a (static) reference - TODO: generalize *)
   match global.ty with
-  | TRef (RStatic, _, RShared) ->
+  | TRef (_, _, RShared) ->
       (* Instantiate the type  *)
       let generics = Subst.generic_args_erase_regions generics in
       let subst =
         [%add_loc] Subst.make_subst_from_generics (Some span) global.generics
           generics Self
       in
-      let ty = Subst.ty_substitute subst global.ty in
+      let ty = Subst.ty_substitute subst global.ty |> set_lifetime in
       (* Decompose *)
       let inner_ty =
         match ty with
@@ -658,7 +748,7 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
         | _ -> [%internal_error] span
       in
       [%cassert] span
-        (ty_no_regions inner_ty || only_static_shared_refs inner_ty)
+        (ty_no_regions inner_ty || only_static_shared_refs ctx inner_ty)
         "Unimplemented";
       (* We introduce a borrow whose corresponding loan is in a region
          abstraction owning the static region, allowing the borrow to live as
@@ -684,15 +774,26 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
       let supported = function
         | ty ->
             ty_no_regions ty
-            || (Option.is_some init && only_static_shared_refs ty)
+            || Option.is_some init
+               && only_shared_refs ctx
+                    (RegionSet.of_list [ RStatic; lifetime ])
+                    ty
       in
-      [%cassert] span (supported global.ty) "Unimplemented";
-      let ty = Subst.ty_substitute subst global.ty in
+      [%cassert] span
+        (supported (set_lifetime global.ty))
+        "Unimplemented";
+      let ty = Subst.ty_substitute subst global.ty |> set_lifetime in
       [%cassert] span (supported ty) "Unimplemented";
       let sval = mk_fresh_symbolic_value span ctx ty in
       (* The value may contain static borrows (hidden in ADTs, for instance
          [struct S(&'static u8)]): we need to project their loans *)
       let ctx = push_static_loans_proj_for_symbolic_value span ctx sval in
+      let ctx =
+        if lifetime = RStatic then ctx
+        else
+          push_static_loans_proj_for_symbolic_value ~region:lifetime span ctx
+            sval
+      in
       let cc =
         match init with
         | Some _ -> S.synthesize_global_eval gref sval
@@ -764,6 +865,40 @@ let own_borrows_of_shared_args (info : symbolic_fun_call_inst) (call : call)
         call_inst_sig =
           { inst_sg with inputs = inst_inputs; output = inst_output };
       }
+
+(** Does an rvalue read the field of a variant, while the value has another
+    variant? For instance, [(x as Err).0] while [x] is [Ok 3].
+
+    The compiler and our passes only read the field of a variant after they
+    checked the variant. But a path can remember the result of such a check in a
+    variable, and we may have forgotten the value of this variable in a join.
+    Then we follow paths which can't happen. It is undefined behavior to read
+    such a field, so we translate the path to a failure. This is right in any
+    case: at worst we can't prove anything about the path. *)
+let reads_other_variant (span : Meta.span) (ctx : eval_ctx) (rvalue : rvalue) : bool =
+  let rec read (p : place) : tvalue option =
+    match p.kind with
+    | PlaceLocal id -> Some (ctx_lookup_var_value span ctx id)
+    | PlaceProjection (p, Field (variant, field)) -> (
+        match read p with
+        | Some { value = VAdt adt; _ } ->
+            (match (variant, adt.variant_id) with
+            | Some v, Some v' when v <> v' -> raise Utils.Found
+            | _ -> ());
+            FieldId.nth_opt adt.fields field
+        | _ -> None)
+    | _ -> None
+  in
+  let visitor =
+    object
+      inherit [_] iter_statement
+      method! visit_place _ p = ignore (read p)
+    end
+  in
+  try
+    visitor#visit_rvalue () rvalue;
+    false
+  with Utils.Found -> true
 
 (** Evaluate a statement. *)
 let rec eval_statement (config : config) (st : statement) : stl_cm_fun =
@@ -850,6 +985,9 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       in
       let ctx, cc = comp cc (assign_to_place config st.span borrow dest ctx) in
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
+  | Assign (_, rvalue)
+    when config.mode = SymbolicMode && reads_other_variant st.span ctx rvalue ->
+      eval_statement_raw config { st with kind = UndefinedBehavior } ctx
   | Assign (p, rvalue) ->
       if
         (* We handle global assignments separately as a specific case. *)
@@ -930,14 +1068,18 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       let (ctx, res), cc = eval_assertion config st.span assertion ctx in
       ([ (ctx, res) ], cc_singleton __FILE__ __LINE__ st.span cc)
   | Call (call, dest, _) -> eval_function_call config st.span call dest ctx
-  | Panic _ | UnwindTerminate _ | UndefinedBehavior ->
+  (* The execution only unwinds after a panic, which we already translated to a
+     failure. The code which does so can be shared, after the labels of the
+     function: {!PrePasses.update_loops} then introduces variables which tell why
+     we left a label, and we also explore some of their values which are not
+     possible. *)
+  | Panic _ | UnwindTerminate _ | UnwindResume | UndefinedBehavior ->
       (* Evaluate to a panic only if the execution is concrete, otherwise we stop
          evaluating there and synthesize a [panic] node in the symbolic AST. *)
       if config.mode = ConcreteMode then
         ([ (ctx, Panic) ], cf_singleton __FILE__ __LINE__ st.span)
       else ([], cf_empty __FILE__ __LINE__ st.span SA.Panic)
   | Return -> ([ (ctx, Return) ], cf_singleton __FILE__ __LINE__ st.span)
-  | UnwindResume -> [%craise] st.span "unwinding is not supported by Aeneas"
   | Break i -> ([ (ctx, Break i) ], cf_singleton __FILE__ __LINE__ st.span)
   | Continue i -> ([ (ctx, Continue i) ], cf_singleton __FILE__ __LINE__ st.span)
   | StorageLive _ | Nop ->
@@ -1225,7 +1367,7 @@ and eval_switch_with_join (config : config) (span : Meta.span) ~(retry : bool)
   else if retry then
     try Errors.with_recoverable_errors join
     with Errors.RFailure -> raise Join_failed
-  else join ()
+  else InterpBorrows.retry_ending_shared_calls join
 
 and eval_switch_with_join_aux (config : config) (span : Meta.span)
     (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)
@@ -1248,7 +1390,11 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
           let ctx = InterpJoin.undo_shared_expansions span ctx0 ctx in
           let ctx =
             if ctx0.relaxed_joins then
+              (* Also forget the abstractions which only hold shared borrows: we
+                 may end some of them when we match one of the branches with the
+                 joined context, but not the others *)
               InterpJoin.undo_shared_copies span ctx0 ctx
+              |> InterpReduceCollapse.drop_useless_shared_borrows
             else InterpJoin.undo_copies_out_of_shared_values span ctx0 ctx
           in
           (ctx, res))
@@ -1289,6 +1435,15 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
     let _, joined_ctx =
       InterpJoin.join_ctxs_list config span ~recoverable:!Config.recover_joins
         ~with_abs_conts:true Join ctx_to_join
+    in
+    let joined_ctx =
+      if ctx0.relaxed_joins then
+        (* This can make other abstractions useless: end them as well, as when
+           we join the contexts *)
+        let ctx = InterpReduceCollapse.drop_useless_shared_borrows joined_ctx in
+        fst
+          (InterpBorrows.simplify_dummy_values_useless_abs config span ctx)
+      else joined_ctx
     in
     [%ldebug "Joined ctx:\n" ^ eval_ctx_to_string joined_ctx];
     let ctx0_aids = env_get_abs_ids ctx0.env in
@@ -1363,13 +1518,20 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
       (* Generate the let expression *)
       cf (SA.Join (ctx, output_values, output_abs))
     in
-    let resl = List.map match_ctx ctxl in
+    let match_ctxs () =
+      try List.map match_ctx ctxl
+      with e ->
+        match_failed span;
+        raise e
+    in
+    let skip = skip_matches span in
+    let resl = if skip then [] else match_ctxs () in
 
     (* We can now call the continuation introduced when branching to group the
        expressions of the branches into a single branching expression (i.e.,
        we group the expressions for the [then] and [else] branches into a single
        [if then else] expression. *)
-    let bound_expr = cf resl in
+    let bound_expr = if skip then SA.Panic else cf resl in
 
     (* Generate the let expression *)
     let cf (el : SA.expr list) : SA.expr =

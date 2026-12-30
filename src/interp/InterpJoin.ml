@@ -135,8 +135,8 @@ let undo_shared_expansions_aux (span : Meta.span) (ctx0 : eval_ctx)
             abs)
   in
   let ctx' = ctx_map_abs restore ctx in
-  let ids, _ = compute_ctx_ids ctx' in
-  let ids0, _ = compute_ctx_ids ctx0 in
+  let ids, _ = compute_ctx_value_ids ctx' in
+  let ids0, _ = compute_ctx_value_ids ctx0 in
   let fresh_blids = BorrowId.Set.diff !blids ids0.blids in
   let fresh_sids = SymbolicValueId.Set.diff !sids ids0.sids in
   if
@@ -838,7 +838,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   let fresh_absl = List.map (fun abs -> EAbs abs) !fresh_absl in
   let ctx = { ctx with env = List.append fresh_absl ctx.env } in
 
-  let _, new_ctx_ids_map = compute_ctx_ids ctx in
+  let _, new_ctx_ids_map = compute_ctx_value_ids ctx in
 
   (* Synthesize *)
   let cf e =
@@ -1069,8 +1069,8 @@ let reborrow_ashared_loans_symbolic_borrows_no_synth (span : Meta.span)
 let compute_ctx_fresh_ordered_symbolic_values (span : Meta.span)
     ~(only_modified_svalues : bool) (ctx : eval_ctx) (fp_ctx : eval_ctx) :
     symbolic_value list =
-  let old_ids, _ = compute_ctx_ids ctx in
-  let fp_ids, fp_ids_maps = compute_ctx_ids fp_ctx in
+  let old_ids, _ = compute_ctx_value_ids ctx in
+  let fp_ids, fp_ids_maps = compute_ctx_value_ids fp_ctx in
   let fresh_sids = SymbolicValueId.Set.diff fp_ids.sids old_ids.sids in
 
   (* Compute the set of symbolic values which appear inside *frozen* abstractions.
@@ -1909,12 +1909,16 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
     | VAdt { variant_id; fields } ->
         let fields = List.map copy_value fields in
         { v with value = VAdt { variant_id; fields } }
+    | VBorrow (VSharedBorrow _) -> v
     | VBorrow _ | VLoan _ -> [%craise] span "Not implemented"
+    | VSymbolic sv
+      when symbolic_value_has_borrows (Some span) ctx sv
+           && not (only_static_borrows sv.sv_ty) ->
+        (* The regions of a value with borrows are related to the abstractions
+           through its symbolic values: keep those. We only get here if all the
+           borrows are shared. *)
+        v
     | VSymbolic sv ->
-        [%cassert] span
-          ((not (symbolic_value_has_borrows (Some span) ctx sv))
-          || only_static_borrows sv.sv_ty)
-          "Not implemented";
         let sv' =
           mk_fresh_symbolic_value_opt_span (Some span)
             ctx.fresh_symbolic_value_id sv.sv_ty
@@ -1943,19 +1947,16 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
           match lc with
           | VSharedLoan (lid, sv) ->
               let sv, avl = destructure_value abs sv in
-              let ty = sv.ty in
-              (* We can split out this loan only when copying its
-                 payload cannot duplicate a borrow. Concrete types can
-                 contain erased lifetimes, which the region analysis
-                 cannot assign to an abstraction. Leave the branches
-                 separate in that case. *)
+              (* We copy the payload: this is only possible if its borrows are
+                 all shared *)
               [%cassert_recover] recoverable span
-                ((not (ty_has_erased_regions ty))
-                && ((not
-                       (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
-                   || only_static_borrows ty))
-                "Cannot split a shared loan containing nested borrows";
-              let ref_ty = TRef (abs_pick_region span abs, ty, RShared) in
+                (not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.ty))
+                "Cannot split a shared loan containing mutable borrows";
+              let r = abs_pick_region span abs in
+              (* Concrete types can contain erased lifetimes. The region that we
+                 choose doesn't matter, as we ignore the child. *)
+              let ty = InterpBorrows.ty_replace_erased_regions r sv.ty in
+              let ref_ty = TRef (r, ty, RShared) in
               let child = ValuesUtils.mk_aignored span ty None in
               let av = ALoan (ASharedLoan (PNone, lid, copy_value sv, child)) in
               let av : tavalue = { value = av; ty = ref_ty } in
@@ -2368,8 +2369,22 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
         let joined_ctx = unify_regions_like span src_ctx joined_ctx in
         match try_match joined_ctx with
         | Some maps -> (joined_ctx, maps)
-        | None ->
-            [%craise_recover] recoverable span "Could not match the contexts")
+        | None -> (
+            (* The target may have useless abstractions that the source doesn't
+               have: end them *)
+            let src_aids = ctx_get_abs_ids src_ctx in
+            let joined_ctx =
+              drop_abs
+                (fun abs ->
+                  (not (AbsId.Set.mem abs.abs_id src_aids))
+                  && only_holds_shared_borrows joined_ctx abs)
+                joined_ctx
+            in
+            match try_match joined_ctx with
+            | Some maps -> (joined_ctx, maps)
+            | None ->
+                [%craise_recover] recoverable span
+                  "Could not match the contexts"))
   in
   [%ltrace
     "The match was successful:" ^ "\n\n- src_ctx: "

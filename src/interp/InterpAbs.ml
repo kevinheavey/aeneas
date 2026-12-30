@@ -156,6 +156,17 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
     match v.value with
     | VLiteral _ | VBottom -> ()
     | VAdt { variant_id = _; fields } -> List.iter to_abs fields
+    | VBorrow (VSharedBorrow _)
+      when let _, ref_ty, _ = ty_as_ref v.ty in
+           not (ty_no_regions ref_ty) ->
+        (* We can't represent nested borrows, but we can end this one: a shared
+           borrow gives nothing back, and neither do the borrows behind it *)
+        ()
+    | VBorrow (VReservedMutBorrow _) ->
+        (* The path didn't activate this borrow, so it wrote nothing and there is
+           nothing to give back: we can end it. For instance, [v.push(f()?)]
+           reserves a borrow of [v] and may leave before the call to [push]. *)
+        ()
     | VBorrow bc -> (
         let _, ref_ty, kind = ty_as_ref v.ty in
         [%cassert_recover] recover span (ty_no_regions ref_ty)
@@ -194,8 +205,8 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
             let avl, input = to_inputs rid bv in
             push_abs (RVar (Free rid)) (av :: avl) (Some output) (Some input)
         | VReservedMutBorrow _ ->
-            (* This borrow should have been activated *)
-            [%craise] span "Unexpected")
+            (* See above *)
+            [%craise] span "Unreachable")
     | VLoan _ ->
         let rid = ctx.fresh_region_id () in
         let avl, input = to_inputs rid v in
@@ -214,6 +225,12 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
         (* *)
         let output = mk_eignored None mk_unit_ty in
         push_abs (RVar (Free rid)) avl (Some output) (Some input)
+    | VSymbolic sv
+      when ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty
+           && not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty) ->
+        (* We can forget the shared borrows, because ending them does not give
+           anything back *)
+        ()
     | VSymbolic sv ->
         (* Check that there are no nested borrows in the symbolic value -
            we don't support this case yet *)
@@ -975,10 +992,13 @@ let merge_abstractions_merge_markers (span : Meta.span)
         [%sanity_check] span (complementary_markers pm0 pm1);
         Some (merge_funs.merge_amut_borrows id0 ty0 pm0 child0 ty1 pm1 child1)
     | ASharedBorrow (pm0, id0, _), ASharedBorrow (pm1, id1, _)
-      when id0 = id1 && pm0 = pm1 && pm0 <> PNone ->
+      when id0 = id1 && (pm0 = pm1 || pm0 = PNone) ->
         (* One context has several copies of the same shared borrow, for instance
-           in two values which we join: keep one of them *)
+           in two values which we join: keep one of them. A copy without a marker
+           is in both contexts. *)
         Some { value = ABorrow bc0; ty = ty0 }
+    | ASharedBorrow (_, id0, _), ASharedBorrow (PNone, id1, _) when id0 = id1 ->
+        Some { value = ABorrow bc1; ty = ty1 }
     | ASharedBorrow (pm0, id0, sid0), ASharedBorrow (pm1, id1, sid1)
       when id0 = id1 ->
         [%sanity_check] span (complementary_markers pm0 pm1);
@@ -2280,9 +2300,31 @@ let merge_abstractions (span : Meta.span) (abs_kind : abs_kind)
 (** Merge the regions in a context to a single region *)
 let ctx_merge_regions (ctx : eval_ctx) (rid : RegionId.id)
     (rids : RegionId.Set.t) : eval_ctx =
-  let rsubst x = if RegionId.Set.mem x rids then rid else x in
-  let env = Substitute.env_subst_rids rsubst ctx.env in
-  { ctx with env }
+  let is_merged x = RegionId.Set.mem x rids in
+  let rsubst x = if is_merged x then rid else x in
+  (* We often do this in large environments where few values mention the regions:
+     only rebuild those. *)
+  let mentions =
+    object (self)
+      inherit [_] iter_env
+
+      method! visit_ty _ ty =
+        if ty_exists_region_id is_merged ty then raise Utils.Found
+
+      method! visit_region_id _ id = if is_merged id then raise Utils.Found
+
+      (* The substitution also updates the meta-values *)
+      method! visit_msymbolic_value env sv = self#visit_symbolic_value env sv
+      method! visit_mvalue env v = self#visit_tvalue env v
+    end
+  in
+  let update (e : env_elem) : env_elem =
+    match mentions#visit_env_elem () e with
+    | () -> e
+    | exception Utils.Found ->
+        List.hd (Substitute.env_subst_rids rsubst [ e ])
+  in
+  { ctx with env = List.map update ctx.env }
 
 (** Merge some regions in a context into the static region *)
 let ctx_merge_regions_into_static (ctx : eval_ctx) (rids : RegionId.Set.t) :
@@ -2320,24 +2362,41 @@ let ctx_promote_abs_to_static (span : Meta.span) (ctx : eval_ctx)
     shared borrows in the context *)
 let end_endable_shared_loans_at_abs (span : Meta.span) (ctx : eval_ctx)
     (abs_id : AbsId.id) : eval_ctx =
-  (* Compute the set of shared borrows appearing in the context *)
-  let bids = (fst (compute_ctx_ids ctx)).borrow_ids in
-
   (* Update the shared borrows in the region abstraction - we assume the
      region abstraction has been destructured
   *)
   let abs = ctx_lookup_abs ctx abs_id in
-  let keep_value (av : tavalue) : bool =
-    match av.value with
-    | ALoan (ASharedLoan (_, bid, _, child)) ->
-        [%sanity_check] span (is_aignored child.value);
-        BorrowId.Set.mem bid bids
-    | _ -> true
+  let loans =
+    List.fold_left
+      (fun s (av : tavalue) ->
+        match av.value with
+        | ALoan (ASharedLoan (_, bid, _, _)) -> BorrowId.Set.add bid s
+        | _ -> s)
+      BorrowId.Set.empty abs.avalues
   in
-
-  let avalues = List.filter keep_value abs.avalues in
-  let abs = { abs with avalues } in
-  fst (ctx_subst_abs span ctx abs_id abs)
+  if BorrowId.Set.is_empty loans then ctx
+  else
+    (* The loans which don't have a borrow in the context *)
+    let unused = ref loans in
+    let visitor =
+      object
+        inherit [_] iter_env
+        method! visit_ty _ _ = ()
+        method! visit_symbolic_value _ _ = ()
+        method! visit_borrow_id _ id = unused := BorrowId.Set.remove id !unused
+      end
+    in
+    visitor#visit_env () ctx.env;
+    let keep_value (av : tavalue) : bool =
+      match av.value with
+      | ALoan (ASharedLoan (_, bid, _, child)) ->
+          [%sanity_check] span (is_aignored child.value);
+          not (BorrowId.Set.mem bid !unused)
+      | _ -> true
+    in
+    let avalues = List.filter keep_value abs.avalues in
+    let abs = { abs with avalues } in
+    fst (ctx_subst_abs span ctx abs_id abs)
 
 (** Check whether we can soundly "demote" a region abstraction which owns the
     static region, that is replace the static region with a non-static region

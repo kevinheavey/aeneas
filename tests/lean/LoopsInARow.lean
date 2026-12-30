@@ -29,13 +29,11 @@ structure Off where
 
 /-- [loops_in_a_row::{loops_in_a_row::Off<'_0>}::begin]:
     Source: 'tests/src/loops_in_a_row.rs', lines 10:4-13:5 -/
-def Off.begin
-  (self : Off) (n : Std.Usize) : Result (Off × (Off → Off)) := do
+def Off.begin (self : Off) (n : Std.Usize) : Result Off := do
   let i ← lift (UScalar.cast .U32 n)
   let s ← Slice.update self.offsets self.next i
   let i1 ← self.next + 1#usize
-  let back := fun self1 => { self with offsets := self1.offsets }
-  ok ({ offsets := s, next := i1 }, back)
+  ok { offsets := s, next := i1 }
 
 /-- [loops_in_a_row::Edges]
     Source: 'tests/src/loops_in_a_row.rs', lines 15:0-18:1
@@ -46,12 +44,10 @@ structure Edges where
 
 /-- [loops_in_a_row::{loops_in_a_row::Edges<'_0>}::push]:
     Source: 'tests/src/loops_in_a_row.rs', lines 20:4-23:5 -/
-def Edges.push
-  (self : Edges) (e : Std.U32) : Result (Edges × (Edges → Edges)) := do
+def Edges.push (self : Edges) (e : Std.U32) : Result Edges := do
   let s ← Slice.update self.edges self.n e
   let i ← self.n + 1#usize
-  let back := fun self1 => { self with edges := self1.edges }
-  ok ({ edges := s, n := i }, back)
+  ok { edges := s, n := i }
 
 /-- [loops_in_a_row::{loops_in_a_row::Edges<'_0>}::len]:
     Source: 'tests/src/loops_in_a_row.rs', lines 24:4-26:5 -/
@@ -67,16 +63,14 @@ structure Bits where
 
 /-- [loops_in_a_row::{loops_in_a_row::Bits<'_0>}::mark]:
     Source: 'tests/src/loops_in_a_row.rs', lines 33:4-36:5 -/
-def Bits.mark
-  (self : Bits) (bit : Std.Usize) : Result (Bits × (Bits → Bits)) := do
+def Bits.mark (self : Bits) (bit : Std.Usize) : Result Bits := do
   let i ← bit / 64#usize
   let (word, index_mut_back) ← Slice.index_mut_usize self.words i
   let i1 ← bit % 64#usize
   let i2 ← 1#u64 <<< i1
   let word1 ← lift (word ||| i2)
   let s := index_mut_back word1
-  let back := fun self1 => { self with words := self1.words }
-  ok ({ self with words := s }, back)
+  ok { self with words := s }
 
 /-- [loops_in_a_row::W]
     Source: 'tests/src/loops_in_a_row.rs', lines 38:0-45:1
@@ -91,51 +85,15 @@ structure W where
 
 /-- [loops_in_a_row::{loops_in_a_row::W<'_0>}::edge]:
     Source: 'tests/src/loops_in_a_row.rs', lines 47:4-49:5 -/
-def W.edge (self : W) (e : Std.U32) : Result (W × (W → W)) := do
-  let (e1, push_back) ← Edges.push self.edges e
-  let back :=
-    fun self1 =>
-      {
-        self
-          with
-          offsets := { self.offsets with offsets := self1.offsets.offsets },
-          edges :=
-            {
-              push_back
-                { e1 with edges := self1.edges.edges }
-                with
-                n := self.edges.n
-            },
-          referenced :=
-            { self.referenced with words := self1.referenced.words },
-          collectable :=
-            { self.collectable with words := self1.collectable.words }
-      }
-  ok ({ self with edges := e1 }, back)
+def W.edge (self : W) (e : Std.U32) : Result W := do
+  let e1 ← Edges.push self.edges e
+  ok { self with edges := e1 }
 
 /-- [loops_in_a_row::{loops_in_a_row::W<'_0>}::referenced]:
     Source: 'tests/src/loops_in_a_row.rs', lines 50:4-52:5 -/
-def W.impl.referenced
-  (self : W) (e : Std.Usize) : Result (W × (W → W)) := do
-  let (b, mark_back) ← Bits.mark self.referenced e
-  let back :=
-    fun self1 =>
-      {
-        self
-          with
-          offsets := { self.offsets with offsets := self1.offsets.offsets },
-          edges := { self.edges with edges := self1.edges.edges },
-          referenced :=
-            {
-              mark_back
-                { b with words := self1.referenced.words }
-                with
-                count := self.referenced.count
-            },
-          collectable :=
-            { self.collectable with words := self1.collectable.words }
-      }
-  ok ({ self with referenced := b }, back)
+def W.impl.referenced (self : W) (e : Std.Usize) : Result W := do
+  let b ← Bits.mark self.referenced e
+  ok { self with referenced := b }
 
 /-- [loops_in_a_row::Chunk]
     Source: 'tests/src/loops_in_a_row.rs', lines 54:0-58:1
@@ -150,90 +108,63 @@ structure Chunk where
     Visibility: public -/
 @[rust_loop_body]
 def replay0_loop.body
-  (w : W) (i : Std.Usize) (i1 : Std.Usize) (i2 : Std.Usize)
-  (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) (base : Std.Usize)
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32) (s : Slice Std.U32) (i3 : Std.Usize)
-  :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32 →
-    Slice Std.U32) × (Slice Std.U32) × Std.Usize) ((Slice Std.U32) ×
-    Std.Usize × (W → W)))
+  (base : Std.Usize) (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32) ×
+    Std.Usize) ((Slice Std.U32) × Std.Usize))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none =>
-    ok (done (s, i3,
-      fun (w1 : W) =>
-        {
-          offsets := { w.offsets with offsets := (back w1.offsets.offsets) },
-          edges := { w1.edges with n := i },
-          referenced := { w1.referenced with count := i1 },
-          collectable := { w1.collectable with count := i2 },
-          pinned := v,
-          fdes := v1
-        }))
+  | none => ok (done (s, i))
   | some s1 =>
-    let i4 ← lift (UScalar.cast .Usize s1)
-    let i5 ← base + i4
-    let (o1, begin_back) ← Off.begin { offsets := s, next := i3 } i5
-    ok (cont (iter1,
-      fun s2 => back (begin_back { o1 with offsets := s2 }).offsets,
-      o1.offsets, o1.next))
+    let i1 ← lift (UScalar.cast .Usize s1)
+    let i2 ← base + i1
+    let o1 ← Off.begin { offsets := s, next := i } i2
+    ok (cont (iter1, o1.offsets, o1.next))
 
 /-- [loops_in_a_row::replay0]: loop 0:
     Source: 'tests/src/loops_in_a_row.rs', lines 61:4-63:5
     Visibility: public -/
 @[rust_loop]
 def replay0_loop
-  (w : W) (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32) (s : Slice Std.U32) (i : Std.Usize)
-  (i1 : Std.Usize) (i2 : Std.Usize) (i3 : Std.Usize)
-  (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) (base : Std.Usize) :
-  Result ((Slice Std.U32) × Std.Usize × (W → W))
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (base : Std.Usize) :
+  Result ((Slice Std.U32) × Std.Usize)
   := do
   loop
-    (fun (iter1, back1, s1, i4) => replay0_loop.body w i1 i2 i3 v v1 base iter1
-      back1 s1 i4)
-    (iter, back, s, i)
+    (fun (iter1, s1, i1) => replay0_loop.body base iter1 s1 i1)
+    (iter, s, i)
 
 /-- [loops_in_a_row::replay0]:
     Source: 'tests/src/loops_in_a_row.rs', lines 59:0-64:1
     Visibility: public -/
-def replay0 (chunk : Chunk) (w : W) : Result (W × (W → W)) := do
+def replay0 (chunk : Chunk) (w : W) : Result W := do
   let base ← Edges.len w.edges
   let iter ← alloc.vec.IntoIteratorSharedVec.into_iter chunk.a
-  let (s, i, back) ←
-    replay0_loop w iter (fun s1 => s1) w.offsets.offsets w.offsets.next
-      w.edges.n w.referenced.count w.collectable.count w.pinned w.fdes base
-  ok ({ w with offsets := { offsets := s, next := i } }, back)
+  let (s, i) ← replay0_loop iter w.offsets.offsets w.offsets.next base
+  ok { w with offsets := { offsets := s, next := i } }
 
 /-- [loops_in_a_row::replay1]: loop body 0:
     Source: 'tests/src/loops_in_a_row.rs', lines 66:4-68:5
     Visibility: public -/
 @[rust_loop_body]
 def replay1_loop.body
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64
-  → ((Slice Std.U32) × (Slice Std.U32) × (Slice Std.U64) × (Slice
-  Std.U64))) (s : Slice Std.U32) (i : Std.Usize) (s1 : Slice Std.U32)
-  (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize) (s3 : Slice Std.U64)
-  (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32 →
-    Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice Std.U32) ×
-    (Slice Std.U32) × (Slice Std.U64) × (Slice Std.U64))) × (Slice Std.U32)
-    × Std.Usize × (Slice Std.U32) × Std.Usize × (Slice Std.U64) ×
-    Std.Usize × (Slice Std.U64) × Std.Usize × (alloc.vec.Vec Std.U32) ×
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (s1 : Slice Std.U32) (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize)
+  (s3 : Slice Std.U64) (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32)
+  (v1 : alloc.vec.Vec Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32) ×
+    Std.Usize × (Slice Std.U32) × Std.Usize × (Slice Std.U64) × Std.Usize
+    × (Slice Std.U64) × Std.Usize × (alloc.vec.Vec Std.U32) ×
     (alloc.vec.Vec Std.U32)) ((Slice Std.U32) × Std.Usize × (Slice Std.U32)
     × Std.Usize × (Slice Std.U64) × Std.Usize × (Slice Std.U64) ×
-    Std.Usize × (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × (Slice
-    Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice
-    Std.U32) × (Slice Std.U32) × (Slice Std.U64) × (Slice Std.U64)))))
+    Std.Usize × (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32)))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (s, i, s1, i1, s2, i2, s3, i3, v, v1, back))
+  | none => ok (done (s, i, s1, i1, s2, i2, s3, i3, v, v1))
   | some e =>
-    let (w, edge_back) ←
+    let w ←
       W.edge
         {
           offsets := { offsets := s, next := i },
@@ -243,166 +174,100 @@ def replay1_loop.body
           pinned := v,
           fdes := v1
         } e
-    ok (cont (iter1,
-      fun s4 s5 s6 s7 => back
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).offsets.offsets
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).edges.edges
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).referenced.words
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).collectable.words, w.offsets.offsets, w.offsets.next,
-      w.edges.edges, w.edges.n, w.referenced.words, w.referenced.count,
-      w.collectable.words, w.collectable.count, w.pinned, w.fdes))
+    ok (cont (iter1, w.offsets.offsets, w.offsets.next, w.edges.edges,
+      w.edges.n, w.referenced.words, w.referenced.count, w.collectable.words,
+      w.collectable.count, w.pinned, w.fdes))
 
 /-- [loops_in_a_row::replay1]: loop 0:
     Source: 'tests/src/loops_in_a_row.rs', lines 66:4-68:5
     Visibility: public -/
 @[rust_loop]
 def replay1_loop
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64
-  → ((Slice Std.U32) × (Slice Std.U32) × (Slice Std.U64) × (Slice
-  Std.U64))) (s : Slice Std.U32) (i : Std.Usize) (s1 : Slice Std.U32)
-  (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize) (s3 : Slice Std.U64)
-  (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) :
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (s1 : Slice Std.U32) (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize)
+  (s3 : Slice Std.U64) (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32)
+  (v1 : alloc.vec.Vec Std.U32) :
   Result ((Slice Std.U32) × Std.Usize × (Slice Std.U32) × Std.Usize ×
     (Slice Std.U64) × Std.Usize × (Slice Std.U64) × Std.Usize ×
-    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × (Slice Std.U32 →
-    Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice Std.U32) ×
-    (Slice Std.U32) × (Slice Std.U64) × (Slice Std.U64))))
+    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32))
   := do
   loop
-    (fun (iter1, back1, s4, i4, s5, i5, s6, i6, s7, i7, v2, v3) =>
-      replay1_loop.body iter1 back1 s4 i4 s5 i5 s6 i6 s7 i7 v2 v3)
-    (iter, back, s, i, s1, i1, s2, i2, s3, i3, v, v1)
+    (fun (iter1, s4, i4, s5, i5, s6, i6, s7, i7, v2, v3) => replay1_loop.body
+      iter1 s4 i4 s5 i5 s6 i6 s7 i7 v2 v3)
+    (iter, s, i, s1, i1, s2, i2, s3, i3, v, v1)
 
 /-- [loops_in_a_row::replay1]:
     Source: 'tests/src/loops_in_a_row.rs', lines 65:0-69:1
     Visibility: public -/
-def replay1 (chunk : Chunk) (w : W) : Result (W × (W → W)) := do
+def replay1 (chunk : Chunk) (w : W) : Result W := do
   let iter ← alloc.vec.IntoIteratorSharedVec.into_iter chunk.b
-  let (s, i, s1, i1, s2, i2, s3, i3, v, v1, back) ←
-    replay1_loop iter (fun s4 s5 s6 s7 => (s4, s5, s6, s7)) w.offsets.offsets
-      w.offsets.next w.edges.edges w.edges.n w.referenced.words
-      w.referenced.count w.collectable.words w.collectable.count w.pinned
-      w.fdes
-  let back1 :=
-    fun w1 =>
-      let (s4, s5, s6, s7) :=
-        back w1.offsets.offsets w1.edges.edges w1.referenced.words
-          w1.collectable.words
-      {
-        w
-          with
-          offsets := { w.offsets with offsets := s4 },
-          edges := { w.edges with edges := s5 },
-          referenced := { w.referenced with words := s6 },
-          collectable := { w.collectable with words := s7 }
-      }
+  let (s, i, s1, i1, s2, i2, s3, i3, v, v1) ←
+    replay1_loop iter w.offsets.offsets w.offsets.next w.edges.edges 
+      w.edges.n w.referenced.words w.referenced.count w.collectable.words
+      w.collectable.count w.pinned w.fdes
   ok
-    ({
-       offsets := { offsets := s, next := i },
-       edges := { edges := s1, n := i1 },
-       referenced := { words := s2, count := i2 },
-       collectable := { words := s3, count := i3 },
-       pinned := v,
-       fdes := v1
-     }, back1)
+    {
+      offsets := { offsets := s, next := i },
+      edges := { edges := s1, n := i1 },
+      referenced := { words := s2, count := i2 },
+      collectable := { words := s3, count := i3 },
+      pinned := v,
+      fdes := v1
+    }
 
 /-- [loops_in_a_row::replay2]: loop body 0:
     Source: 'tests/src/loops_in_a_row.rs', lines 72:4-74:5
     Visibility: public -/
 @[rust_loop_body]
 def replay2_loop0.body
-  (base : Std.Usize) (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32) (s : Slice Std.U32) (i : Std.Usize)
-  :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32 →
-    Slice Std.U32) × (Slice Std.U32) × Std.Usize) ((Slice Std.U32) ×
-    Std.Usize × (Slice Std.U32 → Slice Std.U32)))
+  (base : Std.Usize) (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32) ×
+    Std.Usize) ((Slice Std.U32) × Std.Usize))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (s, i, back))
+  | none => ok (done (s, i))
   | some s1 =>
     let i1 ← lift (UScalar.cast .Usize s1)
     let i2 ← base + i1
-    let (o1, begin_back) ← Off.begin { offsets := s, next := i } i2
-    ok (cont (iter1,
-      fun s2 => back (begin_back { o1 with offsets := s2 }).offsets,
-      o1.offsets, o1.next))
+    let o1 ← Off.begin { offsets := s, next := i } i2
+    ok (cont (iter1, o1.offsets, o1.next))
 
 /-- [loops_in_a_row::replay2]: loop 0:
     Source: 'tests/src/loops_in_a_row.rs', lines 72:4-74:5
     Visibility: public -/
 @[rust_loop]
 def replay2_loop0
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
   (base : Std.Usize) :
-  Result ((Slice Std.U32) × Std.Usize × (Slice Std.U32 → Slice Std.U32))
+  Result ((Slice Std.U32) × Std.Usize)
   := do
   loop
-    (fun (iter1, back1, s1, i1) => replay2_loop0.body base iter1 back1 s1 i1)
-    (iter, back, s, i)
+    (fun (iter1, s1, i1) => replay2_loop0.body base iter1 s1 i1)
+    (iter, s, i)
 
 /-- [loops_in_a_row::replay2]: loop body 1:
     Source: 'tests/src/loops_in_a_row.rs', lines 75:4-77:5
     Visibility: public -/
 @[rust_loop_body]
 def replay2_loop1.body
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64
-  → ((Slice Std.U32) × (Slice Std.U64) × (Slice Std.U64) × (Slice
-  Std.U32))) (s : Slice Std.U32) (i : Std.Usize) (s1 : Slice Std.U32)
-  (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize) (s3 : Slice Std.U64)
-  (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32 →
-    Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice Std.U32) ×
-    (Slice Std.U64) × (Slice Std.U64) × (Slice Std.U32))) × (Slice Std.U32)
-    × Std.Usize × (Slice Std.U32) × Std.Usize × (Slice Std.U64) ×
-    Std.Usize × (Slice Std.U64) × Std.Usize × (alloc.vec.Vec Std.U32) ×
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (s1 : Slice Std.U32) (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize)
+  (s3 : Slice Std.U64) (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32)
+  (v1 : alloc.vec.Vec Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U32) × (Slice Std.U32) ×
+    Std.Usize × (Slice Std.U32) × Std.Usize × (Slice Std.U64) × Std.Usize
+    × (Slice Std.U64) × Std.Usize × (alloc.vec.Vec Std.U32) ×
     (alloc.vec.Vec Std.U32)) ((Slice Std.U32) × Std.Usize × (Slice Std.U32)
     × Std.Usize × (Slice Std.U64) × Std.Usize × (Slice Std.U64) ×
-    Std.Usize × (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × (Slice
-    Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice
-    Std.U32) × (Slice Std.U64) × (Slice Std.U64) × (Slice Std.U32)))))
+    Std.Usize × (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32)))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (s, i, s1, i1, s2, i2, s3, i3, v, v1, back))
+  | none => ok (done (s, i, s1, i1, s2, i2, s3, i3, v, v1))
   | some e =>
-    let (w, edge_back) ←
+    let w ←
       W.edge
         {
           offsets := { offsets := s, next := i },
@@ -412,104 +277,48 @@ def replay2_loop1.body
           pinned := v,
           fdes := v1
         } e
-    ok (cont (iter1,
-      fun s4 s5 s6 s7 => back
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).offsets.offsets
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).edges.edges
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).referenced.words
-        (edge_back
-          {
-            w
-              with
-              offsets := { w.offsets with offsets := s4 },
-              edges := { w.edges with edges := s5 },
-              referenced := { w.referenced with words := s6 },
-              collectable := { w.collectable with words := s7 }
-          }).collectable.words, w.offsets.offsets, w.offsets.next,
-      w.edges.edges, w.edges.n, w.referenced.words, w.referenced.count,
-      w.collectable.words, w.collectable.count, w.pinned, w.fdes))
+    ok (cont (iter1, w.offsets.offsets, w.offsets.next, w.edges.edges,
+      w.edges.n, w.referenced.words, w.referenced.count, w.collectable.words,
+      w.collectable.count, w.pinned, w.fdes))
 
 /-- [loops_in_a_row::replay2]: loop 1:
     Source: 'tests/src/loops_in_a_row.rs', lines 75:4-77:5
     Visibility: public -/
 @[rust_loop]
 def replay2_loop1
-  (iter : core.slice.iter.Iter Std.U32)
-  (back : Slice Std.U32 → Slice Std.U32 → Slice Std.U64 → Slice Std.U64
-  → ((Slice Std.U32) × (Slice Std.U64) × (Slice Std.U64) × (Slice
-  Std.U32))) (s : Slice Std.U32) (i : Std.Usize) (s1 : Slice Std.U32)
-  (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize) (s3 : Slice Std.U64)
-  (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32) (v1 : alloc.vec.Vec Std.U32) :
+  (iter : core.slice.iter.Iter Std.U32) (s : Slice Std.U32) (i : Std.Usize)
+  (s1 : Slice Std.U32) (i1 : Std.Usize) (s2 : Slice Std.U64) (i2 : Std.Usize)
+  (s3 : Slice Std.U64) (i3 : Std.Usize) (v : alloc.vec.Vec Std.U32)
+  (v1 : alloc.vec.Vec Std.U32) :
   Result ((Slice Std.U32) × Std.Usize × (Slice Std.U32) × Std.Usize ×
     (Slice Std.U64) × Std.Usize × (Slice Std.U64) × Std.Usize ×
-    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × (Slice Std.U32 →
-    Slice Std.U32 → Slice Std.U64 → Slice Std.U64 → ((Slice Std.U32) ×
-    (Slice Std.U64) × (Slice Std.U64) × (Slice Std.U32))))
+    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32))
   := do
   loop
-    (fun (iter1, back1, s4, i4, s5, i5, s6, i6, s7, i7, v2, v3) =>
-      replay2_loop1.body iter1 back1 s4 i4 s5 i5 s6 i6 s7 i7 v2 v3)
-    (iter, back, s, i, s1, i1, s2, i2, s3, i3, v, v1)
+    (fun (iter1, s4, i4, s5, i5, s6, i6, s7, i7, v2, v3) => replay2_loop1.body
+      iter1 s4 i4 s5 i5 s6 i6 s7 i7 v2 v3)
+    (iter, s, i, s1, i1, s2, i2, s3, i3, v, v1)
 
 /-- [loops_in_a_row::replay2]:
     Source: 'tests/src/loops_in_a_row.rs', lines 70:0-78:1
     Visibility: public -/
-def replay2 (chunk : Chunk) (w : W) : Result (W × (W → W)) := do
+def replay2 (chunk : Chunk) (w : W) : Result W := do
   let base ← Edges.len w.edges
   let iter ← alloc.vec.IntoIteratorSharedVec.into_iter chunk.a
-  let (s, i, back) ←
-    replay2_loop0 iter (fun s1 => s1) w.offsets.offsets w.offsets.next base
+  let (s, i) ← replay2_loop0 iter w.offsets.offsets w.offsets.next base
   let iter1 ← alloc.vec.IntoIteratorSharedVec.into_iter chunk.b
-  let (s1, i1, s2, i2, s3, i3, s4, i4, v, v1, back1) ←
-    replay2_loop1 iter1 (fun s5 s6 s7 s8 => (s6, s7, s8, s5)) s i w.edges.edges
-      w.edges.n w.referenced.words w.referenced.count w.collectable.words
-      w.collectable.count w.pinned w.fdes
-  let back2 :=
-    fun w1 =>
-      let (s5, s6, s7, s8) :=
-        back1 w1.offsets.offsets w1.edges.edges w1.referenced.words
-          w1.collectable.words
-      let s9 := back s8
-      {
-        w
-          with
-          offsets := { w.offsets with offsets := s9 },
-          edges := { w.edges with edges := s5 },
-          referenced := { w.referenced with words := s6 },
-          collectable := { w.collectable with words := s7 }
-      }
+  let (s1, i1, s2, i2, s3, i3, s4, i4, v, v1) ←
+    replay2_loop1 iter1 s i w.edges.edges w.edges.n w.referenced.words
+      w.referenced.count w.collectable.words w.collectable.count w.pinned
+      w.fdes
   ok
-    ({
-       offsets := { offsets := s1, next := i1 },
-       edges := { edges := s2, n := i2 },
-       referenced := { words := s3, count := i3 },
-       collectable := { words := s4, count := i4 },
-       pinned := v,
-       fdes := v1
-     }, back2)
+    {
+      offsets := { offsets := s1, next := i1 },
+      edges := { edges := s2, n := i2 },
+      referenced := { words := s3, count := i3 },
+      collectable := { words := s4, count := i4 },
+      pinned := v,
+      fdes := v1
+    }
 
 end loops_in_a_row

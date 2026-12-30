@@ -50,3 +50,7 @@ val create_push_abstractions_from_abs_region_groups :
 
 (** Evaluate a function body *)
 val eval_function_body : config -> block -> stl_cm_fun
+
+(** Evaluate the body of a function, skipping what we don't need while we compute
+    the fixed points of the loops. We may evaluate it several times. *)
+val skipping_matches : (unit -> 'a) -> 'a

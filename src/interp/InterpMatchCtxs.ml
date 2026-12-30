@@ -407,6 +407,10 @@ let rec match_types (span : Meta.span) ~(recover : bool) (ctx0 : eval_ctx)
       TPtrMetadata ty
   | _ -> match_distinct_types ty0 ty1
 
+(** Raised when we join two symbolic values with only shared borrows, if some of
+    these borrows ended *)
+exception Ended_shared_borrows of { ended0 : bool; ended1 : bool }
+
 module MakeMatcher (M : PrimMatcher) : Matcher = struct
   let span = M.span
 
@@ -510,7 +514,7 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:false
               ~shared_loan:(Some sid) ty id sv
       end
-    | VSymbolic sv0, VSymbolic sv1 ->
+    | VSymbolic sv0, VSymbolic sv1 -> (
         (* A symbol carried unchanged through both arms needs no new
            projections, even if its type has nested borrows. Still run
            the matcher to register and check its identity mapping. *)
@@ -532,8 +536,17 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             ("Nested borrows are not supported yet: can not join\n- "
            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1));
         (* Match *)
-        let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
-        { v1 with value = VSymbolic sv }
+        match M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 with
+        | sv -> { v1 with value = VSymbolic sv }
+        | exception Ended_shared_borrows { ended0; ended1 } ->
+            (* We can't use a value whose borrows ended: this is the same as a
+               bottom value. Its other borrows are shared, and give nothing
+               back. *)
+            if ended0 && ended1 then mk_bottom M.span v0.ty
+            else
+              M.match_bottom_with_other match_rec ctx0 ctx1
+                ~bottom_is_left:ended0
+                (if ended0 then v1 else v0))
     | VLoan (VMutLoan id), _ ->
         M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true
           ~shared_loan:None ty id v1
@@ -1439,14 +1452,13 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       (_ctx1 : eval_ctx) (ty : ety) (id0 : loan_id) (id1 : loan_id) : tvalue =
     if id0 = id1 then { value = VLoan (VMutLoan id0); ty }
     else begin
-      (* Sanity checks *)
-      [%cassert_recover] S.recover span
-        (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
-        "Nested borrows are not supported yet.";
       (* The fresh abstraction below can't hold a value whose type contains
          borrows, such as an iterator over mutable borrows that both paths
          reborrowed to call [next]: end the loans, and try again *)
       if not (ty_no_regions ty) then raise (ValueMatchFailure (LoanInLeft id0));
+      [%cassert_recover] S.recover span
+        (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
+        "Nested borrows are not supported yet.";
 
       (* We need to introduce a fresh loan and a fresh region abstraction *)
       let rid = ctx0.fresh_region_id () in
@@ -1547,9 +1559,14 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
          and fail (for now) if part of a symbolic value contains a bottom.
          A more general approach would be to introduce a symbolic value
          with some ended regions. *)
+      let ended0 = symbolic_value_has_ended_regions ctx0.ended_regions sv0 in
+      let ended1 = symbolic_value_has_ended_regions ctx1.ended_regions sv1 in
+      if
+        (ended0 || ended1)
+        && not (ty_has_mut_borrows ctx0.type_ctx.type_infos sv0.sv_ty)
+      then raise (Ended_shared_borrows { ended0; ended1 });
       [%cassert_recover] S.recover span
-        ((not (symbolic_value_has_ended_regions ctx0.ended_regions sv0))
-        && not (symbolic_value_has_ended_regions ctx1.ended_regions sv1))
+        ((not ended0) && not ended1)
         ("Can not join values which contain ended borrows:\n- "
         ^ symbolic_value_to_string ctx0 sv0
         ^ "\n- "
@@ -1767,6 +1784,15 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       true
     with Found -> false
 
+  (** A mutable borrow of a value which contains borrows itself, in a value or in
+      its fields *)
+  let rec nested_mut_borrow (ctx : eval_ctx) (v : tvalue) : borrow_id option =
+    match v.value with
+    | VBorrow (VMutBorrow (bid, bv)) ->
+        if tvalue_has_borrows (Some span) ctx bv then Some bid else None
+    | VAdt { fields; _ } -> List.find_map (nested_mut_borrow ctx) fields
+    | _ -> None
+
   let match_bottom_with_other (_ : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) ~(bottom_is_left : bool) (v : tvalue) : tvalue =
     let value_is_left = not bottom_is_left in
@@ -1794,20 +1820,16 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
                 (if value_is_left then ctx0 else ctx1)
                 v -> mk_bottom span v.ty
     | None
-      when match v.value with
-           | VBorrow (VMutBorrow (_, bv)) ->
-               tvalue_has_borrows (Some span)
-                 (if value_is_left then ctx0 else ctx1)
-                 bv
-           | _ -> false -> (
+      when nested_mut_borrow (if value_is_left then ctx0 else ctx1) v <> None ->
         (* For the same reason, end the mutable borrows of values containing
            borrows, and try again *)
-        match v.value with
-        | VBorrow (VMutBorrow (bid, _)) ->
-            raise
-              (ValueMatchFailure
-                 (if value_is_left then LoanInLeft bid else LoanInRight bid))
-        | _ -> [%craise] span "Unreachable")
+        let bid =
+          Option.get
+            (nested_mut_borrow (if value_is_left then ctx0 else ctx1) v)
+        in
+        raise
+          (ValueMatchFailure
+             (if value_is_left then LoanInLeft bid else LoanInRight bid))
     | None ->
         (* Convert the value to an abstraction *)
         let ctx = if value_is_left then ctx0 else ctx1 in
@@ -1920,10 +1942,6 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
   let match_mut_loan_with_other (_match_rec : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) ~(loan_is_left : bool) ~(shared_loan : loan_id option)
       (ty : ety) (lid : loan_id) (other : tvalue) : tvalue =
-    (* Sanity checks *)
-    [%cassert_recover] S.recover span
-      (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
-      "Nested borrows are not supported yet.";
     (* We duplicate the value if it is shared *)
     [%cassert_recover] S.recover span
       (Option.is_none shared_loan
@@ -1940,7 +1958,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
        instance because it leaves a loop over [&mut v] with a [return], which
        drops [v]: the fresh abstraction can't hold a bottom value. *)
     if
-      tvalue_has_borrows (Some span) ctx0 other
+      ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty
+      || tvalue_has_borrows (Some span) ctx0 other
       || tvalue_has_bottom (if loan_is_left then ctx1 else ctx0) other
     then
       raise

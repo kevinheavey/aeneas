@@ -23,7 +23,7 @@ let only_holds_shared_borrows (ctx : eval_ctx) (abs : abs) : bool =
   && List.for_all
        (fun (av : tavalue) ->
          match av.value with
-         | AIgnored _ | ABorrow (ASharedBorrow _) -> true
+         | AIgnored _ | ABorrow (ASharedBorrow _ | AProjSharedBorrow _) -> true
          | ASymbolic (_, AProjBorrows { proj; loans = [] }) ->
              not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty)
          | _ -> false)
@@ -55,7 +55,71 @@ let drop_abs (drop : abs -> bool) (ctx : eval_ctx) : eval_ctx =
         else abs)
       { ctx with env }
 
+(** Forget the shared borrows of symbolic values that no abstraction of the
+    context lends.
+
+    When we end a loop over the elements of a [&mut Vec<Symbol<'a>>], the vector
+    gets a new value, which contains shared borrows, and we don't know anymore
+    where they come from. If the vector is moved we store them in an abstraction:
+    they don't prevent anything from ending, and give nothing back. The other
+    contexts have nothing to match them with.
+
+    @param markers also forget the borrows of only one side of a join *)
+let forget_borrows_without_loans ?(markers = false) (fixed_abs_ids : AbsId.Set.t) (ctx : eval_ctx)
+    : eval_ctx =
+  let lent = ref SymbolicValueId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
+
+      (* The continuations don't matter *)
+      method! visit_abs_cont _ _ = ()
+
+      method! visit_aproj_loans env proj =
+        lent := SymbolicValueId.Set.add proj.proj.sv_id !lent;
+        super#visit_aproj_loans env proj
+    end
+  in
+  visitor#visit_eval_ctx () ctx;
+  let keep (av : tavalue) =
+    match av.value with
+    | ASymbolic (pm, AProjBorrows { proj; loans = [] }) ->
+        (pm <> PNone && not markers)
+        || SymbolicValueId.Set.mem proj.sv_id !lent
+        || ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
+    | _ -> true
+  in
+  ctx_map_abs
+    (fun abs ->
+      if (not abs.can_end) || AbsId.Set.mem abs.abs_id fixed_abs_ids then abs
+      else if List.for_all keep abs.avalues then abs
+      else { abs with avalues = List.filter keep abs.avalues })
+    ctx
+
+(** Replace the symbolic values of the variables which contain shared borrows that
+    ended with a bottom value. We can't use such a value: its other borrows, which
+    are shared as well, don't matter anymore. *)
+let forget_ended_values (ctx : eval_ctx) : eval_ctx =
+  let visitor =
+    object
+      inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
+      method! visit_abs _ abs = abs
+      method! visit_VLoan _ lc = VLoan lc
+
+      method! visit_VSymbolic env sv =
+        if
+          symbolic_value_has_ended_regions ctx.ended_regions sv
+          && not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty)
+        then VBottom
+        else super#visit_VSymbolic env sv
+    end
+  in
+  { ctx with env = visitor#visit_env () ctx.env }
+
 let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
+  let ctx = forget_ended_values ctx in
   drop_abs (only_holds_shared_borrows ctx) ctx
 
 let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :
@@ -123,9 +187,10 @@ let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :
     TODO: will not be necessary once we destructure the avalues. *)
 let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   (* Compute the set of shared borrows *)
-  let ids, _ = compute_ctx_ids ctx in
+  let ids, _ = compute_ctx_value_ids ctx in
   let shared_borrows = ids.non_unique_shared_borrow_ids in
 
+  let removed = ref false in
   let update_loans =
     object (self)
       inherit [_] map_abs as super
@@ -140,7 +205,11 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
              we forget about the marker, which can be a problem. Shared borrows
              give nothing back when they end. *)
           InterpBorrows.only_shared_borrows_in_value span ctx sv
-        then self#visit_AEndedSharedLoan env sv child
+        then (
+          if ValuesUtils.value_has_borrows (Some span) ctx.type_ctx.type_infos sv.value
+          then
+            removed := true;
+          self#visit_AEndedSharedLoan env sv child)
         else super#visit_ASharedLoan env pm bid sv child
 
       (* The same for a symbolic value. Only do it for a value of one of the
@@ -174,10 +243,9 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   let ctx = InterpBorrows.eliminate_ended_shared_loans span ctx in
 
   (* The values of the loans which we removed may have contained the last
-     borrows of other loans: start again in this case *)
-  let ids, _ = compute_ctx_ids ctx in
-  if not (BorrowId.Set.equal ids.non_unique_shared_borrow_ids shared_borrows)
-  then eliminate_shared_loans span ctx
+     borrows of other loans, or the last use of a symbolic value: start again in
+     this case *)
+  if !removed then eliminate_shared_loans span ctx
   else if
     (* Remove the abstractions which are now useless *)
     ctx.relaxed_joins
@@ -1186,7 +1254,7 @@ let reduce_ctx config (span : Meta.span)
     reduce_ctx_with_markers None sequence span ~with_abs_conts fresh_abs_kind
       fixed_abs_ids ~fixed_dids:(Some fixed_dids) ~merge_split ctx
   in
-  eliminate_shared_loans span ctx
+  eliminate_shared_loans span ctx |> forget_borrows_without_loans fixed_abs_ids
 
 (** Neither reduction nor merging dual markers may change a frozen abstraction
     or an abstraction with no markers. In particular, a shared value common to
@@ -1482,6 +1550,14 @@ let collapse_ctx_aux config (span : Meta.span)
   [%ldebug
     "ctx after reduce, collapse and eliminate_ended_markers:\n"
     ^ eval_ctx_to_string ctx];
+
+  (* When we match a context with a joined context, we apply the same changes to
+     the projected context (see the sequences): we can not register this one *)
+  let ctx =
+    if sequence = None && shared_borrows_seq = None then
+      forget_borrows_without_loans ~markers:true AbsId.Set.empty ctx
+    else ctx
+  in
 
   (* Sanity check: there are no markers remaining *)
   [%sanity_check] span (not (eval_ctx_has_markers ctx));

@@ -5,6 +5,10 @@ open Contexts
 (** Is it an abstraction which only holds shared borrows, and lends nothing? *)
 val only_holds_shared_borrows : eval_ctx -> abs -> bool
 
+(** Remove the abstractions which satisfy a predicate. The children of such an
+    abstraction become children of its parents. *)
+val drop_abs : (abs -> bool) -> eval_ctx -> eval_ctx
+
 (** Remove the abstractions which only hold shared borrows, and lend nothing:
     ending them gives nothing back. *)
 val drop_useless_shared_borrows : eval_ctx -> eval_ctx

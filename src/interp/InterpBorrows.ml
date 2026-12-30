@@ -2187,6 +2187,20 @@ let drop_shared_projections ?(recoverable = true) (span : Meta.span)
           ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty)
     asb
 
+(** Give a region to the borrows of a type whose regions are erased *)
+let ty_replace_erased_regions (r : region) (ty : ty) : ty =
+  let visitor =
+    object
+      inherit [_] map_ty
+
+      method! visit_region _ r' =
+        match r' with
+        | RErased -> r
+        | _ -> r'
+    end
+  in
+  visitor#visit_ty () ty
+
 (** Drop the shared borrow projections whose loan is in the same abstraction.
     The borrow and the loan can only end together and nothing can be updated
     through them, so such a borrow has no effect. We keep the loan: there may be
@@ -2513,12 +2527,15 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         | VSharedLoan (bids, sv) ->
             let avl, sv = list_values sv in
             if destructure_shared_values then (
-              (* Rem.: the shared value can't contain loans nor borrows *)
-              [%cassert_recover] recoverable span (ty_no_regions ty)
-                "Nested borrows are not supported yet";
+              (* The shared value may contain borrows if they are all shared: we
+                 copy it, together with these borrows *)
+              [%cassert_recover] recoverable span
+                (not (ty_has_mut_borrows ctx.type_ctx.type_infos ty))
+                "Nested mutable borrows are not supported yet";
               let av : tavalue =
                 [%sanity_check] span
-                  (not (value_has_loans_or_borrows (Some span) ctx sv.value));
+                  ((not (ty_no_regions ty))
+                  || not (value_has_loans_or_borrows (Some span) ctx sv.value));
                 (* We introduce fresh ids for the symbolic values *)
                 let mk_value_with_fresh_sids (v : tvalue) : tvalue =
                   let visitor =
@@ -2532,19 +2549,22 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                   in
                   visitor#visit_tvalue () v
                 in
-                let sv = mk_value_with_fresh_sids sv in
+                (* The regions of a value with borrows are related to the
+                   abstractions through its symbolic values: keep those *)
+                let sv =
+                  if ty_no_regions ty then mk_value_with_fresh_sids sv else sv
+                in
+                (* We need to update the type of the value: abstract shared loans
+                   have the type `& ...` - TODO: this is annoying and not very clean... *)
+                (* Take the first region of the abstraction - this doesn't really matter *)
+                let r = abs_pick_region span abs0 in
+                let ty = ty_replace_erased_regions r ty in
                 (* Create the new avalue *)
                 let value =
                   ALoan
                     (ASharedLoan (PNone, bids, sv, mk_aignored span ty None))
                 in
-                (* We need to update the type of the value: abstract shared loans
-                   have the type `& ...` - TODO: this is annoying and not very clean... *)
-                let ty =
-                  (* Take the first region of the abstraction - this doesn't really matter *)
-                  let r = abs_pick_region span abs0 in
-                  TRef (r, ty, RShared)
-                in
+                let ty = TRef (r, ty, RShared) in
                 { value; ty }
               in
               let avl = List.append [ av ] avl in
@@ -2597,6 +2617,40 @@ let abs_is_destructured (span : Meta.span) (destructure_shared_values : bool)
 exception FoundBorrowId of unique_borrow_id
 exception FoundAbsId of AbsId.id
 
+(** The projections of borrows in the abstractions of a context, with the regions
+    that the abstraction owns *)
+type borrow_projs = (region_set * symbolic_proj) list SymbolicValueId.Map.t
+
+let borrow_projs_of_ctx (ctx : eval_ctx) : borrow_projs =
+  let projs = ref SymbolicValueId.Map.empty in
+  let add owned (proj : symbolic_proj) =
+    projs :=
+      SymbolicValueId.Map.update proj.sv_id
+        (fun l -> Some ((owned, proj) :: Option.value l ~default:[]))
+        !projs
+  in
+  let visitor =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+      method! visit_tvalue _ _ = ()
+      method! visit_abs_cont _ _ = ()
+
+      method! visit_abstract_shared_borrow owned asb =
+        match asb with
+        | AsbBorrow _ -> ()
+        | AsbProjReborrows proj -> add owned proj
+
+      method! visit_aproj owned proj =
+        (match proj with
+        | AProjBorrows { proj; _ } -> add owned proj
+        | _ -> ());
+        super#visit_aproj owned proj
+    end
+  in
+  env_iter_abs (fun abs -> visitor#visit_abs abs.regions.owned abs) ctx.env;
+  !projs
+
 (** Find the first endable loan projector in an abstraction.
 
     An endable loan projector is a loan projector over a symbolic value which
@@ -2604,9 +2658,26 @@ exception FoundAbsId of AbsId.id
 
     This function may raise a [FoundAbsProj] exception. *)
 let find_first_endable_loan_proj_in_abs ?(shared_only = false)
-    ?(symbolics : SymbolicValueId.Set.t Lazy.t option) (span : Meta.span)
-    (ctx : eval_ctx) (abs : abs) : unit =
-  (* [symbolics]: {!concrete_symbolics_of_ctx}, if we already computed it *)
+    ?(symbolics : SymbolicValueId.Set.t Lazy.t option)
+    ?(projs : borrow_projs Lazy.t option) (span : Meta.span) (ctx : eval_ctx)
+    (abs : abs) : unit =
+  (* [symbolics]: {!concrete_symbolics_of_ctx}, if we already computed it
+     [projs]: {!borrow_projs_of_ctx} (the same) *)
+  let has_borrow_proj (proj : symbolic_proj) : bool =
+    let projs =
+      match projs with
+      | Some projs -> Lazy.force projs
+      | None -> borrow_projs_of_ctx ctx
+    in
+    List.exists
+      (fun (owned, (proj' : symbolic_proj)) ->
+        proj_borrows_intersects_proj_loans span ctx
+          (owned, proj'.sv_id, proj'.proj_ty)
+          (abs.regions.owned, proj.sv_id, proj.proj_ty))
+      (Option.value
+         (SymbolicValueId.Map.find_opt proj.sv_id projs)
+         ~default:[])
+  in
   let is_concrete id =
     match symbolics with
     | Some ids -> SymbolicValueId.Set.mem id (Lazy.force ids)
@@ -2627,22 +2698,17 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
         | AProjLoans proj ->
             (* Check if there are borrow projectors in the context
                or symbolic values with the same id *)
-            let explore_shared = true in
             (* Look for the symbolic values first *)
             if not (is_concrete proj.proj.sv_id) then begin
               (* If we got there it means the symbolic value doesn't appear
                    in a concrete value in the context: check if there are
                    borrow projectors *)
-              match
-                lookup_intersecting_aproj_borrows_opt span explore_shared
-                  abs.regions.owned proj.proj ctx
-              with
-              | None ->
-                  (* No intersecting projections: we can end this loan projector *)
-                  raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
-              | Some _ ->
-                  (* There are intersecting projections: we can't end this loan projector *)
-                  super#visit_aproj env (AProjLoans proj)
+              if not (has_borrow_proj proj.proj) then
+                (* No intersecting projections: we can end this loan projector *)
+                raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
+              else
+                (* There are intersecting projections: we can't end this loan projector *)
+                super#visit_aproj env (AProjLoans proj)
             end
         | AProjBorrows _ | AEndedProjLoans _ | AEndedProjBorrows _ | AEmpty ->
             super#visit_aproj env proj
@@ -2775,6 +2841,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
   (* We look at the same context until we end something: compute this once *)
   let borrowed = lazy (loans_with_shared_reserved_borrows ctx) in
   let symbolics = lazy (concrete_symbolics_of_ctx ctx) in
+  let projs = lazy (borrow_projs_of_ctx ctx) in
   let is_borrowed (l : loan_id) = BorrowId.Set.mem l (Lazy.force borrowed) in
   (* Small utilities: we do not modify the region abstractions marked as frozen
      (i.e., which should not be ended) - it is usually important that those remain
@@ -3009,7 +3076,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             (* There are remaining loans: we can't end the abstraction *)
             (* Check if we can end some loan projectors (because there doesn't
                remain corresponding borrow projectors in the context) *)
-            find_first_endable_loan_proj_in_abs ~symbolics span ctx abs;
+            find_first_endable_loan_proj_in_abs ~symbolics ~projs span ctx abs;
             (* Continue *)
             EAbs abs :: explore_env ctx env)
     | EAbs abs :: env
@@ -3018,8 +3085,8 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         (* The parent is still live, so the abstraction must remain. A
            shared projection with no readers can nevertheless end. *)
         let abs = forget_ended abs in
-        find_first_endable_loan_proj_in_abs ~shared_only:true ~symbolics span
-          ctx abs;
+        find_first_endable_loan_proj_in_abs ~shared_only:true ~symbolics ~projs
+          span ctx abs;
         EAbs abs :: explore_env ctx env
     | b :: env -> b :: explore_env ctx env
   in
@@ -3085,10 +3152,38 @@ let find_shared_loan_in_dead_nested_borrow (ctx : eval_ctx) : loan_id option =
     None
   with FoundLoan lid -> Some lid
 
+(** Whether {!simplify_dummy_values_useless_abs} ends the calls which only keep
+    shared borrows, by default. Every domain has its own value. *)
+let end_shared_calls_key = Domain.DLS.new_key (fun () -> false)
+
+let end_shared_calls () = Domain.DLS.get end_shared_calls_key
+
+let retry_ending_shared_calls (f : unit -> 'a) : 'a =
+  if end_shared_calls () then f ()
+  else
+    let attempt f =
+      try Some (Errors.with_recoverable_errors f) with Errors.RFailure -> None
+    in
+    match attempt f with
+    | Some x -> x
+    | None -> (
+        let retry () =
+          Domain.DLS.set end_shared_calls_key true;
+          Fun.protect
+            ~finally:(fun () -> Domain.DLS.set end_shared_calls_key false)
+            f
+        in
+        match attempt retry with
+        | Some x -> x
+        | None ->
+            (* Report the first error *)
+            if Errors.all_recoverable () then raise Errors.RFailure else f ())
+
 let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
     ?(snapshots : bool = true) ?(filter_avalues : bool = true)
     (span : Meta.span) : cm_fun =
  fun ctx0 ->
+  let end_shared = end_shared || end_shared_calls () in
   [%ldebug eval_ctx_to_string ctx0];
   (* Simplify the context as long as it leads to changes - TODO: make this more efficient *)
   let rec simplify ctx0 =

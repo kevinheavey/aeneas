@@ -131,16 +131,16 @@ structure Store where
 @[rust_loop_body]
 def Store.remove_loop0_loop0.body
   (dropped : Std.U32) (x : Std.U32) (iter : core.slice.iter.Iter Std.U32) :
-  Result (ControlFlow (core.slice.iter.Iter Std.U32) (Std.U32 × Std.U32))
+  Result (ControlFlow (core.slice.iter.Iter Std.U32) (Std.U32 × Bool))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok (done (dropped, 2#u32))
+  | none => ok (done (dropped, false))
   | some k =>
     let b ← lift (core.cmp.impls.PartialEqU32.eq k x)
     if b
     then let dropped1 ← dropped + 1#u32
-         ok (done (dropped1, 0#u32))
+         ok (done (dropped1, true))
     else ok (cont iter1)
 
 /-- [retain_closures::{retain_closures::Store}::remove]: loop 1:
@@ -149,7 +149,7 @@ def Store.remove_loop0_loop0.body
 @[rust_loop]
 def Store.remove_loop0_loop0
   (iter : core.slice.iter.Iter Std.U32) (dropped : Std.U32) (x : Std.U32) :
-  Result (Std.U32 × Std.U32)
+  Result (Std.U32 × Bool)
   := do
   loop
     (fun iter1 => Store.remove_loop0_loop0.body dropped x iter1)
@@ -172,13 +172,10 @@ def Store.remove_loop0.body
     let iter ←
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
         keys
-    let (dropped1, i) ← Store.remove_loop0_loop0 iter dropped tupled_args
-    match i with
-    | 0#uscalar => ok (cont (v2, dropped1, v1))
-    | 1#uscalar =>
-      let v3 ← alloc.vec.Vec.push v1 tupled_args
-      ok (cont (v2, dropped1, v3))
-    | _ =>
+    let (dropped1, b) ← Store.remove_loop0_loop0 iter dropped tupled_args
+    if b
+    then ok (cont (v2, dropped1, v1))
+    else
       let v3 ← alloc.vec.Vec.push v1 tupled_args
       ok (cont (v2, dropped1, v3))
 

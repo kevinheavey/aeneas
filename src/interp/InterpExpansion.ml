@@ -449,7 +449,9 @@ let expand_symbolic_value_shared_borrow (span : Meta.span)
                by region abstractions, and is thus inaccessible: such a value can't
                be expanded)
             *)
-            [%cassert] span (loans = []) "Unreachable";
+            [%cassert] span 
+              (loans = [] || proj.sv_id <> original_sv.sv_id)
+               "Unreachable";
             (* Check if we need to reborrow *)
             match reborrow_ashared (Option.get proj_regions) proj with
             | None -> super#visit_ASymbolic proj_regions pm aproj
@@ -467,13 +469,15 @@ let expand_symbolic_value_shared_borrow (span : Meta.span)
         | EProjLoans _ ->
             (* Loans are handled later *)
             ESymbolic (pm, aproj)
-        | EProjBorrows { proj = _; loans } ->
+        | EProjBorrows { proj; loans } ->
             (* We should never expand a symbolic value which has consumed given
                back values (because then it means the symbolic value was consumed
                by region abstractions, and is thus inaccessible: such a value can't
                be expanded)
             *)
-            [%cassert] span (loans = []) "Unreachable";
+            [%cassert] span 
+              (loans = [] || proj.sv_id <> original_sv.sv_id)
+               "Unreachable";
             (* No need to check for reborrows of shared values: we don't track
                them in abstraction expressions *)
             super#visit_ESymbolic proj_regions pm aproj

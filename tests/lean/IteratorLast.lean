@@ -28,19 +28,6 @@ def core.iter.adapters.filter_map.filter_map_fold.closure (T : Type _) (B :
   Type _) (Acc : Type _) (T3 : Type _) (T4 : Type _) :=
   T3 × T4
 
-/-- [core::iter::adapters::filter_map::filter_map_fold]:
-    Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 35:0-38:30
-    Name pattern: [core::iter::adapters::filter_map::filter_map_fold] -/
-@[rust_fun "core::iter::adapters::filter_map::filter_map_fold"]
-def core.iter.adapters.filter_map.filter_map_fold
-  {T : Type _} {B : Type _} {Acc : Type _} {T3 : Type _} {T4 : Type _}
-  (opsfunctionFnMutT3TupleTOptionInst : core.ops.function.FnMut T3 T (Option
-  B)) (opsfunctionFnMutT4PairAccInst : core.ops.function.FnMut T4 (Acc × B)
-  Acc) (f : T3) (fold : T4) :
-  Result (core.iter.adapters.filter_map.filter_map_fold.closure T B Acc T3 T4)
-  := do
-  ok (f, fold)
-
 /-- [core::iter::adapters::filter_map::filter_map_fold::{impl core::ops::function::FnMut<(Acc, T), Acc> for core::iter::adapters::filter_map::filter_map_fold::{closure}<T, B, Acc, T3, T4>}::call_mut]:
     Source: '/rustc/library/core/src/iter/adapters/filter_map.rs', lines 39:4-39:20
     Name pattern: [core::iter::adapters::filter_map::filter_map_fold::{core::ops::function::FnMut<core::iter::adapters::filter_map::filter_map_fold::closure<@T, @B, @Acc, @T3, @T4>, (@Acc, @T), @Acc>}::call_mut] -/
@@ -143,14 +130,10 @@ def
   (fold : Fold) :
   Result Acc
   := do
-  let c ←
-    core.iter.adapters.filter_map.filter_map_fold
-      opsfunctionFnMutFTupleClause0_ItemOptionInst
-      opsfunctionFnMutFoldPairAccInst self.f fold
   core.iter.traits.iterator.Iterator.fold.default traitsiteratorIteratorInst
     (core.iter.adapters.filter_map.filter_map_fold.closure.Insts.CoreOpsFunctionFnMutPairAcc
     opsfunctionFnMutFTupleClause0_ItemOptionInst
-    opsfunctionFnMutFoldPairAccInst) self.inner init c
+    opsfunctionFnMutFoldPairAccInst) self.inner init (self.f, fold)
 
 /-- Trait implementation: [core::slice::iter::{impl core::iter::traits::exact_size::ExactSizeIterator<&'_ T> for core::slice::iter::Iter<'_0, T>}]
     Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 140:8-140:50; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2

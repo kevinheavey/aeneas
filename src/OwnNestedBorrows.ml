@@ -101,12 +101,19 @@ let erase_all_visitor =
 
 let erase_all (ty : ty) : ty = erase_all_visitor#visit_ty () ty
 
+(** The structures and enumerations whose fields have marked borrows: see
+    {!own_borrowed_fields} *)
+let marked_decls : TypeDeclId.TreeSet.t ref = ref TypeDeclId.TreeSet.empty
+
 let has_mark (ty : ty) : bool =
   let exception Found in
   let visitor =
     object
       inherit [_] iter_ty
       method! visit_region _ r = if r = mark then raise Found
+
+      method! visit_type_decl_id _ id =
+        if TypeDeclId.TreeSet.mem id !marked_decls then raise Found
     end
   in
   try
@@ -337,6 +344,9 @@ let trait_ref_has_mark (tr : trait_ref) : bool =
     object
       inherit [_] iter_ty
       method! visit_region _ r = if r = mark then raise Found
+
+      method! visit_type_decl_id _ id =
+        if TypeDeclId.TreeSet.mem id !marked_decls then raise Found
     end
   in
   try
@@ -506,8 +516,13 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
                            (List.map erase tr.trait_decl_ref.generics.types))
                     then give_up "a trait is implemented for other borrows"
                 | None ->
-                    if is_library_name impl.item_meta.name then
-                      super#visit_trait_ref env tr
+                    if
+                      is_library_name impl.item_meta.name
+                      (* We check the methods for a marked structure like all the
+                         other functions which use it *)
+                      || not
+                           (TypeDeclId.TreeSet.is_empty !marked_decls)
+                    then super#visit_trait_ref env tr
                     else give_up "a trait method may move the borrows")
             | BuiltinOrAuto _ -> (
                 match
@@ -648,6 +663,9 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
         match kind with
         | BShared | BShallow -> TRef (RErased, ty, RShared)
         | BMut | BTwoPhaseMut | BUniqueImmutable -> TRef (RErased, ty, RMut))
+    | Aggregate (AggregatedAdt ({ id; _ }, _, _), _)
+      when TypeDeclId.TreeSet.mem id !marked_decls ->
+        give_up "the function creates a structure with marked borrows"
     | Aggregate
         (AggregatedAdt ({ id; builtin; generics }, variant_id, None), ops)
       when List.exists (fun op -> has_mark (operand_ty op)) ops -> (
@@ -725,6 +743,11 @@ let analyze (crate : crate) (candidates : candidates) (c : candidate)
         | Some (_, ty) -> assign ~check dest ty
         | None -> assign ~check dest (erase_all dest.ty));
         super#visit_Call env call dest unwind
+
+      method! visit_SetDiscriminant env p id =
+        if has_mark (update_place p).ty then
+          give_up "the variant of an enumeration with marked borrows changes";
+        super#visit_SetDiscriminant env p id
     end
   in
   while !changed do
@@ -1088,3 +1111,292 @@ let own_nested_borrows (crate : crate) : crate =
       fun_decls = FunDecls.map update crate.fun_decls;
       trait_impls = TraitImpls.map update_impl crate.trait_impls;
     }
+
+(** Structures whose fields are mutable borrows of structures with mutable
+    borrows.
+
+    Consider:
+    {[
+      struct Run<'r> { timer: &'r mut Timer, count: usize }
+      struct Round<'x, 'r> { run: &'x mut Run<'r> }
+
+      fn step(round: &mut Round<'_, '_>) { round.run.timer.start(); }
+    ]}
+    We don't support mutable borrows inside of mutable borrows in structures. But
+    if no function of the crate moves, replaces or swaps such a borrow, or
+    creates such a structure, the borrow stays in its field, like those in the
+    tables above. So we can translate the crate as if the structures owned the
+    values:
+    {[
+      struct Run<'r> { timer: Timer, count: usize }
+      struct Round<'x, 'r> { run: Run<'r> }
+    ]}
+    The structures are always behind a borrow: a function that gets one by value
+    would lose what it writes, so we give up. We consider all the functions which
+    use the structure, also those without a body: they may only get it behind a
+    shared borrow. *)
+let own_borrowed_fields (crate : crate) : crate =
+  let name_to_string = Print.name_to_string (Print.crate_to_fmt_env crate) in
+  let find_decl id = TypeDecls.find_opt id crate.type_decls in
+  let field_types (d : type_decl) : ty list =
+    match d.kind with
+    | Struct fields -> List.map (fun (f : field) -> f.field_ty) fields
+    | Enum variants ->
+        List.concat_map
+          (fun (v : variant) ->
+            List.map (fun (f : field) -> f.field_ty) v.fields)
+          variants
+    | _ -> []
+  in
+  let has_mut_ref (ty : ty) : bool =
+    let visitor =
+      object
+        inherit [_] iter_ty as super
+
+        method! visit_TRef env r ty kind =
+          if kind = RMut then raise Utils.Found;
+          super#visit_TRef env r ty kind
+      end
+    in
+    try
+      visitor#visit_ty () ty;
+      false
+    with Utils.Found -> true
+  in
+  (* The structures with mutable borrows which a type contains, also in the
+     fields of other structures *)
+  let holders (tys : ty list) : TypeDeclId.TreeSet.t =
+    let visited = ref TypeDeclId.TreeSet.empty in
+    let found = ref TypeDeclId.TreeSet.empty in
+    let visitor =
+      object (self)
+        inherit [_] iter_ty
+
+        method! visit_type_decl_id _ id =
+          if not (TypeDeclId.TreeSet.mem id !visited) then (
+            visited := TypeDeclId.TreeSet.add id !visited;
+            match find_decl id with
+            | Some d ->
+                let tys = field_types d in
+                if List.exists has_mut_ref tys then
+                  found := TypeDeclId.TreeSet.add id !found;
+                List.iter (self#visit_ty ()) tys
+            | None -> ())
+      end
+    in
+    List.iter (visitor#visit_ty ()) tys;
+    !found
+  in
+  (* Does the type have a mutable borrow of a value which contains others? *)
+  let nested_holders ~(direct : bool) (ty : ty) : TypeDeclId.TreeSet.t =
+    let found = ref TypeDeclId.TreeSet.empty in
+    let visitor =
+      object
+        inherit [_] iter_ty as super
+
+        method! visit_TRef env r ty kind =
+          (match (kind, ty) with
+          | RMut, TAdt { id; _ }
+            when (not direct) && TypeDeclId.TreeSet.mem id (holders [ ty ]) -> ()
+          | RMut, _ -> found := TypeDeclId.TreeSet.union (holders [ ty ]) !found
+          | _ -> ());
+          super#visit_TRef env r ty kind
+      end
+    in
+    visitor#visit_ty () ty;
+    !found
+  in
+  let can_own id =
+    match find_decl id with
+    | Some ({ src = ClosureType _; _ } : type_decl) -> false
+    | Some d ->
+        let visitor =
+          object
+            inherit [_] iter_ty as super
+            method! visit_TFnPtr _ _ = raise Utils.Found
+            method! visit_TRawPtr _ _ _ = raise Utils.Found
+
+            method! visit_TRef env r ty kind =
+              (match (ty, kind) with
+              | (TDynTrait _ | TVar _ | TTraitType _), RMut -> raise Utils.Found
+              | _ -> ());
+              super#visit_TRef env r ty kind
+          end
+        in
+        (try
+           List.iter (visitor#visit_ty ()) (field_types d);
+           true
+         with Utils.Found -> false)
+    | None -> false
+  in
+  let candidates =
+    let found = ref TypeDeclId.TreeSet.empty in
+    let add ids = found := TypeDeclId.TreeSet.union ids !found in
+    TypeDecls.iter
+      (fun id (d : type_decl) ->
+        match d.src with
+        | ClosureType _ -> ()
+        | _ ->
+            let ids =
+              List.map (nested_holders ~direct:true) (field_types d)
+              |> List.fold_left TypeDeclId.TreeSet.union TypeDeclId.TreeSet.empty
+            in
+            if not (TypeDeclId.TreeSet.is_empty ids) then
+              add (TypeDeclId.TreeSet.add id ids))
+      crate.type_decls;
+    FunDecls.iter
+      (fun _ (d : fun_decl) ->
+        List.iter
+          (fun ty -> add (nested_holders ~direct:false ty))
+          d.signature.inputs)
+      crate.fun_decls;
+    TypeDeclId.TreeSet.filter can_own !found
+  in
+  let mark_visitor =
+    object
+      inherit [_] map_ty as super
+
+      method! visit_TRef env r ty kind =
+        super#visit_TRef env (if kind = RMut then mark else r) ty kind
+    end
+  in
+  let map_fields (visit : ty -> ty) (d : type_decl) : type_decl =
+    let map_field (f : field) = { f with field_ty = visit f.field_ty } in
+    let kind =
+      match d.kind with
+      | Struct fields -> Struct (List.map map_field fields)
+      | Enum variants ->
+          Enum
+            (List.map
+               (fun (v : variant) ->
+                 { v with fields = List.map map_field v.fields })
+               variants)
+      | kind -> kind
+    in
+    { d with kind }
+  in
+  (* The marked structures that a type mentions, not behind a borrow if
+     [by_value], and not behind a shared borrow if [writable] *)
+  let mentioned ?(by_value = false) ?(writable = false) (ty : ty) :
+      TypeDeclId.TreeSet.t =
+    let found = ref TypeDeclId.TreeSet.empty in
+    let visited = ref TypeDeclId.TreeSet.empty in
+    let visitor =
+      object (self)
+        inherit [_] iter_ty as super
+
+        method! visit_TRef env r ty kind =
+          if by_value || (writable && kind = RShared) then ()
+          else super#visit_TRef env r ty kind
+
+        method! visit_type_decl_id _ id =
+          if TypeDeclId.TreeSet.mem id !marked_decls then
+            found := TypeDeclId.TreeSet.add id !found;
+          if not (TypeDeclId.TreeSet.mem id !visited) then (
+            visited := TypeDeclId.TreeSet.add id !visited;
+            match find_decl id with
+            | Some d -> List.iter (self#visit_ty ()) (field_types d)
+            | None -> ())
+      end
+    in
+    visitor#visit_ty () ty;
+    !found
+  in
+  let union = List.fold_left TypeDeclId.TreeSet.union TypeDeclId.TreeSet.empty in
+  let rec filter (ids : TypeDeclId.TreeSet.t) =
+    if TypeDeclId.TreeSet.is_empty ids then None
+    else (
+      marked_decls := ids;
+      let crate' =
+        {
+          crate with
+          type_decls =
+            TypeDecls.map
+              (fun (d : type_decl) ->
+                if TypeDeclId.TreeSet.mem d.def_id ids then
+                  map_fields (mark_visitor#visit_ty ()) d
+                else d)
+              crate.type_decls;
+        }
+      in
+      let discarded = ref TypeDeclId.TreeSet.empty in
+      let discard (d : fun_decl) ids msg =
+        if not (TypeDeclId.TreeSet.is_empty ids) then (
+          [%ltrace
+            "Not considering the borrows in structures as owned because of \
+             function "
+            ^ name_to_string d.item_meta.name
+            ^ ": " ^ msg];
+          discarded := TypeDeclId.TreeSet.union ids !discarded)
+      in
+      let bodies =
+        FunDecls.fold
+          (fun id (d : fun_decl) bodies ->
+            let s = d.signature in
+            discard d
+              (union (List.map (mentioned ~by_value:true) (s.output :: s.inputs)))
+              "it gets or returns one by value";
+            match d.body with
+            | StructuredBody body ->
+                let ids =
+                  union
+                    (List.map
+                       (fun (l : local) -> mentioned l.local_ty)
+                       body.locals.locals)
+                in
+                if TypeDeclId.TreeSet.is_empty ids then bodies
+                else (
+                  try
+                    let c =
+                      {
+                        inputs = s.inputs;
+                        types = TySet.empty;
+                        output = s.output;
+                      }
+                    in
+                    let body =
+                      analyze crate'
+                        {
+                          funs = FunDeclId.TreeMap.empty;
+                          impls = TraitImplId.TreeMap.empty;
+                        }
+                        c body
+                    in
+                    FunDeclId.TreeMap.add id body bodies
+                  with Give_up msg ->
+                    discard d ids msg;
+                    bodies)
+            | _ ->
+                discard d
+                  (union (List.map (mentioned ~writable:true) s.inputs))
+                  "it has no body";
+                bodies)
+          crate.fun_decls FunDeclId.TreeMap.empty
+      in
+      GlobalDecls.iter
+        (fun _ (d : global_decl) ->
+          discarded := TypeDeclId.TreeSet.union (mentioned d.ty) !discarded)
+        crate.global_decls;
+      if TypeDeclId.TreeSet.is_empty !discarded then Some (ids, crate', bodies)
+      else filter (TypeDeclId.TreeSet.diff ids !discarded))
+  in
+  let result = filter candidates in
+  marked_decls := TypeDeclId.TreeSet.empty;
+  match result with
+  | None -> crate
+  | Some (ids, crate', bodies) ->
+      {
+        crate' with
+        type_decls =
+          TypeDecls.map
+            (fun (d : type_decl) ->
+              if TypeDeclId.TreeSet.mem d.def_id ids then map_fields own d else d)
+            crate'.type_decls;
+        fun_decls =
+          FunDecls.map
+            (fun (d : fun_decl) ->
+              match FunDeclId.TreeMap.find_opt d.def_id bodies with
+              | Some body -> { d with body = StructuredBody body }
+              | None -> d)
+            crate.fun_decls;
+      }
