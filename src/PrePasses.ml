@@ -3006,9 +3006,12 @@ type label_exit =
     compiler checked that all the paths which read this variable assign it
     first, this value is never used. If the variable is only used in the label,
     we do the same before the switch which has all the assignments. The return
-    value gets one at the beginning of the function, for the same reason. *)
-let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
-    expr_body =
+    value gets one at the beginning of the function, for the same reason.
+
+    [initialized]: does the return value already have one, from an earlier call?
+    We update it. *)
+let guard_label_exits ?(initialized = ref false) (crate : crate)
+    (span : Meta.span) (body : expr_body) : expr_body =
   let extra = ref [] in
   let _, fresh_id =
     LocalId.mk_stateful_generator_starting_at_id
@@ -3958,7 +3961,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       | ({ kind = StorageLive _; _ } as st) :: ss -> st :: insert init ss
       | _ -> init @ ss
     in
-    match (!forgets_return, ty) with
+    match (!forgets_return || !initialized, ty) with
     | false, _ | _, TScalar _ -> block
     | true, _ -> (
         let init () =
@@ -3969,28 +3972,46 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
         | Some first ->
             (* The same after we moved the value, for instance into the result
                of a loop: see {!lower_outer_jumps} *)
+            let rec is_assigned (ss : statement list) =
+              match ss with
+              | { kind = Assign ({ kind = PlaceLocal id; _ }, _); _ } :: ss ->
+                  id = LocalId.zero || is_assigned ss
+              | { kind = Nop | StorageLive _ | StorageDead _; _ } :: ss ->
+                  is_assigned ss
+              | _ -> false
+            in
             let visitor =
               object
                 inherit [_] map_statement as super
 
                 method! visit_block env b =
                   let b = super#visit_block env b in
-                  let update (st : statement) =
-                    match st.kind with
-                    | Assign
-                        ( _,
-                          ( Use (Move { kind = PlaceLocal id; _ }, _)
-                          | Aggregate (_, [ Move { kind = PlaceLocal id; _ } ])
-                            ) )
-                      when id = LocalId.zero ->
-                        st :: Option.value (init ()) ~default:[]
-                    | _ -> [ st ]
+                  let rec update (ss : statement list) =
+                    match ss with
+                    | ({
+                         kind =
+                           Assign
+                             ( _,
+                               ( Use (Move { kind = PlaceLocal id; _ }, _)
+                               | Aggregate
+                                   (_, [ Move { kind = PlaceLocal id; _ } ]) )
+                             );
+                         _;
+                       } as st)
+                      :: ss
+                      when id = LocalId.zero && not (is_assigned ss) ->
+                        (st :: Option.value (init ()) ~default:[]) @ update ss
+                    | st :: ss -> st :: update ss
+                    | [] -> []
                   in
-                  { b with statements = List.concat_map update b.statements }
+                  { b with statements = update b.statements }
               end
             in
             let block = visitor#visit_block () block in
-            { block with statements = insert first block.statements })
+            if !initialized then block
+            else (
+              initialized := true;
+              { block with statements = insert first block.statements }))
   in
   {
     body with
@@ -4448,12 +4469,13 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
     loops. *)
 let update_loops (crate : crate) (f : fun_decl) : fun_decl =
   let lower ~outermost =
+    let initialized = ref false in
     (* Start with the labels: otherwise we would treat them like actual loops,
        and introduce variables for the jumps which cross them. *)
     let f =
       match f.body with
       | StructuredBody body ->
-          let body = guard_label_exits crate f.item_meta.span body in
+          let body = guard_label_exits ~initialized crate f.item_meta.span body in
           { f with body = StructuredBody body }
       | _ -> f
     in
@@ -4470,7 +4492,7 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
             body = resolve_local_labels ~new_charge:new_label_charge body.body;
           }
         in
-        let body = guard_label_exits crate f.item_meta.span body in
+        let body = guard_label_exits ~initialized crate f.item_meta.span body in
         update_loops_shapes crate { f with body = StructuredBody body }
     | _ -> update_loops_shapes crate f
   in
