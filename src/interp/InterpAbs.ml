@@ -162,6 +162,11 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
         (* We can't represent nested borrows, but we can end this one: a shared
            borrow gives nothing back, and neither do the borrows behind it *)
         ()
+    | VBorrow (VReservedMutBorrow _) ->
+        (* The path didn't activate this borrow, so it wrote nothing and there is
+           nothing to give back: we can end it. For instance, [v.push(f()?)]
+           reserves a borrow of [v] and may leave before the call to [push]. *)
+        ()
     | VBorrow bc -> (
         let _, ref_ty, kind = ty_as_ref v.ty in
         [%cassert_recover] recover span (ty_no_regions ref_ty)
@@ -200,8 +205,8 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
             let avl, input = to_inputs rid bv in
             push_abs (RVar (Free rid)) (av :: avl) (Some output) (Some input)
         | VReservedMutBorrow _ ->
-            (* This borrow should have been activated *)
-            [%craise] span "Unexpected")
+            (* See above *)
+            [%craise] span "Unreachable")
     | VLoan _ ->
         let rid = ctx.fresh_region_id () in
         let avl, input = to_inputs rid v in
