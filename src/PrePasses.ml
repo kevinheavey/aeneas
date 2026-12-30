@@ -5814,7 +5814,11 @@ let remove_metadata_calls (_ : crate) (f : fun_decl) : fun_decl =
     as a variant, and if all the statements in between are assignments to locals
     that don't occur in [x], [i] or [b] and that create no mutable borrow. A
     write to the elements in between would end [b], so that the interpreter
-    rejects the copy. *)
+    rejects the copy.
+
+    After a [match], we know what we know at the end of all the branches which
+    get there. For instance, in [while let Some(y) = x[i] { .. }] the other
+    branch leaves the loop. *)
 let reuse_matched_elements (crate : crate) (f : fun_decl) : fun_decl =
   let index_patterns =
     List.map NameMatcher.parse_pattern
@@ -5900,6 +5904,32 @@ let reuse_matched_elements (crate : crate) (f : fun_decl) : fun_decl =
     let forget id known =
       List.filter (fun (_, _, _, ids) -> not (List.mem id ids)) known
     in
+    (* What we still know after some statements; [None] if we don't get there *)
+    let rec after known (ss : statement list) =
+      match ss with
+      | [] -> Some known
+      | st :: rest -> (
+          match st.kind with
+          | Assign ({ kind = PlaceLocal id; _ }, rv)
+            when not (creates_mut_borrow rv) -> after (forget id known) rest
+          | StorageLive id | StorageDead id -> after (forget id known) rest
+          | Nop -> after known rest
+          | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior -> None
+          | Switch (_, branches) -> after_switch known branches rest
+          | _ -> after [] rest)
+    and after_switch known branches rest =
+      let ends =
+        List.filter_map (fun b -> after known b.statements) branches
+      in
+      match ends with
+      | [] -> None
+      | known :: ends ->
+          after
+            (List.filter
+               (fun x -> List.for_all (List.exists (fun y -> x == y)) ends)
+               known)
+            rest
+    in
     let rec walk known (ss : statement list) =
       match ss with
       | [] -> []
@@ -5956,8 +5986,11 @@ let reuse_matched_elements (crate : crate) (f : fun_decl) : fun_decl =
           st :: walk (forget id known) rest
       | ({ kind = Nop; _ } as st) :: rest -> st :: walk known rest
       | ({ kind = Switch (data, branches); _ } as st) :: rest ->
+          let known' =
+            Option.value ~default:[] (after_switch known branches [])
+          in
           { st with kind = Switch (data, List.map (block known) branches) }
-          :: walk [] rest
+          :: walk known' rest
       | st :: rest -> nested st :: walk [] rest
     and block known b = { b with statements = walk known b.statements }
     and nested st =
