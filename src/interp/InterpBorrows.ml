@@ -2617,6 +2617,40 @@ let abs_is_destructured (span : Meta.span) (destructure_shared_values : bool)
 exception FoundBorrowId of unique_borrow_id
 exception FoundAbsId of AbsId.id
 
+(** The projections of borrows in the abstractions of a context, with the regions
+    that the abstraction owns *)
+type borrow_projs = (region_set * symbolic_proj) list SymbolicValueId.Map.t
+
+let borrow_projs_of_ctx (ctx : eval_ctx) : borrow_projs =
+  let projs = ref SymbolicValueId.Map.empty in
+  let add owned (proj : symbolic_proj) =
+    projs :=
+      SymbolicValueId.Map.update proj.sv_id
+        (fun l -> Some ((owned, proj) :: Option.value l ~default:[]))
+        !projs
+  in
+  let visitor =
+    object
+      inherit [_] iter_abs as super
+      method! visit_ty _ _ = ()
+      method! visit_tvalue _ _ = ()
+      method! visit_abs_cont _ _ = ()
+
+      method! visit_abstract_shared_borrow owned asb =
+        match asb with
+        | AsbBorrow _ -> ()
+        | AsbProjReborrows proj -> add owned proj
+
+      method! visit_aproj owned proj =
+        (match proj with
+        | AProjBorrows { proj; _ } -> add owned proj
+        | _ -> ());
+        super#visit_aproj owned proj
+    end
+  in
+  env_iter_abs (fun abs -> visitor#visit_abs abs.regions.owned abs) ctx.env;
+  !projs
+
 (** Find the first endable loan projector in an abstraction.
 
     An endable loan projector is a loan projector over a symbolic value which
@@ -2624,9 +2658,26 @@ exception FoundAbsId of AbsId.id
 
     This function may raise a [FoundAbsProj] exception. *)
 let find_first_endable_loan_proj_in_abs ?(shared_only = false)
-    ?(symbolics : SymbolicValueId.Set.t Lazy.t option) (span : Meta.span)
-    (ctx : eval_ctx) (abs : abs) : unit =
-  (* [symbolics]: {!concrete_symbolics_of_ctx}, if we already computed it *)
+    ?(symbolics : SymbolicValueId.Set.t Lazy.t option)
+    ?(projs : borrow_projs Lazy.t option) (span : Meta.span) (ctx : eval_ctx)
+    (abs : abs) : unit =
+  (* [symbolics]: {!concrete_symbolics_of_ctx}, if we already computed it
+     [projs]: {!borrow_projs_of_ctx} (the same) *)
+  let has_borrow_proj (proj : symbolic_proj) : bool =
+    let projs =
+      match projs with
+      | Some projs -> Lazy.force projs
+      | None -> borrow_projs_of_ctx ctx
+    in
+    List.exists
+      (fun (owned, (proj' : symbolic_proj)) ->
+        proj_borrows_intersects_proj_loans span ctx
+          (owned, proj'.sv_id, proj'.proj_ty)
+          (abs.regions.owned, proj.sv_id, proj.proj_ty))
+      (Option.value
+         (SymbolicValueId.Map.find_opt proj.sv_id projs)
+         ~default:[])
+  in
   let is_concrete id =
     match symbolics with
     | Some ids -> SymbolicValueId.Set.mem id (Lazy.force ids)
@@ -2647,22 +2698,17 @@ let find_first_endable_loan_proj_in_abs ?(shared_only = false)
         | AProjLoans proj ->
             (* Check if there are borrow projectors in the context
                or symbolic values with the same id *)
-            let explore_shared = true in
             (* Look for the symbolic values first *)
             if not (is_concrete proj.proj.sv_id) then begin
               (* If we got there it means the symbolic value doesn't appear
                    in a concrete value in the context: check if there are
                    borrow projectors *)
-              match
-                lookup_intersecting_aproj_borrows_opt span explore_shared
-                  abs.regions.owned proj.proj ctx
-              with
-              | None ->
-                  (* No intersecting projections: we can end this loan projector *)
-                  raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
-              | Some _ ->
-                  (* There are intersecting projections: we can't end this loan projector *)
-                  super#visit_aproj env (AProjLoans proj)
+              if not (has_borrow_proj proj.proj) then
+                (* No intersecting projections: we can end this loan projector *)
+                raise (FoundAbsProj (abs.abs_id, proj.proj.sv_id))
+              else
+                (* There are intersecting projections: we can't end this loan projector *)
+                super#visit_aproj env (AProjLoans proj)
             end
         | AProjBorrows _ | AEndedProjLoans _ | AEndedProjBorrows _ | AEmpty ->
             super#visit_aproj env proj
@@ -2795,6 +2841,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
   (* We look at the same context until we end something: compute this once *)
   let borrowed = lazy (loans_with_shared_reserved_borrows ctx) in
   let symbolics = lazy (concrete_symbolics_of_ctx ctx) in
+  let projs = lazy (borrow_projs_of_ctx ctx) in
   let is_borrowed (l : loan_id) = BorrowId.Set.mem l (Lazy.force borrowed) in
   (* Small utilities: we do not modify the region abstractions marked as frozen
      (i.e., which should not be ended) - it is usually important that those remain
@@ -3029,7 +3076,7 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
             (* There are remaining loans: we can't end the abstraction *)
             (* Check if we can end some loan projectors (because there doesn't
                remain corresponding borrow projectors in the context) *)
-            find_first_endable_loan_proj_in_abs ~symbolics span ctx abs;
+            find_first_endable_loan_proj_in_abs ~symbolics ~projs span ctx abs;
             (* Continue *)
             EAbs abs :: explore_env ctx env)
     | EAbs abs :: env
@@ -3038,8 +3085,8 @@ let rec simplify_dummy_values_useless_abs_aux (config : config)
         (* The parent is still live, so the abstraction must remain. A
            shared projection with no readers can nevertheless end. *)
         let abs = forget_ended abs in
-        find_first_endable_loan_proj_in_abs ~shared_only:true ~symbolics span
-          ctx abs;
+        find_first_endable_loan_proj_in_abs ~shared_only:true ~symbolics ~projs
+          span ctx abs;
         EAbs abs :: explore_env ctx env
     | b :: env -> b :: explore_env ctx env
   in

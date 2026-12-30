@@ -135,8 +135,8 @@ let undo_shared_expansions_aux (span : Meta.span) (ctx0 : eval_ctx)
             abs)
   in
   let ctx' = ctx_map_abs restore ctx in
-  let ids, _ = compute_ctx_ids ctx' in
-  let ids0, _ = compute_ctx_ids ctx0 in
+  let ids, _ = compute_ctx_value_ids ctx' in
+  let ids0, _ = compute_ctx_value_ids ctx0 in
   let fresh_blids = BorrowId.Set.diff !blids ids0.blids in
   let fresh_sids = SymbolicValueId.Set.diff !sids ids0.sids in
   if
@@ -838,7 +838,7 @@ let reborrow_ashared_loans (span : Meta.span) (loop_id : LoopId.id option)
   let fresh_absl = List.map (fun abs -> EAbs abs) !fresh_absl in
   let ctx = { ctx with env = List.append fresh_absl ctx.env } in
 
-  let _, new_ctx_ids_map = compute_ctx_ids ctx in
+  let _, new_ctx_ids_map = compute_ctx_value_ids ctx in
 
   (* Synthesize *)
   let cf e =
@@ -1069,8 +1069,8 @@ let reborrow_ashared_loans_symbolic_borrows_no_synth (span : Meta.span)
 let compute_ctx_fresh_ordered_symbolic_values (span : Meta.span)
     ~(only_modified_svalues : bool) (ctx : eval_ctx) (fp_ctx : eval_ctx) :
     symbolic_value list =
-  let old_ids, _ = compute_ctx_ids ctx in
-  let fp_ids, fp_ids_maps = compute_ctx_ids fp_ctx in
+  let old_ids, _ = compute_ctx_value_ids ctx in
+  let fp_ids, fp_ids_maps = compute_ctx_value_ids fp_ctx in
   let fresh_sids = SymbolicValueId.Set.diff fp_ids.sids old_ids.sids in
 
   (* Compute the set of symbolic values which appear inside *frozen* abstractions.

@@ -995,7 +995,9 @@ let ids_sets_inter (ids0 : ids_sets) (ids1 : ids_sets) : ids_sets =
     TODO: there misses information. *)
 type ids_to_values = { sids_to_values : symbolic_value SymbolicValueId.Map.t }
 
-let compute_ids () =
+(** If [regions] is false, we don't explore the types, and don't return region
+    ids. This is much faster. *)
+let compute_ids ?(regions = true) () =
   let blids = ref BorrowId.Set.empty in
   let borrow_ids = ref BorrowId.Set.empty in
   let unique_borrow_ids = ref UniqueBorrowIdSet.empty in
@@ -1069,6 +1071,7 @@ let compute_ids () =
       method! visit_AsbBorrow _ bid sid = add_shared_borrow bid sid
       method! visit_abs_id _ id = aids := AbsId.Set.add id !aids
       method! visit_region_id _ id = rids := RegionId.Set.add id !rids
+      method! visit_ty env ty = if regions then super#visit_ty env ty
 
       method! visit_symbolic_value env sv =
         sids := SymbolicValueId.Set.add sv.sv_id !sids;
@@ -1121,6 +1124,21 @@ let compute_ctxs_ids (ctxl : eval_ctx list) : ids_sets * ids_to_values =
 (** Compute the sets of ids found in a context. *)
 let compute_ctx_ids (ctx : eval_ctx) : ids_sets * ids_to_values =
   compute_ctxs_ids [ ctx ]
+
+let last_value_ids : (env * (ids_sets * ids_to_values)) option Domain.DLS.key =
+  Domain.DLS.new_key (fun () -> None)
+
+(** Same as {!compute_ctx_ids}, but without the region ids. We often do this
+    several times in a row for the same context: remember the last result. *)
+let compute_ctx_value_ids (ctx : eval_ctx) : ids_sets * ids_to_values =
+  match Domain.DLS.get last_value_ids with
+  | Some (env, ids) when env == ctx.env -> ids
+  | _ ->
+      let compute, get_ids, get_ids_to_values = compute_ids ~regions:false () in
+      compute#visit_eval_ctx () ctx;
+      let ids = (get_ids (), get_ids_to_values ()) in
+      Domain.DLS.set last_value_ids (Some (ctx.env, ids));
+      ids
 
 (** Same as the field [shared_loans_to_values] of {!compute_ctx_ids}, without
     the other sets, which take much longer to compute. *)

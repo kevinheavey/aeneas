@@ -123,7 +123,7 @@ let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :
     TODO: will not be necessary once we destructure the avalues. *)
 let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   (* Compute the set of shared borrows *)
-  let ids, _ = compute_ctx_ids ctx in
+  let ids, _ = compute_ctx_value_ids ctx in
   let shared_borrows = ids.non_unique_shared_borrow_ids in
 
   let removed = ref false in
@@ -142,7 +142,9 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
              give nothing back when they end. *)
           InterpBorrows.only_shared_borrows_in_value span ctx sv
         then (
-          removed := true;
+          if ValuesUtils.value_has_borrows (Some span) ctx.type_ctx.type_infos sv.value
+          then
+            removed := true;
           self#visit_AEndedSharedLoan env sv child)
         else super#visit_ASharedLoan env pm bid sv child
 
