@@ -22,6 +22,58 @@ let log = L.statements_log
     [eval_switch] *)
 exception Join_failed
 
+(** The switches whose branches we must match with the joined context, even if we
+    only need the contexts (see [eval_switch_with_join_aux]). [None]: all of
+    them. *)
+let switches_to_match_key : Meta.span list option Domain.DLS.key =
+  Domain.DLS.new_key (fun () -> None)
+
+(** Evaluate the body of a function, without matching the branches of a switch
+    with the joined context while we compute the fixed point of a loop: we only
+    need the joined context then. The matches happen when we evaluate the loop
+    from its fixed point. If one of them fails, we join in another way (see
+    [eval_switch]), and the fixed point may be wrong: note the switch, and start
+    again if we can not translate the function. *)
+let skipping_matches (eval : unit -> 'a) : 'a =
+  let with_switches : type b.
+      Meta.span list option -> (unit -> b) -> b * Meta.span list option =
+   fun spans f ->
+    let saved = Domain.DLS.get switches_to_match_key in
+    Domain.DLS.set switches_to_match_key spans;
+    Fun.protect
+      ~finally:(fun () -> Domain.DLS.set switches_to_match_key saved)
+      (fun () ->
+        let x = f () in
+        (x, Domain.DLS.get switches_to_match_key))
+  in
+  let rec eval_with (n : int) (spans : Meta.span list) : 'a =
+    let x, spans' =
+      with_switches (Some spans) (fun () -> Errors.attempt eval)
+    in
+    match (x, spans') with
+    | Some x, _ -> x
+    | None, Some spans'
+      when n > 0 && List.compare_lengths spans' spans > 0 ->
+        eval_with (n - 1) spans'
+    | None, _ -> fst (with_switches None eval)
+  in
+  if !Config.recover_joins then eval () else eval_with 2 []
+
+(** Can we skip the matches of this switch? *)
+let skip_matches (span : Meta.span) : bool =
+  InterpLoopsFixedPoint.evaluating_for_context ()
+  &&
+  match Domain.DLS.get switches_to_match_key with
+  | None -> false
+  | Some spans -> not (List.mem span spans)
+
+(** Remember that a match failed *)
+let match_failed (span : Meta.span) : unit =
+  match Domain.DLS.get switches_to_match_key with
+  | Some spans when not (List.mem span spans) ->
+      Domain.DLS.set switches_to_match_key (Some (span :: spans))
+  | _ -> ()
+
 (** Drop a value at a given place - TODO: factorize this with [assign_to_place]
 *)
 let drop_value (config : config) (span : Meta.span) (p : place) : cm_fun =
@@ -1409,13 +1461,20 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
       (* Generate the let expression *)
       cf (SA.Join (ctx, output_values, output_abs))
     in
-    let resl = List.map match_ctx ctxl in
+    let match_ctxs () =
+      try List.map match_ctx ctxl
+      with e ->
+        match_failed span;
+        raise e
+    in
+    let skip = skip_matches span in
+    let resl = if skip then [] else match_ctxs () in
 
     (* We can now call the continuation introduced when branching to group the
        expressions of the branches into a single branching expression (i.e.,
        we group the expressions for the [then] and [else] branches into a single
        [if then else] expression. *)
-    let bound_expr = cf resl in
+    let bound_expr = if skip then SA.Panic else cf resl in
 
     (* Generate the let expression *)
     let cf (el : SA.expr list) : SA.expr =

@@ -108,10 +108,20 @@ let all_recoverable_key = Domain.DLS.new_key (fun () -> false)
 
 let all_recoverable () = Domain.DLS.get all_recoverable_key
 
+(** See {!attempt} *)
+exception Attempt_failed
+
+let attempting_key = Domain.DLS.new_key (fun () -> false)
+
+(** Raise the proper exception if we do not register the errors *)
+let check_attempt () =
+  if all_recoverable () then raise RFailure
+  else if Domain.DLS.get attempting_key then raise Attempt_failed
+
 (** Register an error, and throw an exception if [throw] is true *)
 let save_error_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) =
-  if all_recoverable () then raise RFailure;
+  check_attempt ();
   push_error file line span msg;
   if !Config.fail_hard then (
     let msg = format_error_message_with_file_line file line span msg in
@@ -126,8 +136,8 @@ let add_loc (file : string) (line : int) (x : string -> int -> 'a) : 'a =
 
 let craise_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) =
-  if all_recoverable () then raise RFailure
-  else if !Config.fail_hard then (
+  check_attempt ();
+  if !Config.fail_hard then (
     let msg = format_error_message_with_file_line file line span msg in
     log#serror (msg ^ "\n");
     raise (Failure msg))
@@ -141,8 +151,8 @@ let craise (file : string) (line : int) (span : Meta.span) (msg : string) =
 (** Throw an exception, but do not register an error *)
 let craise_opt_span_silent (file : string) (line : int)
     (span : Meta.span option) (msg : string) =
-  if all_recoverable () then raise RFailure
-  else if !Config.fail_hard then
+  check_attempt ();
+  if !Config.fail_hard then
     let msg = format_error_message_with_file_line file line span msg in
     raise (Failure msg)
   else raise (CFailure { span; file; line; msg })
@@ -157,6 +167,16 @@ let with_recoverable_errors (f : unit -> 'a) : 'a =
   let saved = all_recoverable () in
   Domain.DLS.set all_recoverable_key true;
   Fun.protect ~finally:(fun () -> Domain.DLS.set all_recoverable_key saved) f
+
+(** Evaluate a function which we evaluate again, in another way, if it fails: we
+    do not register the first error, and return [None]. Contrary to
+    {!with_recoverable_errors}, no other handler catches it. *)
+let attempt (f : unit -> 'a) : 'a option =
+  let saved = Domain.DLS.get attempting_key in
+  Domain.DLS.set attempting_key true;
+  Fun.protect
+    ~finally:(fun () -> Domain.DLS.set attempting_key saved)
+    (fun () -> try Some (f ()) with Attempt_failed -> None)
 
 (** Lazy assert *)
 let classert_opt_span (file : string) (line : int) (span : Meta.span option)
@@ -256,8 +276,8 @@ let silent_unwrap (file : string) (line : int) (span : Meta.span)
 
 let opt_raise_opt_span (file : string) (line : int) (span : Meta.span option)
     (msg : string) : unit =
-  if !Config.fail_hard && all_recoverable () then raise RFailure
-  else if !Config.fail_hard then (
+  if !Config.fail_hard then (
+    check_attempt ();
     let msg = format_error_message_with_file_line file line span msg in
     log#serror (msg ^ "\n");
     raise (Failure msg))

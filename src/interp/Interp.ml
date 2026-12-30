@@ -682,7 +682,10 @@ let evaluate_function_symbolic ?(keep_backward = fun _ -> true)
   let symbolic =
     try
       let body = [%add_loc] body_as_body_exn fdef.body in
-      let ctx_resl, cc = eval_function_body config body.body ctx in
+      let ctx_resl, cc =
+        InterpStatements.skipping_matches (fun () ->
+            eval_function_body config body.body ctx)
+      in
       let finish_branch (ctx, res) = finish res ctx in
       if synthesize then Some (cc (List.map finish_branch ctx_resl))
       else (
