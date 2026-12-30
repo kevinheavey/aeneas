@@ -14449,6 +14449,12 @@ let split_adapters (crate : crate) : crate * TypeDeclId.TreeSet.t =
         | Some (`Zip | `Chain), a :: b :: _ ->
             (adapter ty = Some `Chain && has_mut_borrow ty)
             || wanted_arg a || wanted_arg b
+            (* {!split_iterators} handles the simple ones *)
+            || adapter ty = Some `Zip
+               && has_mut_borrow b
+               && (match adapter a with
+               | None | Some (`Zip | `Enumerate) -> false
+               | Some _ -> true)
         | Some `Enumerate, a :: _ -> wanted_arg a
         (* {!inline_closures} already looked at these *)
         | Some (`Closure `Map), a :: _ -> has_mut_borrow a
@@ -14944,10 +14950,21 @@ let split_adapters (crate : crate) : crate * TypeDeclId.TreeSet.t =
           (* Return the parts, and the statements to put where the iterator is
              moved into an adapter *)
           let rec build (at : statement) (op : operand) (tr : trait_ref_kind) =
+            let leaf () =
+              let x = fresh_local at.span (operand_ty op) in
+              (`Leaf (x, tr, "next"), [ set at x op ])
+            in
+            let saved = (!closures, !removed) in
+            try unfold op tr ~leaf
+            with Unsupported when not (has_mut_borrow (operand_ty op)) ->
+              (* For instance the result of a function: the library has models
+                 of the iterators without mutable borrows *)
+              closures := fst saved;
+              removed := snd saved;
+              leaf ()
+          and unfold (op : operand) (tr : trait_ref_kind) ~leaf =
             match (op, adapter (operand_ty op)) with
-            | _, None ->
-                let x = fresh_local at.span (operand_ty op) in
-                (`Leaf (x, tr, "next"), [ set at x op ])
+            | _, None -> leaf ()
             | Move { kind = PlaceLocal id; ty }, Some kind ->
                 require (uses id = 2);
                 let def, replaced = find id in
