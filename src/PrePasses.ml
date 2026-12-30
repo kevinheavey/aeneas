@@ -1299,6 +1299,8 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
                    returns := true;
                    init
                | Break i when i > depth ->
+                   (* With labels, a path can return this way *)
+                   if LocalId.Set.mem LocalId.zero init then returns := true;
                    candidates := LocalId.Set.union init !candidates;
                    init
                | StorageDead id -> LocalId.Set.remove id init
@@ -1380,25 +1382,29 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
       let map_exits
           (f : ret_set:bool -> statement list -> statement -> statement list)
           (b : block) : block =
-        (* We also return a boolean indicating whether the return value may be
-           initialized if we reach the end of the block *)
-        let rec map_block ret_set (b : block) : bool * block =
+        (* We also return a boolean indicating whether the return value is
+           initialized if we reach the end of the block, and [None] if we can't
+           reach it. After a branching, it is only initialized if this is the
+           case for all the branches: some may instead have set a variable that
+           we test later (see {!guard_label_exits}). *)
+        let rec map_block ret_set (b : block) : bool option * block =
           let set_by ret_set before =
             ret_set || List.exists initializes_carried before
           in
           let rec go ret_set before (ss : statement list) =
             match ss with
-            | [] -> (set_by ret_set before, List.rev before)
+            | [] -> (Some (set_by ret_set before), List.rev before)
             | ({ kind = Break _ | Return; _ } as jump) :: _ ->
-                (false, f ~ret_set (List.rev before) jump)
+                (None, f ~ret_set (List.rev before) jump)
             | ({ kind = Continue i; _ } as jump) :: _ when i > 0 ->
-                (false, f ~ret_set (List.rev before) jump)
+                (None, f ~ret_set (List.rev before) jump)
             | ({ kind = Continue _; _ } as st) :: _ ->
-                (false, List.rev (st :: before))
+                (None, List.rev (st :: before))
             | ({ kind = Switch (data, bs); _ } as st) :: ss ->
                 let ret_set = set_by ret_set before in
                 let sets, bs = List.split (List.map (map_block ret_set) bs) in
-                let ret_set = List.exists (fun b -> b) sets in
+                let sets = List.filter_map Fun.id sets in
+                let ret_set = sets <> [] && List.for_all Fun.id sets in
                 let st = { st with kind = Switch (data, bs) } in
                 let ret_set, ss = go ret_set [] ss in
                 (ret_set, List.rev_append before (st :: ss))
@@ -2964,16 +2970,18 @@ let split_moved_structures (crate : crate) (f : fun_decl) : fun_decl =
         { f with body = StructuredBody { body with body = block; locals } })
   | _ -> f
 
+(** The locals that a path assigned, and didn't move since: those that all the
+    paths which reach a point assigned, and those that one of them may have
+    assigned. *)
+type assigned = { surely : LocalId.Set.t; maybe : LocalId.Set.t }
+
 (** How a path of the body of a label ends: see {!guard_label_exits} *)
 type label_exit =
-  | Falls of bool
-      (** Reaches the end of the block. The boolean tells whether the path
-          assigned the return value in the label, and didn't move it since. *)
-  | Leaves of bool  (** Breaks out of the label (the same) *)
+  | Falls of assigned  (** Reaches the end of the block *)
+  | Leaves of assigned  (** Breaks out of the label *)
   | Stops  (** Leaves the function, or an enclosing loop *)
-  | Mixed of { left : bool; fell : bool }
-      (** Some paths leave the label (the variable tells which ones). The
-          booleans are those of [Leaves] and [Falls]. *)
+  | Mixed of { left : assigned; fell : assigned }
+      (** Some paths leave the label (the variable tells which ones) *)
 
 (** Resolve the labels for which {!resolve_local_labels} would duplicate too
     much code. We introduce a variable which tells whether we left the label:
@@ -3244,71 +3252,164 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
     let ret = List.hd body.locals.locals in
     { kind = PlaceLocal ret.index; ty = ret.local_ty }
   in
-  (* The option type, if we can't build some value of the type of the return
-     value *)
-  let ret_option =
-    lazy
-      (let pattern = NameMatcher.parse_pattern "core::option::Option" in
-       match
-         TypeDecls.values crate.type_decls
-         |> List.find_opt (fun (d : type_decl) ->
-                ExtractName.match_name crate pattern d.item_meta.name)
-       with
-       | Some ({ kind = Enum variants; _ } as d) -> (
-           let some_value = assign_some_value 3 ret in
-           let find name =
-             VariantId.of_int
-               (Option.get
-                  (List.find_index
-                     (fun (v : variant) -> v.variant_name = name)
-                     variants))
-           in
-           match some_value with
-           | Some _ -> None
-           | None ->
-               let r : type_decl_ref =
-                 {
-                   id = d.def_id;
-                   generics = { empty_generic_args with types = [ ret.ty ] };
-                   builtin = None;
-                 }
-               in
-               Some (r, find "None", find "Some"))
-       | _ -> None)
+  let find_enum name : (VariantId.id list * type_decl) option =
+    let pattern = NameMatcher.parse_pattern name in
+    TypeDecls.values crate.type_decls
+    |> List.find_map (fun (d : type_decl) ->
+           match d.kind with
+           | Enum variants
+             when ExtractName.match_name crate pattern d.item_meta.name ->
+               Some (List.mapi (fun i _ -> VariantId.of_int i) variants, d)
+           | _ -> None)
   in
+  let enum_ty (d : type_decl) types : type_decl_ref =
+    {
+      id = d.def_id;
+      generics = { empty_generic_args with types };
+      builtin = None;
+    }
+  in
+  let option = lazy (find_enum "core::option::Option") in
+  let result = lazy (find_enum "core::result::Result") in
+  (* Can we build some value of the type of the return value? *)
+  let has_some_return = lazy (assign_some_value 3 ret <> None) in
+  let local_ty (id : local_id) : ty =
+    match List.nth_opt body.locals.locals (LocalId.to_int id) with
+    | Some var -> var.local_ty
+    | None ->
+        (List.find (fun (var : local) -> var.index = id) !extra).local_ty
+  in
+  (* The number of times each local is assigned (as a whole) *)
+  let assignments (b : block) : int LocalId.Map.t =
+    let counts = ref LocalId.Map.empty in
+    let count (p : place) =
+      match p.kind with
+      | PlaceLocal id ->
+          counts :=
+            LocalId.Map.update id
+              (fun n -> Some (Option.value n ~default:0 + 1))
+              !counts
+      | _ -> ()
+    in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Assign env p rv =
+          count p;
+          super#visit_Assign env p rv
+
+        method! visit_Call env call p u =
+          count p;
+          super#visit_Call env call p u
+      end
+    in
+    visitor#visit_block () b;
+    !counts
+  in
+  let all_assignments = ref (assignments body.body) in
+  (* The number of uses of the locals, except the drops: we can drop a variable
+     without a value *)
+  let real_uses (b : block) : int LocalId.Map.t =
+    count_uses
+      {
+        b with
+        statements =
+          (map_statement
+             (fun (st : statement) ->
+               match st.kind with
+               | Drop _ -> []
+               | _ -> [ st ])
+             b)
+            .statements;
+      }
+  in
+  let all_uses = ref (real_uses body.body) in
+  let no_locals = { surely = LocalId.Set.empty; maybe = LocalId.Set.empty } in
+  let both a b =
+    {
+      surely = LocalId.Set.inter a.surely b.surely;
+      maybe = LocalId.Set.union a.maybe b.maybe;
+    }
+  in
+  (* After a join, a variable only has a value if all the paths assigned it *)
+  let joined a = { a with maybe = a.surely } in
+  (* The effect of a statement which isn't a switch *)
+  let update_assigned (a : assigned) (st : statement) : assigned =
+    let moved = ref LocalId.Set.empty in
+    let rec root (p : place) =
+      match p.kind with
+      | PlaceLocal id -> Some id
+      | PlaceProjection (_, Deref) | PlaceGlobal _ -> None
+      | PlaceProjection (p, _) -> root p
+    in
+    let visitor =
+      object
+        inherit [_] iter_statement
+
+        method! visit_Move _ p =
+          match root p with
+          | Some id -> moved := LocalId.Set.add id !moved
+          | None -> ()
+      end
+    in
+    visitor#visit_statement () st;
+    let a = { a with surely = LocalId.Set.diff a.surely !moved } in
+    match st.kind with
+    | Assign ({ kind = PlaceLocal id; _ }, _)
+    | Call (_, { kind = PlaceLocal id; _ }, _) ->
+        {
+          surely = LocalId.Set.add id a.surely;
+          maybe =
+            LocalId.Set.add id (LocalId.Set.diff a.maybe !moved);
+        }
+    | Loop b ->
+        let assigned =
+          LocalId.Set.of_list
+            (List.map fst (LocalId.Map.bindings (assignments b)))
+        in
+        { a with maybe = LocalId.Set.union a.maybe assigned }
+    | _ -> { a with maybe = LocalId.Set.diff a.maybe !moved }
+  in
+
   (* Resolve a label. We raise [Unresolved_label] if there are jumps we do not
      support.
 
-     If only the paths which leave the label (or only the others) assign the
-     return value before a test of the variable, then the join forgets that it is
-     initialized when [left] is true (or false). If we also can't give it a value
-     before, this test uses an option instead of the boolean. It contains the
-     return value for these paths. *)
+     After a join, we don't know anymore that a variable is initialized if only
+     the paths which leave the label assigned it (or only the others). This
+     matters for the return value and for the variables that we use after the
+     test: for those, the flag is an option instead of a boolean, which contains
+     their values. If both sides have such variables, we use a [Result]. *)
   let resolve (label : statement) (b : block) : statement list =
+    let label_body = b in
     let flag = lazy (fresh_flag ()) in
     (* We only choose between the boolean and the option when we reach the test:
-       until then, the assignments of the flag contain a code. *)
-    let code (st : statement) n =
+       until then, we assign to the flag the index of the information that we
+       need. *)
+    let infos = ref [ None ] in
+    let code (st : statement) info =
+      let n = List.length !infos in
+      infos := !infos @ [ info ];
       mk_assign st (Lazy.force flag)
         (CInteger (UnsignedInteger (Usize, Z.of_int n)))
         bool_ty
     in
-    let set (st : statement) ~(assigned : bool) (left : bool) =
-      code st ((2 * Bool.to_int left) + Bool.to_int assigned)
+    let set (st : statement) (assigned : assigned) (left : bool) =
+      code st (Some (left, assigned))
     in
     (* A value for the paths which don't use the flag *)
-    let any_value (st : statement) = code st 4 in
+    let any_value (st : statement) = code st None in
     (* The assignments of the flag for which we didn't choose yet *)
-    let map_codes (f : statement -> int -> statement) (ss : statement list) :
-        statement list =
-      let visitor =
-        object
-          inherit [_] map_statement as super
-
-          method! visit_statement env st =
+    let map_codes
+        (f : statement -> (bool * assigned) option -> statement list)
+        (ss : statement list) : statement list =
+      if not (Lazy.is_val flag) then ss
+      else
+        map_statement
+          (fun (st : statement) ->
             match st.kind with
             | Assign
-                ( { kind = PlaceLocal id; _ },
+                ( { kind; _ },
                   Use
                     ( Constant
                         {
@@ -3316,83 +3417,192 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                           ty = TScalar TBool;
                         },
                       _ ) )
-              when Lazy.is_val flag
-                   && (Lazy.force flag).kind = PlaceLocal id ->
-                f st (Z.to_int n)
-            | _ -> super#visit_statement env st
-        end
-      in
-      List.map (visitor#visit_statement ()) ss
+              when kind = (Lazy.force flag).kind ->
+                f st (List.nth !infos (Z.to_int n))
+            | _ -> [ st ])
+          { span; block_id = BlockId.zero; statements = ss }
+        |> fun b -> b.statements
     in
     let use_bool =
-      map_codes (fun st n ->
-          mk_assign st (Lazy.force flag) (CBool (n = 2 || n = 3)) bool_ty)
+      map_codes (fun st info ->
+          let left =
+            match info with
+            | Some (left, _) -> left
+            | None -> false
+          in
+          [ mk_assign st (Lazy.force flag) (CBool left) bool_ty ])
     in
-    (* Choose how to represent the flag for a test after some statements *)
-    let choose (ss : statement list) =
+    let used_outside =
+      let uses = real_uses b in
+      fun id ->
+        id = LocalId.zero
+        || Option.value (LocalId.Map.find_opt id !all_uses) ~default:0
+           > Option.value (LocalId.Map.find_opt id uses) ~default:0
+    in
+    let carried = ref LocalId.Set.empty in
+    (* Choose how to represent the flag for a test.
+
+       [ss]: the statements before the test
+       [rest]: those which follow it if we don't leave the label
+
+       If we use an option, return what it contains if we left the label, and
+       otherwise. *)
+    let choose (ss : statement list) (rest : statement list) =
       let codes = ref [] in
       ignore
         (map_codes
-           (fun st n ->
-             codes := n :: !codes;
-             st)
+           (fun st info ->
+             codes := info :: !codes;
+             [ st ])
            ss);
-      let only side =
-        List.for_all
-          (fun n ->
-            n = 4 || n land 1 = Bool.to_int (Bool.to_int side = n lsr 1))
+      let side left =
+        List.filter_map
+          (function
+            | Some (left', assigned) when left = left' -> Some assigned
+            | _ -> None)
           !codes
       in
-      let side =
-        if only true then Some true
-        else if only false then Some false
-        else None
+      let summary = function
+        | [] -> no_locals
+        | a :: l -> List.fold_left both a l
       in
-      match side with
-      | None -> None
-      | Some side ->
-          Option.map
-            (fun (r, none, some) -> (side, r, none, some, fresh_local (TAdt r)))
-            (Lazy.force ret_option)
+      let left = summary (side true) and fell = summary (side false) in
+      let used_in_rest = real_uses { b with statements = rest } in
+      let assigned_here = assignments label_body in
+      let can_carry id =
+        (not (is_input id))
+        && (match local_ty id with
+           | TScalar _ -> false
+           | _ -> true)
+        && (not (LocalId.Map.mem id empty_values))
+        &&
+        if id = LocalId.zero then not (Lazy.force has_some_return)
+        else
+          (* Otherwise it can have a value before the label *)
+          LocalId.Map.find_opt id !all_assignments
+          = LocalId.Map.find_opt id assigned_here
+          || LocalId.to_int id >= List.length body.locals.locals
+      in
+      let only a b used =
+        LocalId.Set.elements
+          (LocalId.Set.filter
+             (fun id -> can_carry id && used id)
+             (LocalId.Set.diff a.surely b.maybe))
+      in
+      let of_left = only left fell used_outside in
+      let of_rest =
+        only fell left (fun id ->
+            used_outside id || LocalId.Map.mem id used_in_rest)
+      in
+      let ty ids =
+        match List.map local_ty ids with
+        | [ ty ] -> ty
+        | tys -> mk_tuple_ty tys
+      in
+      let choice =
+        match
+          (of_left, of_rest, Lazy.force option, Lazy.force result)
+        with
+        | [], [], _, _ -> None
+        | _ :: _, _ :: _, _, Some ([ ok; err ], d) ->
+            let r = enum_ty d [ ty of_left; ty of_rest ] in
+            Some (r, (ok, of_left), (err, of_rest), None)
+        | _ :: _, _, Some ([ none; some ], d), _ ->
+            let r = enum_ty d [ ty of_left ] in
+            Some (r, (some, of_left), (none, []), Some none)
+        | [], _ :: _, Some ([ none; some ], d), _ ->
+            let r = enum_ty d [ ty of_rest ] in
+            Some (r, (none, []), (some, of_rest), Some none)
+        | _ -> None
+      in
+      Option.map
+        (fun (r, left, rest, any) ->
+          carried :=
+            LocalId.Set.union !carried
+              (LocalId.Set.of_list (snd left @ snd rest));
+          (r, left, rest, any, fresh_local (TAdt r)))
+        choice
     in
+    let local id : place = { kind = PlaceLocal id; ty = local_ty id } in
     let apply_choice choice (ss : statement list) : statement list =
       match choice with
       | None -> use_bool ss
-      | Some (side, r, none, some, flag) ->
+      | Some (r, left, rest, any, flag) ->
           map_codes
-            (fun st n ->
-              let variant, args =
-                if n < 4 && Bool.to_int side = n lsr 1 then (some, [ Move ret ])
-                else (none, [])
+            (fun st info ->
+              let mk kind = { st with kind } in
+              let build variant args =
+                mk
+                  (Assign
+                     ( flag,
+                       Aggregate (AggregatedAdt (r, Some variant, None), args)
+                     ))
               in
-              {
-                st with
-                kind =
-                  Assign
-                    ( flag,
-                      Aggregate (AggregatedAdt (r, Some variant, None), args) );
-              })
+              match (info, any) with
+              | None, None -> []
+              | None, Some any -> [ build any [] ]
+              | Some (is_left, _), _ -> (
+                  let variant, ids = if is_left then left else rest in
+                  match ids with
+                  | [] -> [ build variant [] ]
+                  | [ id ] -> [ build variant [ Move (local id) ] ]
+                  | _ ->
+                      let ty = mk_tuple_ty (List.map local_ty ids) in
+                      let tuple = fresh_local ty in
+                      let r =
+                        match ty with
+                        | TAdt r -> r
+                        | _ -> raise Unresolved_label
+                      in
+                      let fields = List.map (fun id -> Move (local id)) ids in
+                      [
+                        mk
+                          (Assign
+                             ( tuple,
+                               Aggregate (AggregatedAdt (r, None, None), fields)
+                             ));
+                        build variant [ Move tuple ];
+                      ]))
             ss
     in
     (* The statements at the beginning of a path after the test of the flag *)
-    let restore choice (st : statement) (left : bool) : statement list =
+    let restore choice (st : statement) (is_left : bool) : statement list =
       match choice with
-      | Some (side, _, _, some, flag) when side = left ->
-          let value : place =
+      | None -> []
+      | Some (_, left, rest, _, flag) ->
+          let variant, ids = if is_left then left else rest in
+          let payload ty : place =
             {
-              kind = PlaceProjection (flag, Field (Some some, FieldId.zero));
-              ty = ret.ty;
+              kind = PlaceProjection (flag, Field (Some variant, FieldId.zero));
+              ty;
             }
           in
-          [ { st with kind = Assign (ret, Use (Move value, NoRetag)) } ]
-      | _ -> []
+          let set id value =
+            {
+              st with
+              kind = Assign (local id, Use (Move value, NoRetag));
+            }
+          in
+          (match ids with
+          | [] -> []
+          | [ id ] -> [ set id (payload (local_ty id)) ]
+          | _ ->
+              let p = payload (mk_tuple_ty (List.map local_ty ids)) in
+              List.mapi
+                (fun i id ->
+                  set id
+                    {
+                      kind = PlaceProjection (p, Field (None, FieldId.of_int i));
+                      ty = local_ty id;
+                    })
+                ids)
     in
     let add (st : statement) ((b, exit) : block * label_exit) : block =
       match exit with
       | Falls assigned ->
-          { b with statements = b.statements @ [ set st ~assigned false ] }
+          { b with statements = b.statements @ [ set st assigned false ] }
       | Leaves assigned ->
-          { b with statements = b.statements @ [ set st ~assigned true ] }
+          { b with statements = b.statements @ [ set st assigned true ] }
       | Stops | Mixed _ -> b
     in
     let merge (exits : label_exit list) : label_exit =
@@ -3400,17 +3610,23 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
         (fun e0 e1 ->
           match (e0, e1) with
           | Stops, e | e, Stops -> e
-          | Falls a, Falls b -> Falls (a && b)
-          | Leaves a, Leaves b -> Leaves (a && b)
+          | Falls a, Falls b -> Falls (both a b)
+          | Leaves a, Leaves b -> Leaves (both a b)
           | _ ->
               let assigned = function
-                | Falls fell -> (true, fell)
-                | Leaves left -> (left, true)
-                | Mixed { left; fell } -> (left, fell)
-                | Stops -> (true, true)
+                | Falls fell -> (None, Some fell)
+                | Leaves left -> (Some left, None)
+                | Mixed { left; fell } -> (Some left, Some fell)
+                | Stops -> (None, None)
+              in
+              let merge a b =
+                match (a, b) with
+                | Some a, Some b -> both a b
+                | Some a, None | None, Some a -> a
+                | None, None -> no_locals
               in
               let l0, f0 = assigned e0 and l1, f1 = assigned e1 in
-              Mixed { left = l0 && l1; fell = f0 && f1 })
+              Mixed { left = merge l0 l1; fell = merge f0 f1 })
         Stops exits
     in
     let is_mixed = function
@@ -3454,16 +3670,6 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       match List.filter snd (List.mapi (fun i b -> (i, continues b)) bs) with
       | [ (i, _) ] when List.length bs > 1 -> Some i
       | _ -> None
-    in
-    (* Is the return value assigned after a statement? *)
-    let update_assigned assigned (st : statement) : bool =
-      let is_ret (p : place) = p.kind = ret.kind in
-      match st.kind with
-      | Assign (_, (Use (Move p, _) | Aggregate (_, [ Move p ])))
-        when is_ret p -> false
-      | Assign (p, _) | Call (_, p, _) -> assigned || is_ret p
-      | Loop _ -> assigned && not (assigns_return st)
-      | _ -> assigned
     in
     let rec visit inner assigned (b : block) : block * label_exit =
       let statements, exit = visit_list inner assigned b.statements in
@@ -3529,6 +3735,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
               let exit = merge (List.map snd bs) in
               match exit with
               | Falls assigned ->
+                  let assigned = joined assigned in
                   let rest, exit = visit_list inner assigned rest in
                   ( { st with kind = Switch (data, List.map fst bs) } :: rest,
                     exit )
@@ -3549,14 +3756,33 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                   in
                   (* There is no test if nothing follows *)
                   let tested = rest <> [] in
-                  let choice = if tested then choose [ st0 ] else None in
-                  let left_assigned, rest_assigned =
+                  let choice = if tested then choose [ st0 ] rest else None in
+                  (* The variables which have a value after the test *)
+                  let after_test is_left =
+                    let ids =
+                      match choice with
+                      | Some (_, (_, left), (_, rest), _, _) ->
+                          if is_left then left else rest
+                      | None -> []
+                    in
+                    joined
+                      {
+                        no_locals with
+                        surely =
+                          LocalId.Set.union
+                            (LocalId.Set.inter left_assigned.surely
+                               rest_assigned.surely)
+                            (LocalId.Set.of_list ids);
+                      }
+                  in
+                  let carries_return =
                     match choice with
-                    | None -> (left_assigned, rest_assigned)
-                    | Some (side, _, _, _, _) -> (side, not side)
+                    | Some (_, (_, left), (_, rest), _, _) ->
+                        List.mem LocalId.zero (left @ rest)
+                    | None -> false
                   in
                   if
-                    choice = None
+                    (not carries_return)
                     && List.exists
                          (fun ((b : block), _) ->
                            List.exists assigns_return b.statements)
@@ -3574,7 +3800,8 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                     @ init
                   in
                   let rest =
-                    visit rest_assigned
+                    visit
+                      (if tested then after_test false else rest_assigned)
                       { b with span = st.span; statements = rest }
                   in
                   if not tested then
@@ -3585,7 +3812,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                     let restore = restore choice st in
                     let left =
                       ( { b with span = st.span; statements = restore true },
-                        Leaves left_assigned )
+                        Leaves (after_test true) )
                     in
                     let exit = merge [ snd left; snd rest ] in
                     let if_left : switch_data =
@@ -3597,14 +3824,11 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                               SwitchValue (Move flag),
                               CBool true,
                               CBool false )
-                        | Some (side, r, none, some, flag) ->
-                            let value left =
-                              CDiscriminant (r, if left = side then some else none)
-                            in
+                        | Some (r, (left, _), (rest, _), _, flag) ->
                             ( flag,
                               SwitchDiscriminant flag,
-                              value true,
-                              value false )
+                              CDiscriminant (r, left),
+                              CDiscriminant (r, rest) )
                       in
                       let branch kind i : constant_expr * branch_id =
                         ({ kind; ty = flag.ty }, BranchId.of_int i)
@@ -3642,7 +3866,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
     in
     let inner = compute_inner b in
     let b, dead = keep_live inner b in
-    let b, exit = visit inner false b in
+    let b, exit = visit inner no_locals b in
     let b = { b with statements = use_bool b.statements } in
     match exit with
     | Leaves _ | Stops ->
@@ -3662,10 +3886,29 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
               | _ -> false)
             dead
         in
-        init @ (end_after_last_use early b).statements
-        @ List.map
-            (fun id -> { label with kind = StorageDead id })
-            (LocalId.Set.elements late)
+        let statements =
+          init @ (end_after_last_use early b).statements
+          @ List.map
+              (fun id -> { label with kind = StorageDead id })
+              (LocalId.Set.elements late)
+        in
+        (* Count the uses that we added *)
+        let b' = { b with statements } in
+        let update counts total =
+          let before = counts label_body and after = counts b' in
+          let count m id = Option.value (LocalId.Map.find_opt id m) ~default:0 in
+          LocalId.Set.iter
+            (fun id ->
+              total :=
+                LocalId.Map.add id
+                  (count !total id + count after id - count before id)
+                  !total)
+            !carried
+        in
+        update count_uses total_uses;
+        update real_uses all_uses;
+        update assignments all_assignments;
+        statements
     | Falls _ | Mixed _ -> raise Unresolved_label
   in
   let rec visit_block (b : block) : block =
