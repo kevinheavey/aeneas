@@ -43,6 +43,7 @@
  (modules
   BorrowCheck
   BorrowedElements
+  BorrowedParams
   ClosureRegions
   Collections
   Config

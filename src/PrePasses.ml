@@ -18721,6 +18721,15 @@ let apply_passes (crate : crate) : crate =
       crate
   in
   let crate =
+    let crate' = BorrowedParams.copy_for_borrows crate in
+    if crate' == crate then crate
+    else
+      {
+        crate' with
+        fun_decls = FunDecls.map (refresh_statement_ids crate') crate'.fun_decls;
+      }
+  in
+  let crate =
     if !Config.opt_backend = Some Lean then BorrowedElements.select_models crate
     else crate
   in
