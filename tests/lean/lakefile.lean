@@ -261,6 +261,7 @@ package «tests» {}
 @[default_target] lean_lib IteratorsInExits
 @[default_target] lean_lib CopiesOfSharedBorrows
 @[default_target] lean_lib LoopsOverSharedFields
+@[default_target] lean_lib LoopsWithEqualParents
 @[default_target] lean_lib OptionsOfMutBorrows
 @[default_target] lean_lib BorrowsInsideMutBorrows
 @[default_target] lean_lib LoopsAfterPartlyEnded
