@@ -888,7 +888,21 @@ let compute_fixed_abs_ids (ctx0 : eval_ctx) (ctx1 : eval_ctx) : AbsId.Set.t =
   let abs0 = ctx_get_abs ctx0 in
   let abs1 = ctx_get_abs ctx1 in
   let abs_ids = AbsId.Set.inter aids0 aids1 in
-  AbsId.Set.filter
+  (* If a parent isn't fixed, it can have another identifier in the join (see
+     [refresh_non_fixed_abs_ids]), so its children aren't fixed either *)
+  let rec remove_children fixed =
+    let has_fixed_parents aid =
+      AbsId.Set.for_all
+        (fun p ->
+          AbsId.Set.mem p fixed
+          || not (AbsId.Set.mem p aids0 || AbsId.Set.mem p aids1))
+        (AbsId.Map.find aid abs0).parents
+    in
+    let fixed' = AbsId.Set.filter has_fixed_parents fixed in
+    if AbsId.Set.equal fixed fixed' then fixed else remove_children fixed'
+  in
+  remove_children
+  @@ AbsId.Set.filter
     (fun aid ->
       let a0 = AbsId.Map.find aid abs0 in
       let a1 = AbsId.Map.find aid abs1 in
