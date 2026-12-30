@@ -15271,6 +15271,27 @@ let split_adapters (crate : crate) : crate * TypeDeclId.TreeSet.t =
           false
         with Found -> true
       in
+      (* Does the type contain a closure which changes what it captured? For
+         iterators with random access, how often [Zip] calls such a closure
+         depends on the implementation: we must not split it. *)
+      let has_effects (ty : ty) : bool =
+        let visitor =
+          object
+            inherit [_] iter_ty as super
+
+            method! visit_type_decl_ref env (r : type_decl_ref) =
+              (match TypeDecls.find_opt r.id crate.type_decls with
+              | Some { src = ClosureType _; _ } when has_mut_borrow (TAdt r) ->
+                  raise Found
+              | _ -> ());
+              super#visit_type_decl_ref env r
+          end
+        in
+        try
+          visitor#visit_ty () ty;
+          false
+        with Found -> true
+      in
       (* The library has models for the other cases *)
       let rec wanted (ty : ty) : bool =
         match (adapter ty, type_args ty) with
@@ -15847,6 +15868,11 @@ let split_adapters (crate : crate) : crate * TypeDeclId.TreeSet.t =
                       in
                       match (kind, args) with
                       | `Zip, [ b ] ->
+                          require
+                            (not
+                               (List.exists
+                                  (fun op -> has_effects (operand_ty op))
+                                  [ a; b ]));
                           let a, sa = build def a (sub 0) in
                           let b, sb = other f b in
                           (`Zip (a, b, ty), sa @ sb)
