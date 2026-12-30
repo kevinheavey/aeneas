@@ -55,6 +55,48 @@ let drop_abs (drop : abs -> bool) (ctx : eval_ctx) : eval_ctx =
         else abs)
       { ctx with env }
 
+(** Forget the shared borrows of symbolic values that no abstraction of the
+    context lends.
+
+    When we end a loop over the elements of a [&mut Vec<Symbol<'a>>], the vector
+    gets a new value, which contains shared borrows, and we don't know anymore
+    where they come from. If the vector is moved we store them in an abstraction:
+    they don't prevent anything from ending, and give nothing back. The other
+    contexts have nothing to match them with.
+
+    @param markers also forget the borrows of only one side of a join *)
+let forget_borrows_without_loans ?(markers = false) (fixed_abs_ids : AbsId.Set.t) (ctx : eval_ctx)
+    : eval_ctx =
+  let lent = ref SymbolicValueId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_eval_ctx as super
+      method! visit_ty _ _ = ()
+
+      (* The continuations don't matter *)
+      method! visit_abs_cont _ _ = ()
+
+      method! visit_aproj_loans env proj =
+        lent := SymbolicValueId.Set.add proj.proj.sv_id !lent;
+        super#visit_aproj_loans env proj
+    end
+  in
+  visitor#visit_eval_ctx () ctx;
+  let keep (av : tavalue) =
+    match av.value with
+    | ASymbolic (pm, AProjBorrows { proj; loans = [] }) ->
+        (pm <> PNone && not markers)
+        || SymbolicValueId.Set.mem proj.sv_id !lent
+        || ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
+    | _ -> true
+  in
+  ctx_map_abs
+    (fun abs ->
+      if (not abs.can_end) || AbsId.Set.mem abs.abs_id fixed_abs_ids then abs
+      else if List.for_all keep abs.avalues then abs
+      else { abs with avalues = List.filter keep abs.avalues })
+    ctx
+
 let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
   drop_abs (only_holds_shared_borrows ctx) ctx
 
@@ -1176,45 +1218,6 @@ let reduce_ctx_with_markers (merge_funs : merge_duplicates_funcs option)
     computing loop fixed points and matching contexts with them, but it can
     prevent us from ending borrows independently of each other: we should not
     use it elsewhere. *)
-(** Forget the shared borrows of symbolic values that no abstraction of the
-    context lends.
-
-    When we end a loop over the elements of a [&mut Vec<Symbol<'a>>], the vector
-    gets a new value, which contains shared borrows, and we don't know anymore
-    where they come from. If the vector is moved we store them in an abstraction:
-    they don't prevent anything from ending, and give nothing back. The other
-    contexts have nothing to match them with. *)
-let forget_borrows_without_loans (fixed_abs_ids : AbsId.Set.t) (ctx : eval_ctx)
-    : eval_ctx =
-  let lent = ref SymbolicValueId.Set.empty in
-  let visitor =
-    object
-      inherit [_] iter_eval_ctx as super
-      method! visit_ty _ _ = ()
-
-      (* The continuations don't matter *)
-      method! visit_abs_cont _ _ = ()
-
-      method! visit_aproj_loans env proj =
-        lent := SymbolicValueId.Set.add proj.proj.sv_id !lent;
-        super#visit_aproj_loans env proj
-    end
-  in
-  visitor#visit_eval_ctx () ctx;
-  let keep (av : tavalue) =
-    match av.value with
-    | ASymbolic (PNone, AProjBorrows { proj; loans = [] }) ->
-        SymbolicValueId.Set.mem proj.sv_id !lent
-        || ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty
-    | _ -> true
-  in
-  ctx_map_abs
-    (fun abs ->
-      if (not abs.can_end) || AbsId.Set.mem abs.abs_id fixed_abs_ids then abs
-      else if List.for_all keep abs.avalues then abs
-      else { abs with avalues = List.filter keep abs.avalues })
-    ctx
-
 let reduce_ctx config (span : Meta.span)
     ?(sequence : (abs_id * abs_id * abs_id) list ref option = None)
     ~(merge_split : bool) ~(with_abs_conts : bool) (fresh_abs_kind : abs_kind)
@@ -1525,6 +1528,14 @@ let collapse_ctx_aux config (span : Meta.span)
   [%ldebug
     "ctx after reduce, collapse and eliminate_ended_markers:\n"
     ^ eval_ctx_to_string ctx];
+
+  (* When we match a context with a joined context, we apply the same changes to
+     the projected context (see the sequences): we can not register this one *)
+  let ctx =
+    if sequence = None && shared_borrows_seq = None then
+      forget_borrows_without_loans ~markers:true AbsId.Set.empty ctx
+    else ctx
+  in
 
   (* Sanity check: there are no markers remaining *)
   [%sanity_check] span (not (eval_ctx_has_markers ctx));

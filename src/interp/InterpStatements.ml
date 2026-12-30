@@ -673,15 +673,29 @@ let rec evaluated_global span ctx subst (c : constant_expr) : tvalue =
       { value = VLiteral (constant_expr_as_literal c); ty }
   | _ -> [%craise] span "Unsupported evaluated global constant"
 
-(** Are the borrows in this type all shared and static, and visible in it, as in
-    [[(&'static [u8], u32); 3]]? The fields of a structure don't count. *)
-let rec only_static_shared_refs (ty : ty) : bool =
+(** Are the borrows in this type all shared, for the given regions (usually only
+    ['static]), and visible in it, as in
+    [[(&'static [u8], u32); 3]], or in the arguments of a type, as in
+    [Rows<'static>]? The fields of a structure don't count. *)
+let rec only_shared_refs (ctx : eval_ctx) (regions : region_set) (ty : ty) :
+    bool =
+  let only_shared_refs = only_shared_refs ctx regions in
+  let accepted r = RegionSet.mem r regions in
   match ty with
-  | TRef (RStatic, ty, RShared) | TArray (ty, _, _) | TSlice (ty, _) ->
-      only_static_shared_refs ty
+  | TRef (r, ty, RShared) when accepted r -> only_shared_refs ty
+  | TArray (ty, _, _) | TSlice (ty, _) ->
+      only_shared_refs ty
   | TAdt { builtin = Some TTuple; generics; _ } ->
-      List.for_all only_static_shared_refs generics.types
+      List.for_all only_shared_refs generics.types
+  | TAdt { builtin = None; generics; _ } ->
+      ty_no_regions ty
+      || List.for_all accepted generics.regions
+         && List.for_all only_shared_refs generics.types
+         && not (ty_has_mut_borrows ctx.type_ctx.type_infos ty)
   | ty -> ty_no_regions ty
+
+let only_static_shared_refs (ctx : eval_ctx) (ty : ty) : bool =
+  only_shared_refs ctx (RegionSet.singleton RStatic) ty
 
 (** Helper: introduce a fresh symbolic value for a global.
 
@@ -693,16 +707,40 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
     eval_ctx * tvalue * rty * (SA.expr -> SA.expr) =
   let generics = gref.generics in
   let global = ctx_lookup_global_decl span ctx gref.id in
+  (* The constants of a type with lifetimes have a value for all lifetimes, for
+     instance [const NONE: Rows<'a> = Rows(&[])]. The lifetimes don't change the
+     value, and we only accept shared borrows. We evaluate it for a lifetime which
+     we introduce here: contrary to ['static], we can end it and merge it with
+     others. If the constant is itself a borrow, we use ['static]. *)
+  let lifetime =
+    match global.ty with
+    | TRef _ -> RStatic
+    | ty when ty_no_regions ty -> RStatic
+    | _ -> RVar (Free (ctx.fresh_region_id ()))
+  in
+  let set_lifetime (ty : ty) : ty =
+    let visitor =
+      object
+        inherit [_] map_ty
+
+        method! visit_region _ r =
+          match r with
+          | RVar _ | RErased -> lifetime
+          | _ -> r
+      end
+    in
+    visitor#visit_ty () ty
+  in
   (* The global might itself be a (static) reference - TODO: generalize *)
   match global.ty with
-  | TRef (RStatic, _, RShared) ->
+  | TRef (_, _, RShared) ->
       (* Instantiate the type  *)
       let generics = Subst.generic_args_erase_regions generics in
       let subst =
         [%add_loc] Subst.make_subst_from_generics (Some span) global.generics
           generics Self
       in
-      let ty = Subst.ty_substitute subst global.ty in
+      let ty = Subst.ty_substitute subst global.ty |> set_lifetime in
       (* Decompose *)
       let inner_ty =
         match ty with
@@ -710,7 +748,7 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
         | _ -> [%internal_error] span
       in
       [%cassert] span
-        (ty_no_regions inner_ty || only_static_shared_refs inner_ty)
+        (ty_no_regions inner_ty || only_static_shared_refs ctx inner_ty)
         "Unimplemented";
       (* We introduce a borrow whose corresponding loan is in a region
          abstraction owning the static region, allowing the borrow to live as
@@ -736,15 +774,26 @@ let eval_global_as_fresh_symbolic_value (span : Meta.span)
       let supported = function
         | ty ->
             ty_no_regions ty
-            || (Option.is_some init && only_static_shared_refs ty)
+            || Option.is_some init
+               && only_shared_refs ctx
+                    (RegionSet.of_list [ RStatic; lifetime ])
+                    ty
       in
-      [%cassert] span (supported global.ty) "Unimplemented";
-      let ty = Subst.ty_substitute subst global.ty in
+      [%cassert] span
+        (supported (set_lifetime global.ty))
+        "Unimplemented";
+      let ty = Subst.ty_substitute subst global.ty |> set_lifetime in
       [%cassert] span (supported ty) "Unimplemented";
       let sval = mk_fresh_symbolic_value span ctx ty in
       (* The value may contain static borrows (hidden in ADTs, for instance
          [struct S(&'static u8)]): we need to project their loans *)
       let ctx = push_static_loans_proj_for_symbolic_value span ctx sval in
+      let ctx =
+        if lifetime = RStatic then ctx
+        else
+          push_static_loans_proj_for_symbolic_value ~region:lifetime span ctx
+            sval
+      in
       let cc =
         match init with
         | Some _ -> S.synthesize_global_eval gref sval

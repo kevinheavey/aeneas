@@ -567,11 +567,14 @@ let mk_eproj_loans_value_from_symbolic_value env
     when we expand [sv] we can introduce the loans corresponding to the static
     shared borrows it contains (otherwise those borrows would be dangling).
 
-    We only support shared static borrows. *)
-let push_static_loans_proj_for_symbolic_value (span : Meta.span)
+    We only support shared static borrows.
+
+    @param region the region of the abstraction, if it is not the static one *)
+let push_static_loans_proj_for_symbolic_value ?(region = RStatic)
+    (span : Meta.span)
     (ctx : eval_ctx) (sv : symbolic_value) : eval_ctx =
   let type_infos = ctx.type_ctx.type_infos in
-  let static_regions = RegionSet.singleton RStatic in
+  let static_regions = RegionSet.singleton region in
   if not (ty_has_regions_in_set type_infos static_regions sv.sv_ty) then ctx
   else begin
     [%cassert] span
