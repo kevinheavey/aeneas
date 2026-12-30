@@ -18,9 +18,6 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
-/- You can remove the following line by using the CLI option `-all-computable`: -/
-noncomputable section
-
 namespace peekable
 
 /-- Trait implementation: [core::clone::impls::{impl core::clone::Clone for &'_0 T}]
@@ -38,17 +35,6 @@ def Shared0T.Insts.CoreCloneClone (T : Type _) : core.clone.Clone T := {
 def Shared0T.Insts.CoreMarkerCopy (T : Type _) : core.marker.Copy T := {
   cloneInst := Shared0T.Insts.CoreCloneClone T
 }
-
-/-- [core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::size_hint]:
-    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 213:12-213:57; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
-    Name pattern: [core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::size_hint]
-    Visibility: public -/
-@[rust_fun
-  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::size_hint"]
-axiom
-  core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint
-  {T : Type _} :
-  core.slice.iter.Iter T → Result (Std.Usize × (Option Std.Usize))
 
 /-- [peekable::peek_then_next]:
     Source: 'tests/src/peekable.rs', lines 8:0-18:1
