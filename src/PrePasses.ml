@@ -1106,6 +1106,23 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
 
        Return the statements which stay in the loop, and those which we move
        after the loop. *)
+    let reads_variant (st : statement) : LocalId.Set.t =
+      let ids = ref LocalId.Set.empty in
+      let visitor =
+        object
+          inherit [_] iter_statement as super
+
+          method! visit_place env p =
+            (match p.kind with
+            | PlaceProjection (p, Field (Some _, _)) ->
+                ids := LocalId.Set.union (place_locals p) !ids
+            | _ -> ());
+            super#visit_place env p
+        end
+      in
+      visitor#visit_statement () st;
+      !ids
+    in
     let try_split_exit ~(move_ret : bool) ~(own : LocalId.Set.t)
         (outside : LocalId.Set.t) (dead : LocalId.Set.t) (path : statement list)
         : bool * (statement list * statement list) =
@@ -1147,6 +1164,8 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
             LocalId.Set.for_all
               (fun id -> is_outer id || LocalId.Set.mem id init)
               (reads st)
+            (* After the loop, we would not know the variant anymore *)
+            && LocalId.Set.subset (reads_variant st) init
             &&
             let init =
               match initializes st with
@@ -4185,8 +4204,8 @@ let guard_label_exits ?(initialized = ref false) ?(always_set = []) (crate : cra
     [--no-code-duplication]: see [resolve_labels].
 
     We leave the body unchanged if it becomes too large. *)
-(** Remove the statements that no path reaches, the labels to which nothing jumps,
-    and those whose jumps only lead to another jump:
+(** Remove the statements that no path reaches, the labels to which nothing jumps
+    or only one jump does, and those whose jumps only lead to another jump:
     {[
       loop { if e { break 0 } else { st; break 1 } }       if e { break 2 } else {
       break 2                                        ~~>     st; break 0 }
@@ -4230,6 +4249,52 @@ let simplify_labels (body : block) : block =
     in
     (visitor#visit_block 0 b).statements
   in
+  (* The number of jumps to the label around a block. Large if a loop contains one
+     of them. *)
+  let count_breaks (b : block) : int =
+    let count = ref 0 in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Loop (d, n) b =
+          super#visit_Loop (d + 1, if is_label b then n else 1000) b
+
+        method! visit_Break (d, n) i = if i = d then count := !count + n
+      end
+    in
+    visitor#visit_block (0, 1) b;
+    !count
+  in
+  (* Remove the label around a block, and replace the only jump to it with the
+     statements after the label *)
+  let inline_once (rest : statement list) (b : block) : statement list =
+    let shift n =
+      let visitor =
+        object
+          inherit [_] map_statement as super
+          method! visit_Loop d b = super#visit_Loop (d + 1) b
+          method! visit_Break d i = Break (if i >= d then i + n else i)
+          method! visit_Continue d i = Continue (if i >= d then i + n else i)
+        end
+      in
+      List.map (visitor#visit_statement 0) rest
+    in
+    let rec visit d (b : block) : block =
+      let visit_statement (st : statement) : statement list =
+        match st.kind with
+        | Break i when i = d -> shift d
+        | Break i when i > d -> [ { st with kind = Break (i - 1) } ]
+        | Continue i when i >= d -> [ { st with kind = Continue (i - 1) } ]
+        | Loop b -> [ { st with kind = Loop (visit (d + 1) b) } ]
+        | Switch (data, bs) ->
+            [ { st with kind = Switch (data, List.map (visit d) bs) } ]
+        | _ -> [ st ]
+      in
+      { b with statements = List.concat_map visit_statement b.statements }
+    in
+    (visit 0 b).statements
+  in
   (* Return the statements and whether we can reach their end *)
   let rec simplify (ss : statement list) : statement list * bool =
     match ss with
@@ -4259,6 +4324,7 @@ let simplify_labels (body : block) : block =
                 when match jump.kind with
                      | Switch _ | Loop _ -> false
                      | _ -> true -> (inline (Some jump) b, false)
+              | rest, false when count_breaks b = 1 -> (inline_once rest b, false)
               | rest, falls -> (st :: rest, falls))
         | _ -> continue_with st)
   and simplify_block (b : block) : block * bool =
@@ -4496,8 +4562,6 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
         | _ -> false)
       b.statements
   in
-  (* If {!loops_cost} is large, which means that there are nested loops, and we
-     can't resolve the labels, then we first simplify them *)
   let new_charge = new_label_charge in
   let run (body : expr_body) =
     let charge = new_charge () in
@@ -4543,11 +4607,8 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
           with Too_large -> Option.map run (factor_range_guards body)
         with Unresolved_label | Too_large -> None
       in
-      let default = local ~simplify:false body in
-      match attempt default with
+      match attempt (local ~simplify:false body) with
       | Some f -> f
-      | None when loops_cost body.body <= max_loops_cost ->
-          { f with body = StructuredBody default }
       | None -> (
           let body = local ~simplify:true body in
           match attempt body with
