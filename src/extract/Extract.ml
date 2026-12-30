@@ -3990,6 +3990,90 @@ let method_with_kept_borrows (ctx : extraction_ctx) (impl : trait_impl)
       else None
   | _ -> None
 
+(** The updates that a function gives back come in the order of its region
+    groups. This order depends on the constraints between the regions, so it can
+    differ between a method in a trait and its implementation:
+
+    {[
+      trait Steps<'a> { fn go(&mut self, x: &mut Object<'a>); }
+      impl<'a> Steps<'a> for Round<'a> { .. }
+    ]}
+
+    Here ['a] outlives the borrow of [x] in both, but it only outlives the borrow
+    of [self] in the implementation. If the types are the same, then Lean can't
+    notice that they are swapped.
+
+    Return the position in the output of the implementation of every component
+    that the trait expects, if the order isn't the same. *)
+let method_output_order (ctx : extraction_ctx) (impl : trait_impl)
+    (method_id : trait_method_id) (fn : fun_decl_ref binder) : int list option =
+  let decls_ctx = ctx.trans_ctx in
+  let crate = ctx.crate in
+  let trait_decl =
+    Charon.GAstUtils.TraitDecls.find impl.impl_trait.trait_decl_id
+      crate.trait_decls
+  in
+  match
+    ( backend (),
+      T.TraitMethodId.Map.find_opt method_id trait_decl.methods,
+      Charon.GAstUtils.FunDecls.find_opt fn.binder_value.fun_id crate.fun_decls,
+      Substitute.lookup_flat_method_sig crate trait_decl.def_id method_id )
+  with
+  | Lean, Some bound, Some decl, Some flat_sig ->
+      let module G = T.RegionGroupId in
+      (* The components of the output: the output of the function itself, or the
+         regions which belong to the method for an update *)
+      let components (sigs : SymbolicToPureCore.fun_sigs) (sg : A.bound_fun_sig) =
+        let groups =
+          RegionsHierarchy.compute_regions_hierarchy_for_sig
+            (Some impl.item_meta.span) crate decls_ctx.type_ctx.type_infos sg
+        in
+        let num_method = List.length bound.T.binder_params.regions in
+        let first =
+          List.length sg.item_binder_params.regions - num_method
+        in
+        let method_regions (g : T.region_group) =
+          List.filter_map
+            (fun (r : T.region) ->
+              match r with
+              | RVar (Free r) when T.RegionId.to_int r >= first ->
+                  Some (T.RegionId.to_int r - first)
+              | _ -> None)
+            g.regions
+          |> List.sort compare
+        in
+        let ty = sigs.dsg.fun_ty in
+        (if ty.fwd_info.ignore_output then [] else [ `Output ])
+        @ List.filter_map
+            (fun ((gid, info) : G.id * back_sg_info) ->
+              if info.filter then None
+              else Some (`Regions (method_regions (G.nth groups gid))))
+            (G.Map.bindings ty.back_sg)
+      in
+      let expected =
+        components
+          (SymbolicToPureTypes.translate_flat_trait_method_sigs decls_ctx
+             trait_decl method_id bound)
+          flat_sig
+      in
+      let actual =
+        components
+          (SymbolicToPureTypes.translate_fun_sigs_from_decl decls_ctx decl)
+          (Charon.GAstUtils.bound_fun_sig_of_decl decl)
+      in
+      let order =
+        List.map
+          (fun x ->
+            match List.find_all (fun (_, y) -> x = y) (List.mapi (fun i y -> (i, y)) actual) with
+            | [ (i, _) ] -> i
+            | _ -> -1)
+          expected
+      in
+      if List.mem (-1) order || order = List.init (List.length order) Fun.id
+      then None
+      else Some order
+  | _ -> None
+
 (** Small helper.
 
     Extract the items for a method in a trait impl. *)
@@ -4051,12 +4135,42 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
       else method_with_kept_borrows ctx impl trans.f
     in
     let names prefix n = List.init n (fun i -> prefix ^ string_of_int i) in
+    let order =
+      if Option.is_some adapter then None
+      else method_output_order ctx impl method_id fn
+    in
+    (* The inputs, the outputs, and those that we return *)
+    let wrapper =
+      match (kept_borrows, order) with
+      | None, None -> None
+      | Some (inputs, outputs), None ->
+          let outputs = names "y" outputs in
+          Some (inputs, outputs @ [ "_" ], outputs)
+      | _, Some order ->
+          let output =
+            [%silent_unwrap] span
+              (opt_dest_result_ty trans.f.signature.output)
+          in
+          let outputs = List.length (try_destruct_tuple span output) in
+          let used i = List.mem i order in
+          (* We can only drop the backward functions for the borrows inside of
+             the state: see {!method_with_kept_borrows} *)
+          [%cassert] span
+            (Option.is_some kept_borrows
+            || List.for_all used (List.init outputs Fun.id))
+            "Unexpected backward function in the implementation of a method";
+          Some
+            ( List.length trans.f.signature.inputs,
+              List.init outputs (fun i ->
+                  if used i then "y" ^ string_of_int i else "_"),
+              List.map (fun i -> "y" ^ string_of_int i) order )
+    in
     Option.iter
-      (fun (inputs, _) ->
+      (fun (inputs, _, _) ->
         F.pp_print_string fmt
           ("fun " ^ String.concat " " (names "x" inputs) ^ " =>");
         F.pp_print_space fmt ())
-      kept_borrows;
+      wrapper;
     Option.iter
       (fun adapter ->
         F.pp_print_string fmt adapter;
@@ -4069,16 +4183,16 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
       fn.binder_value.fun_generics;
     if Option.is_some adapter then F.pp_print_string fmt ")";
     Option.iter
-      (fun (inputs, outputs) ->
+      (fun (inputs, outputs, returned) ->
         F.pp_print_space fmt ();
         F.pp_print_string fmt
           (String.concat " " (names "x" inputs)
           ^ " >>= fun ("
-          ^ String.concat ", " (names "y" outputs)
-          ^ ", _) => ok ("
-          ^ String.concat ", " (names "y" outputs)
+          ^ String.concat ", " outputs
+          ^ ") => ok ("
+          ^ String.concat ", " returned
           ^ ")"))
-      kept_borrows
+      wrapper
   in
 
   extract_trait_impl_item ctx fmt fun_name ty
