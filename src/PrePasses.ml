@@ -3073,8 +3073,9 @@ type label_exit =
     value gets one at the beginning of the function, for the same reason.
 
     [initialized]: does the return value already have one, from an earlier call?
-    We update it. *)
-let guard_label_exits ?(initialized = ref false) (crate : crate)
+    We update it.
+    [always_set]: the variables which have a value on all the paths. *)
+let guard_label_exits ?(initialized = ref false) ?(always_set = []) (crate : crate)
     (span : Meta.span) (body : expr_body) : expr_body =
   let extra = ref [] in
   let _, fresh_id =
@@ -3582,6 +3583,7 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
       in
       let can_carry id =
         (not (is_input id))
+        && (not (List.mem id always_set))
         &&
         if id = LocalId.zero then not (Lazy.force has_some_return)
         else
@@ -5013,9 +5015,9 @@ let forgets_return_value (body : block) : bool =
     possible. The translation fails there.
 
     We only do this if all the statements which mention the return value give it a
-    value. *)
+    value. We also return the variables that we introduce. *)
 let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
-    : expr_body option =
+    : (expr_body * local_id list) option =
   let ret_ty = (List.hd body.locals.locals).local_ty in
   let is_ret (p : place) = p.kind = PlaceLocal LocalId.zero in
   let only_assigned =
@@ -5071,8 +5073,15 @@ let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
           },
           { kind = PlaceLocal index; ty } )
       in
-      let value_local, value = local 0 ret_ty in
-      let ret_local, ret = local 1 (TAdt tref) in
+      let ret_local, ret = local 0 (TAdt tref) in
+      (* One variable per assignment: this way it is clear that the value is
+         only used right after *)
+      let values = ref [] in
+      let fresh_value () : place =
+        let var, value = local (1 + List.length !values) ret_ty in
+        values := var :: !values;
+        value
+      in
       let set variant fields =
         Assign (ret, Aggregate (AggregatedAdt (tref, Some variant, None), fields))
       in
@@ -5080,10 +5089,12 @@ let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
         let mk kind = { st with kind; comments_before = [] } in
         match st.kind with
         | Assign (p, rv) when is_ret p ->
+            let value = fresh_value () in
             [
               { st with kind = Assign (value, rv) }; mk (set some [ Move value ]);
             ]
         | Call (call, p, u) when is_ret p ->
+            let value = fresh_value () in
             [
               { st with kind = Call (call, value, u) };
               mk (set some [ Move value ]);
@@ -5130,15 +5141,17 @@ let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
         }
       in
       Some
-        {
-          body with
-          body = { block with statements = init :: block.statements };
-          locals =
-            {
-              body.locals with
-              locals = body.locals.locals @ [ value_local; ret_local ];
-            };
-        }
+        ( {
+            body with
+            body = { block with statements = init :: block.statements };
+            locals =
+              {
+                body.locals with
+                locals =
+                  body.locals.locals @ (ret_local :: List.rev !values);
+              };
+          },
+          [ ret_local.index ] )
   | _ -> None
 
 (** Update the loops so that they have the shape expected by the interpreter.
@@ -5148,14 +5161,14 @@ let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
     {!lower_outer_jumps} on the nested loops, and in last resort on all the
     loops. *)
 let update_loops (crate : crate) (f : fun_decl) : fun_decl =
-  let lower ~outermost (f : fun_decl) =
+  let lower ~always_set ~outermost (f : fun_decl) =
     let initialized = ref false in
     (* Start with the labels: otherwise we would treat them like actual loops,
        and introduce variables for the jumps which cross them. *)
     let f =
       match f.body with
       | StructuredBody body ->
-          let body = guard_label_exits ~initialized crate f.item_meta.span body in
+          let body = guard_label_exits ~initialized ~always_set crate f.item_meta.span body in
           { f with body = StructuredBody body }
       | _ -> f
     in
@@ -5172,14 +5185,14 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
             body = resolve_local_labels ~new_charge:new_label_charge body.body;
           }
         in
-        let body = guard_label_exits ~initialized crate f.item_meta.span body in
+        let body = guard_label_exits ~initialized ~always_set crate f.item_meta.span body in
         update_loops_shapes crate { f with body = StructuredBody body }
     | _ -> update_loops_shapes crate f
   in
-  let lower f =
-    try lower ~outermost:false f
+  let lower ?(always_set = []) f =
+    try lower ~always_set ~outermost:false f
     with Unsupported_loop _ -> (
-      try lower ~outermost:true f
+      try lower ~always_set ~outermost:true f
       with Unsupported_loop (span, msg) -> [%craise] span msg)
   in
   try update_loops_shapes crate f
@@ -5189,7 +5202,8 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
     | StructuredBody body, StructuredBody body'
       when forgets_return_value body'.body -> (
         match optional_return_value crate f.item_meta.span body with
-        | Some body -> lower { f with body = StructuredBody body }
+        | Some (body, always_set) ->
+            lower ~always_set { f with body = StructuredBody body }
         | None -> f')
     | _ -> f')
 
