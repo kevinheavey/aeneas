@@ -4129,6 +4129,88 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
     [--no-code-duplication]: see [resolve_labels].
 
     We leave the body unchanged if it becomes too large. *)
+(** Remove the statements that no path reaches, the labels to which nothing jumps,
+    and those whose jumps only lead to another jump:
+    {[
+      loop { if e { break 0 } else { st; break 1 } }       if e { break 2 } else {
+      break 2                                        ~~>     st; break 0 }
+    ]}
+    The labels which lead to the code that unwinds, which we ignore, become
+    useless for instance. *)
+let simplify_labels (body : block) : block =
+  (* Is there a [break] out of the enclosing loop? *)
+  let has_break (b : block) : bool =
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+        method! visit_Loop d b = super#visit_Loop (d + 1) b
+        method! visit_Break d i = if i = d then raise Found
+      end
+    in
+    try
+      visitor#visit_block 0 b;
+      false
+    with Found -> true
+  in
+  (* Remove the label around a block, and replace the jumps to it *)
+  let inline (jump : statement option) (b : block) : statement list =
+    let visitor =
+      object
+        inherit [_] map_statement as super
+        method! visit_Loop d b = super#visit_Loop (d + 1) b
+
+        method! visit_Break d i =
+          if i < d then Break i
+          else if i > d then Break (i - 1)
+          else
+            match Option.map (fun (st : statement) -> st.kind) jump with
+            | Some (Break k) -> Break (d + k)
+            | Some (Continue k) -> Continue (d + k)
+            | Some kind -> kind
+            | None -> raise (Failure "Unreachable")
+
+        method! visit_Continue d i = Continue (if i >= d then i - 1 else i)
+      end
+    in
+    (visitor#visit_block 0 b).statements
+  in
+  (* Return the statements and whether we can reach their end *)
+  let rec simplify (ss : statement list) : statement list * bool =
+    match ss with
+    | [] -> ([], true)
+    | st :: rest -> (
+        let continue_with st =
+          let rest, falls = simplify rest in
+          (st :: rest, falls)
+        in
+        match st.kind with
+        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior
+        | UnwindResume | UnwindTerminate _ -> ([ st ], false)
+        | Switch (data, bs) ->
+            let bs, falls = List.split (List.map simplify_block bs) in
+            let st = { st with kind = Switch (data, bs) } in
+            if List.mem true falls then continue_with st else ([ st ], false)
+        | Loop b -> (
+            let label = is_label b in
+            let b, falls = simplify_block b in
+            let st = { st with kind = Loop b } in
+            if (not label) || falls then
+              if has_break b then continue_with st else ([ st ], false)
+            else if not (has_break b) then (inline None b, false)
+            else
+              match simplify rest with
+              | [ jump ], false
+                when match jump.kind with
+                     | Switch _ | Loop _ -> false
+                     | _ -> true -> (inline (Some jump) b, false)
+              | rest, falls -> (st :: rest, falls))
+        | _ -> continue_with st)
+  and simplify_block (b : block) : block * bool =
+    let statements, falls = simplify b.statements in
+    ({ b with statements }, falls)
+  in
+  fst (simplify_block body)
+
 (** Move the code which follows a loop out of this loop.
 
     If a loop can return, Charon sometimes puts what follows the loop inside of
@@ -4393,22 +4475,26 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
   in
   match f.body with
   | StructuredBody body when contains_label body.body -> (
-      let body =
-        {
-          body with
-          body =
-            resolve_local_labels ~new_charge
-              (unnest_loops (remove_cleanups body.body));
-        }
+      let local ~simplify (body : expr_body) : expr_body =
+        let block = remove_cleanups body.body in
+        let block =
+          if simplify then unnest_loops (simplify_labels block) else block
+        in
+        { body with body = resolve_local_labels ~new_charge block }
       in
-      let f = { f with body = StructuredBody body } in
-      try
-        try run body
-        with Too_large -> (
-          match factor_range_guards body with
-          | None -> f
-          | Some smaller -> run smaller)
-      with Unresolved_label | Too_large -> f)
+      let attempt (body : expr_body) : fun_decl option =
+        try
+          try Some (run body)
+          with Too_large -> Option.map run (factor_range_guards body)
+        with Unresolved_label | Too_large -> None
+      in
+      match attempt (local ~simplify:false body) with
+      | Some f -> f
+      | None -> (
+          let body = local ~simplify:true body in
+          match attempt body with
+          | Some f -> f
+          | None -> { f with body = StructuredBody body }))
   | _ -> f
 
 (** Raised by {!update_loops} if a loop has an unsupported shape *)
@@ -4814,6 +4900,216 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
     ^ Print.fun_decl_to_string env "" " " f];
   f
 
+(** Will the interpreter forget the return value before a [return]? Once we
+    resolved the labels, it joins the environments of the branches of a switch,
+    unless one of them jumps, and those of the exits of a loop. After that a
+    variable only has a value if all the paths have one. Some of these paths may
+    not be possible, but we only know this from the variables which tell why we
+    left a label. *)
+let forgets_return_value (body : block) : bool =
+  let moves (st : statement) =
+    let visitor =
+      object
+        inherit [_] iter_statement
+
+        method! visit_Move _ p =
+          match p.kind with
+          | PlaceLocal id when id = LocalId.zero -> raise Found
+          | _ -> ()
+      end
+    in
+    try
+      visitor#visit_statement () st;
+      false
+    with Found -> true
+  in
+  let lost = ref false in
+  let join l = if l = [] then [] else [ List.for_all Fun.id l ] in
+  (* [exits]: is the value known at the exits of the enclosing loops?
+     Return the same for all the environments with which we reach the end of the
+     block. *)
+  let rec visit (exits : bool list ref list) (known : bool) (ss : statement list)
+      : bool list =
+    match ss with
+    | [] -> [ known ]
+    | st :: rest -> (
+        let continue_with ends =
+          List.concat_map
+            (fun known -> visit exits known rest)
+            (List.sort_uniq compare ends)
+        in
+        match st.kind with
+        | Return ->
+            if not known then lost := true;
+            []
+        | Break i ->
+            Option.iter
+              (fun exits -> exits := known :: !exits)
+              (List.nth_opt exits i);
+            []
+        | Continue _ | Panic _ | UndefinedBehavior | UnwindResume
+        | UnwindTerminate _ -> []
+        | Switch (_, bs) ->
+            let ends =
+              List.concat_map (fun b -> visit exits known b.statements) bs
+            in
+            continue_with
+              (if List.exists block_has_break_continue_return bs then ends
+               else join ends)
+        | Loop b ->
+            let here = ref [] in
+            (* An iteration may lose the value *)
+            let known = known && not (List.exists moves b.statements) in
+            ignore (visit (here :: exits) known b.statements);
+            continue_with (join !here)
+        | Assign ({ kind = PlaceLocal id; _ }, _)
+        | Call (_, { kind = PlaceLocal id; _ }, _)
+          when id = LocalId.zero -> continue_with [ true ]
+        | _ -> continue_with [ known && not (moves st) ])
+  in
+  ignore (visit [] false body.statements);
+  !lost
+
+(** Keep the return value in an option until we return:
+    {[
+      x = f(..); return       ~~>    x' = f(..); r = Some(x');
+                                     match r { Some(x') => x = x'; return,
+                                               None => unreachable }
+    ]}
+    We initialize [r] with [None] at the beginning of the function, so that it has
+    a value on all the paths: see {!forgets_return_value}. All the paths which
+    return give a value to the return value, so that the last case is not
+    possible. The translation fails there.
+
+    We only do this if all the statements which mention the return value give it a
+    value. *)
+let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
+    : expr_body option =
+  let ret_ty = (List.hd body.locals.locals).local_ty in
+  let is_ret (p : place) = p.kind = PlaceLocal LocalId.zero in
+  let only_assigned =
+    let visitor =
+      object (self)
+        inherit [_] iter_statement as super
+
+        method! visit_place env p =
+          if is_ret p then raise Found else super#visit_place env p
+
+        method! visit_Assign env p rv =
+          if not (is_ret p) then self#visit_place env p;
+          self#visit_rvalue env rv
+
+        method! visit_Call env call p u =
+          if not (is_ret p) then self#visit_place env p;
+          self#visit_call env call;
+          self#visit_block env u
+      end
+    in
+    try
+      visitor#visit_block () body.body;
+      true
+    with Found -> false
+  in
+  let option =
+    let pattern = NameMatcher.parse_pattern "core::option::Option" in
+    TypeDecls.values crate.type_decls
+    |> List.find_opt (fun (d : type_decl) ->
+           ExtractName.match_name crate pattern d.item_meta.name)
+  in
+  match option with
+  | Some option when only_assigned ->
+      let none = VariantId.of_int 0 and some = VariantId.of_int 1 in
+      let tref : type_decl_ref =
+        {
+          id = option.def_id;
+          generics = { empty_generic_args with types = [ ret_ty ] };
+          builtin = None;
+        }
+      in
+      let num_locals = List.length body.locals.locals in
+      let local i ty : local * place =
+        let index = LocalId.of_int (num_locals + i) in
+        ( {
+            index;
+            local_ty = ty;
+            name = None;
+            span;
+            is_mutable = true;
+            borrowck_constraints = [];
+            drop_flag_for = None;
+          },
+          { kind = PlaceLocal index; ty } )
+      in
+      let value_local, value = local 0 ret_ty in
+      let ret_local, ret = local 1 (TAdt tref) in
+      let set variant fields =
+        Assign (ret, Aggregate (AggregatedAdt (tref, Some variant, None), fields))
+      in
+      let update (st : statement) : statement list =
+        let mk kind = { st with kind; comments_before = [] } in
+        match st.kind with
+        | Assign (p, rv) when is_ret p ->
+            [
+              { st with kind = Assign (value, rv) }; mk (set some [ Move value ]);
+            ]
+        | Call (call, p, u) when is_ret p ->
+            [
+              { st with kind = Call (call, value, u) };
+              mk (set some [ Move value ]);
+            ]
+        | Return ->
+            let case variant i : constant_expr * branch_id =
+              ( { kind = CDiscriminant (tref, variant); ty = ret.ty },
+                BranchId.of_int i )
+            in
+            let payload =
+              {
+                kind = PlaceProjection (ret, Field (Some some, FieldId.zero));
+                ty = ret_ty;
+              }
+            in
+            let block statements : block =
+              { span; block_id = BlockId.zero; statements }
+            in
+            let restore =
+              Assign
+                ( { kind = PlaceLocal LocalId.zero; ty = ret_ty },
+                  Use (Move payload, NoRetag) )
+            in
+            [
+              mk
+                (Switch
+                   ( {
+                       scrutinee = SwitchDiscriminant ret;
+                       branches = [ case none 0; case some 1 ];
+                       fallback = None;
+                     },
+                     [ block [ mk UndefinedBehavior ]; block [ mk restore; st ] ]
+                   ));
+            ]
+        | _ -> [ st ]
+      in
+      let block = map_statement update body.body in
+      let init : statement =
+        {
+          span;
+          statement_id = StatementId.zero;
+          kind = set none [];
+          comments_before = [];
+        }
+      in
+      Some
+        {
+          body with
+          body = { block with statements = init :: block.statements };
+          locals =
+            {
+              body.locals with
+              locals = body.locals.locals @ [ value_local; ret_local ];
+            };
+        }
+  | _ -> None
+
 (** Update the loops so that they have the shape expected by the interpreter.
 
     We first attempt to only use the transformations of {!update_loops_shapes},
@@ -4821,7 +5117,7 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
     {!lower_outer_jumps} on the nested loops, and in last resort on all the
     loops. *)
 let update_loops (crate : crate) (f : fun_decl) : fun_decl =
-  let lower ~outermost =
+  let lower ~outermost (f : fun_decl) =
     let initialized = ref false in
     (* Start with the labels: otherwise we would treat them like actual loops,
        and introduce variables for the jumps which cross them. *)
@@ -4849,12 +5145,22 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
         update_loops_shapes crate { f with body = StructuredBody body }
     | _ -> update_loops_shapes crate f
   in
+  let lower f =
+    try lower ~outermost:false f
+    with Unsupported_loop _ -> (
+      try lower ~outermost:true f
+      with Unsupported_loop (span, msg) -> [%craise] span msg)
+  in
   try update_loops_shapes crate f
   with Unsupported_loop _ -> (
-    try lower ~outermost:false
-    with Unsupported_loop _ -> (
-      try lower ~outermost:true
-      with Unsupported_loop (span, msg) -> [%craise] span msg))
+    let f' = lower f in
+    match (f.body, f'.body) with
+    | StructuredBody body, StructuredBody body'
+      when forgets_return_value body'.body -> (
+        match optional_return_value crate f.item_meta.span body with
+        | Some body -> lower { f with body = StructuredBody body }
+        | None -> f')
+    | _ -> f')
 
 (** Charon can put the end of a temporary's lifetime immediately after a loop
     with several break edges. In particular, an iterator can still carry a
