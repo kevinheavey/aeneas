@@ -1947,12 +1947,10 @@ let evaluation_cost (b : block) : float =
   ignore (visit 1. b);
   !cost
 
-(** We don't resolve all the labels of a function at once if the ratio of
-    {!evaluation_cost} and the size of the function is larger than the first
-    number, and the cost larger than the second one *)
-let max_evaluation_ratio = 10
-
-let max_evaluation_cost = 10000
+(** We don't resolve all the labels of a function at once if {!evaluation_cost}
+    is larger than this. With half of it, the translation takes about 20 seconds.
+*)
+let max_evaluation_cost = 100000.
 
 (** We don't resolve all the labels of a function at once if this increases
     {!loops_cost} beyond this. When a loop can return, the statements after it
@@ -4499,9 +4497,7 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
         check_size body.body;
         if
           loops_cost body.body > max_cost
-          || evaluation_cost body.body
-             > float_of_int
-                 (max (max_evaluation_ratio * size) max_evaluation_cost)
+          || evaluation_cost body.body > max_evaluation_cost
         then raise Too_large
     | _ -> ());
     f
