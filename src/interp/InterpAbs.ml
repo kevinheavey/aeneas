@@ -156,6 +156,12 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
     match v.value with
     | VLiteral _ | VBottom -> ()
     | VAdt { variant_id = _; fields } -> List.iter to_abs fields
+    | VBorrow (VSharedBorrow _)
+      when let _, ref_ty, _ = ty_as_ref v.ty in
+           not (ty_no_regions ref_ty) ->
+        (* We can't represent nested borrows, but we can end this one: a shared
+           borrow gives nothing back, and neither do the borrows behind it *)
+        ()
     | VBorrow bc -> (
         let _, ref_ty, kind = ty_as_ref v.ty in
         [%cassert_recover] recover span (ty_no_regions ref_ty)

@@ -126,6 +126,7 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   let ids, _ = compute_ctx_ids ctx in
   let shared_borrows = ids.non_unique_shared_borrow_ids in
 
+  let removed = ref false in
   let update_loans =
     object (self)
       inherit [_] map_abs as super
@@ -140,7 +141,9 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
              we forget about the marker, which can be a problem. Shared borrows
              give nothing back when they end. *)
           InterpBorrows.only_shared_borrows_in_value span ctx sv
-        then self#visit_AEndedSharedLoan env sv child
+        then (
+          removed := true;
+          self#visit_AEndedSharedLoan env sv child)
         else super#visit_ASharedLoan env pm bid sv child
 
       (* The same for a symbolic value. Only do it for a value of one of the
@@ -174,10 +177,9 @@ let rec eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
   let ctx = InterpBorrows.eliminate_ended_shared_loans span ctx in
 
   (* The values of the loans which we removed may have contained the last
-     borrows of other loans: start again in this case *)
-  let ids, _ = compute_ctx_ids ctx in
-  if not (BorrowId.Set.equal ids.non_unique_shared_borrow_ids shared_borrows)
-  then eliminate_shared_loans span ctx
+     borrows of other loans, or the last use of a symbolic value: start again in
+     this case *)
+  if !removed then eliminate_shared_loans span ctx
   else if
     (* Remove the abstractions which are now useless *)
     ctx.relaxed_joins

@@ -1767,6 +1767,15 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       true
     with Found -> false
 
+  (** A mutable borrow of a value which contains borrows itself, in a value or in
+      its fields *)
+  let rec nested_mut_borrow (ctx : eval_ctx) (v : tvalue) : borrow_id option =
+    match v.value with
+    | VBorrow (VMutBorrow (bid, bv)) ->
+        if tvalue_has_borrows (Some span) ctx bv then Some bid else None
+    | VAdt { fields; _ } -> List.find_map (nested_mut_borrow ctx) fields
+    | _ -> None
+
   let match_bottom_with_other (_ : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) ~(bottom_is_left : bool) (v : tvalue) : tvalue =
     let value_is_left = not bottom_is_left in
@@ -1794,20 +1803,16 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
                 (if value_is_left then ctx0 else ctx1)
                 v -> mk_bottom span v.ty
     | None
-      when match v.value with
-           | VBorrow (VMutBorrow (_, bv)) ->
-               tvalue_has_borrows (Some span)
-                 (if value_is_left then ctx0 else ctx1)
-                 bv
-           | _ -> false -> (
+      when nested_mut_borrow (if value_is_left then ctx0 else ctx1) v <> None ->
         (* For the same reason, end the mutable borrows of values containing
            borrows, and try again *)
-        match v.value with
-        | VBorrow (VMutBorrow (bid, _)) ->
-            raise
-              (ValueMatchFailure
-                 (if value_is_left then LoanInLeft bid else LoanInRight bid))
-        | _ -> [%craise] span "Unreachable")
+        let bid =
+          Option.get
+            (nested_mut_borrow (if value_is_left then ctx0 else ctx1) v)
+        in
+        raise
+          (ValueMatchFailure
+             (if value_is_left then LoanInLeft bid else LoanInRight bid))
     | None ->
         (* Convert the value to an abstraction *)
         let ctx = if value_is_left then ctx0 else ctx1 in
