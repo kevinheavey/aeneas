@@ -103,10 +103,20 @@ theorem IteratorBytes.next_spec (it : Bytes) :
       out.1 = it.remaining.head? ∧ out.2.remaining = it.remaining.tail ⦄ := by
   simp [IteratorBytes.next]
 
+/-- More bytes than a machine word can count cannot come from a string. -/
+@[expose, rust_fun
+  "core::str::iter::{core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, u8>}::size_hint"]
+def IteratorBytes.size_hint (it : Bytes) : Result (Usize × Option Usize) :=
+  if h : it.remaining.length ≤ Usize.max then
+    let n := Usize.ofNatCore it.remaining.length (by scalar_tac)
+    .ok (n, some n)
+  else .fail .maximumSizeExceeded
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::str::iter::Bytes<'a>, u8>"]
 def IteratorBytes : core.iter.traits.iterator.Iterator Bytes U8 := {
   next := IteratorBytes.next
+  size_hint := IteratorBytes.size_hint
 }
 
 /-- Consume through the first failing byte, threading the predicate's state. -/

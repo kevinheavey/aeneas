@@ -23,6 +23,18 @@ pub fn vector(xs: Vec<u8>) -> (usize, Option<usize>) {
     xs.into_iter().size_hint()
 }
 
+pub fn slice(xs: &[u8]) -> (usize, Option<usize>) {
+    generic_hint(&xs.iter())
+}
+
+pub fn chunks(xs: &[u8], width: usize) -> (usize, Option<usize>) {
+    generic_hint(&xs.chunks(width))
+}
+
+pub fn windows(xs: &[u8], width: usize) -> (usize, Option<usize>) {
+    generic_hint(&xs.windows(width))
+}
+
 pub struct Unknown;
 
 impl Iterator for Unknown {
@@ -60,8 +72,32 @@ pub fn rest() {
     assert!(iter.next().is_none());
 }
 
+#[verify::test]
+pub fn slices() {
+    let xs = [1u8, 2, 3, 4, 5];
+    assert!(slice(&xs) == (5, Some(5)));
+    assert!(slice(&[]) == (0, Some(0)));
+    let mut iter = xs.iter();
+    iter.next();
+    iter.next_back();
+    assert!(iter.size_hint() == (3, Some(3)));
+    assert!(chunks(&xs, 2) == (3, Some(3)));
+    assert!(chunks(&xs, 5) == (1, Some(1)));
+    assert!(chunks(&xs, 9) == (1, Some(1)));
+    assert!(chunks(&[], 2) == (0, Some(0)));
+    assert!(windows(&xs, 2) == (4, Some(4)));
+    assert!(windows(&xs, 5) == (1, Some(1)));
+    assert!(windows(&xs, 6) == (0, Some(0)));
+    let mut windows = xs.windows(4);
+    windows.next();
+    windows.next();
+    assert!(windows.next().is_none());
+    assert!(windows.size_hint() == (0, Some(0)));
+}
+
 #[test]
 fn rust_hints() {
     limits();
     rest();
+    slices();
 }

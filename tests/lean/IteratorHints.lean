@@ -147,21 +147,48 @@ def vector
   let ii ← alloc.vec.IntoIteratorVec.into_iter xs
   alloc.vec.into_iter.IteratorIntoIter.size_hint ii
 
+/-- [iterator_hints::slice]:
+    Source: 'tests/src/iterator_hints.rs', lines 26:0-28:1
+    Visibility: public -/
+def slice (xs : Slice Std.U8) : Result (Std.Usize × (Option Std.Usize)) := do
+  let i ← core.slice.Slice.iter xs
+  generic_hint (core.iter.traits.iterator.IteratorSliceIter Std.U8) i
+
+/-- [iterator_hints::chunks]:
+    Source: 'tests/src/iterator_hints.rs', lines 30:0-32:1
+    Visibility: public -/
+def chunks
+  (xs : Slice Std.U8) (width : Std.Usize) :
+  Result (Std.Usize × (Option Std.Usize))
+  := do
+  let c ← core.slice.Slice.chunks xs width
+  generic_hint (core.iter.traits.iterator.IteratorChunks Std.U8) c
+
+/-- [iterator_hints::windows]:
+    Source: 'tests/src/iterator_hints.rs', lines 34:0-36:1
+    Visibility: public -/
+def windows
+  (xs : Slice Std.U8) (width : Std.Usize) :
+  Result (Std.Usize × (Option Std.Usize))
+  := do
+  let w ← core.slice.Slice.windows xs width
+  generic_hint (core.iter.traits.iterator.IteratorWindows Std.U8) w
+
 /-- [iterator_hints::Unknown]
-    Source: 'tests/src/iterator_hints.rs', lines 26:0-26:19
+    Source: 'tests/src/iterator_hints.rs', lines 38:0-38:19
     Visibility: public -/
 @[reducible]
 def Unknown := Unit
 
 /-- [iterator_hints::{impl core::iter::traits::iterator::Iterator<u8> for iterator_hints::Unknown}::next]:
-    Source: 'tests/src/iterator_hints.rs', lines 31:4-33:5
+    Source: 'tests/src/iterator_hints.rs', lines 43:4-45:5
     Visibility: public -/
 def Unknown.Insts.CoreIterTraitsIteratorIteratorU8.next
   (self : Unknown) : Result ((Option Std.U8) × Unknown) := do
   ok (none, self)
 
 /-- Trait implementation: [iterator_hints::{impl core::iter::traits::iterator::Iterator<u8> for iterator_hints::Unknown}]
-    Source: 'tests/src/iterator_hints.rs', lines 28:0-34:1 -/
+    Source: 'tests/src/iterator_hints.rs', lines 40:0-46:1 -/
 @[reducible]
 impl_def Unknown.Insts.CoreIterTraitsIteratorIteratorU8 :
   core.iter.traits.iterator.Iterator Unknown Std.U8 := {
@@ -175,7 +202,7 @@ impl_def Unknown.Insts.CoreIterTraitsIteratorIteratorU8 :
 }
 
 /-- [iterator_hints::limits]:
-    Source: 'tests/src/iterator_hints.rs', lines 37:0-50:1
+    Source: 'tests/src/iterator_hints.rs', lines 49:0-62:1
     Visibility: public -/
 def limits : Result Unit := do
   let p ← range_hint 9#usize 3#usize
@@ -240,7 +267,7 @@ def limits : Result Unit := do
 #guard (limits).reducesTo ()
 
 /-- [iterator_hints::rest]:
-    Source: 'tests/src/iterator_hints.rs', lines 53:0-61:1
+    Source: 'tests/src/iterator_hints.rs', lines 65:0-73:1
     Visibility: public -/
 def rest : Result Unit := do
   let iter ←
@@ -315,5 +342,108 @@ def rest : Result Unit := do
 
 /- Unit test for [iterator_hints::rest] -/
 #guard (rest).reducesTo ()
+
+/-- [iterator_hints::slices]:
+    Source: 'tests/src/iterator_hints.rs', lines 76:0-96:1
+    Visibility: public -/
+def slices : Result Unit := do
+  let s ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p ← slice s
+  let b ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p (5#usize, some
+      5#usize)
+  massert b
+  let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  let p1 ← slice s1
+  let b1 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p1 (0#usize, some
+      0#usize)
+  massert b1
+  let s2 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let iter ← core.slice.Slice.iter s2
+  let (_, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  let (_, iter2) ← core.slice.iter.IteratorSliceIter.next_back iter1
+  let p2 ← core.slice.iter.IteratorSliceIter.size_hint iter2
+  let b2 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p2 (3#usize, some
+      3#usize)
+  massert b2
+  let s3 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p3 ← chunks s3 2#usize
+  let b3 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p3 (3#usize, some
+      3#usize)
+  massert b3
+  let s4 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p4 ← chunks s4 5#usize
+  let b4 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p4 (1#usize, some
+      1#usize)
+  massert b4
+  let s5 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p5 ← chunks s5 9#usize
+  let b5 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p5 (1#usize, some
+      1#usize)
+  massert b5
+  let s6 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  let p6 ← chunks s6 2#usize
+  let b6 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p6 (0#usize, some
+      0#usize)
+  massert b6
+  let s7 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p7 ← windows s7 2#usize
+  let b7 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p7 (4#usize, some
+      4#usize)
+  massert b7
+  let s8 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p8 ← windows s8 5#usize
+  let b8 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p8 (1#usize, some
+      1#usize)
+  massert b8
+  let s9 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let p9 ← windows s9 6#usize
+  let b9 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p9 (0#usize, some
+      0#usize)
+  massert b9
+  let s10 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let windows1 ← core.slice.Slice.windows s10 4#usize
+  let (_, windows2) ← core.slice.iter.IteratorWindows.next windows1
+  let (_, windows3) ← core.slice.iter.IteratorWindows.next windows2
+  let (o, windows4) ← core.slice.iter.IteratorWindows.next windows3
+  let b10 := core.option.Option.is_none o
+  massert b10
+  let p10 ← core.slice.iter.IteratorWindows.size_hint windows4
+  let b11 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p10 (0#usize, some
+      0#usize)
+  massert b11
+
+/- Unit test for [iterator_hints::slices] -/
+#guard (slices).reducesTo ()
 
 end iterator_hints

@@ -37,6 +37,22 @@ def core.slice.iter.IteratorChunks.next {T : Type _} (it : core.slice.iter.Chunk
     exact le_trans (Nat.sub_le _ _) it.rest.property)
   ok (some hd, {it with rest := tl})
 
+/-- The last chunk may be short. -/
+@[expose, rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Chunks<'a, @T>, &'a [@T]>}::size_hint"]
+def core.slice.iter.IteratorChunks.size_hint {T : Type _} (it : core.slice.iter.Chunks T) :
+    Result (Usize × Option Usize) :=
+  let n := Usize.ofNatCore ((it.rest.val.length + it.width.val - 1) / it.width.val) (by
+    have := it.positive
+    have := it.rest.property
+    have : (it.rest.val.length + it.width.val - 1) / it.width.val < it.rest.val.length + 1 := by
+      rw [Nat.div_lt_iff_lt_mul it.positive, Nat.add_mul, Nat.one_mul]
+      have := Nat.le_mul_of_pos_right it.rest.val.length it.positive
+      omega
+    scalar_tac)
+  ok (n, some n)
+
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::slice::iter::Chunks<'a, @T>, &'a [@T]>"]
 impl_def core.iter.traits.iterator.IteratorChunks (T : Type _) :
@@ -48,6 +64,7 @@ impl_def core.iter.traits.iterator.IteratorChunks (T : Type _) :
     (core.iter.traits.iterator.IteratorChunks T)
   take := core.iter.traits.iterator.Iterator.take.trait_default
     (core.iter.traits.iterator.IteratorChunks T)
+  size_hint := core.slice.iter.IteratorChunks.size_hint
 }
 
 namespace core.slice.iter.IteratorChunks

@@ -30,6 +30,18 @@ def core.slice.iter.IteratorWindows.next {T : Type _} (it : core.slice.iter.Wind
         rw [List.length_drop]; exact (Nat.sub_le _ _).trans it.rest.property)})
   else ok (none,it)
 
+/-- One window starts at each place that has a full one. -/
+@[expose, rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Windows<'a, @T>, &'a [@T]>}::size_hint"]
+def core.slice.iter.IteratorWindows.size_hint {T : Type _} (it : core.slice.iter.Windows T) :
+    Result (Usize × Option Usize) :=
+  let n := Usize.ofNatCore (it.rest.val.length + 1 - it.width.val) (by
+    have := it.positive
+    have := it.rest.property
+    scalar_tac)
+  ok (n, some n)
+
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::slice::iter::Windows<'a, @T>, &'a [@T]>"]
 impl_def core.iter.traits.iterator.IteratorWindows (T : Type _) :
@@ -41,6 +53,7 @@ impl_def core.iter.traits.iterator.IteratorWindows (T : Type _) :
     (core.iter.traits.iterator.IteratorWindows T)
   take := core.iter.traits.iterator.Iterator.take.trait_default
     (core.iter.traits.iterator.IteratorWindows T)
+  size_hint := core.slice.iter.IteratorWindows.size_hint
 }
 
 end Aeneas.Std

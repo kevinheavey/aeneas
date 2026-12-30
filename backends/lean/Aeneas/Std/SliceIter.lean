@@ -114,6 +114,21 @@ theorem core.slice.iter.IteratorSliceIter.next_back.spec
   rw [List.getElem?_eq_getElem (by scalar_tac), Slice.getElem_Nat_eq]
   scalar_tac
 
+/-- A slice knows how many elements are left. -/
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::size_hint"]
+def core.slice.iter.IteratorSliceIter.size_hint {T : Type _} (it : core.slice.iter.Iter T) :
+    Result (Usize × Option Usize) :=
+  let n := Usize.ofNatCore (it.slice.val.length - it.i) (by scalar_tac)
+  ok (n, some n)
+
+
+@[step]
+theorem core.slice.iter.IteratorSliceIter.size_hint.spec {T : Type _} (it : core.slice.iter.Iter T) :
+    core.slice.iter.IteratorSliceIter.size_hint it
+    ⦃ p => p.1.val = it.slice.val.length - it.i ∧ p.2 = some p.1 ⦄ := by
+  simp [core.slice.iter.IteratorSliceIter.size_hint]
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>"]
 impl_def core.iter.traits.iterator.IteratorSliceIter (T : Type _) :
@@ -125,6 +140,7 @@ impl_def core.iter.traits.iterator.IteratorSliceIter (T : Type _) :
     (core.iter.traits.iterator.IteratorSliceIter T)
   take := core.iter.traits.iterator.Iterator.take.trait_default
     (core.iter.traits.iterator.IteratorSliceIter T)
+  size_hint := core.slice.iter.IteratorSliceIter.size_hint
 }
 
 -- ============================================================================
@@ -211,6 +227,17 @@ def core.slice.iter.IteratorChunksExact.next
   | [] => ok (none, self)
   | chunk :: chunks => ok (some chunk, { chunks, remainder := self.remainder })
 
+/-- More chunks than a machine word can count cannot come from a slice. -/
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, @T>, &'a [@T]>}::size_hint"]
+def core.slice.iter.IteratorChunksExact.size_hint {T : Type _} (it : core.slice.iter.ChunksExact T) :
+    Result (Usize × Option Usize) :=
+  if h : it.chunks.length ≤ Usize.max then
+    let n := Usize.ofNatCore it.chunks.length (by scalar_tac)
+    ok (n, some n)
+  else fail .maximumSizeExceeded
+
+
 @[reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::slice::iter::ChunksExact<'a, @T>, &'a [@T]>"]
 impl_def core.iter.traits.iterator.IteratorChunksExact (T : Type _) :
@@ -223,6 +250,7 @@ impl_def core.iter.traits.iterator.IteratorChunksExact (T : Type _) :
     (core.iter.traits.iterator.IteratorChunksExact T)
   take := core.iter.traits.iterator.Iterator.take.trait_default
     (core.iter.traits.iterator.IteratorChunksExact T)
+  size_hint := core.slice.iter.IteratorChunksExact.size_hint
 }
 
 /-- Split a list into non-overlapping chunks of exactly size `n`, returning the
