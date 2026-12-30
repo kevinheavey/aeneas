@@ -1931,7 +1931,8 @@ let evaluation_cost (b : block) : float =
       (fun n (st : statement) ->
         cost := !cost +. n;
         match st.kind with
-        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior -> 0.
+        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior
+        | UnwindResume | UnwindTerminate _ -> 0.
         | Loop b ->
             ignore (visit (3. *. n) b);
             n
@@ -3987,6 +3988,17 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
     let b = { b with statements = use_bool b.statements } in
     match exit with
     | Leaves _ | Stops ->
+        (* We may have removed statements that no path reaches *)
+        let before = count_assigned label_body and after = count_assigned b in
+        total_assigned :=
+          LocalId.Map.mapi
+            (fun id n ->
+              let count m =
+                Option.value (LocalId.Map.find_opt id m) ~default:0
+              in
+              if LocalId.Map.mem id before then n - count before + count after
+              else count !total_assigned)
+            start_assigned;
         let init =
           initialize (fun id -> not (LocalId.Set.mem id inner)) label b
         in
@@ -4195,7 +4207,8 @@ let unnest_loops (body : block) : block =
     | [] -> false
     | [ st ] -> (
         match st.kind with
-        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior -> true
+        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior
+        | UnwindResume | UnwindTerminate _ -> true
         | Switch (_, bs) -> List.for_all (fun b -> leaves b.statements) bs
         | _ -> false)
     | _ :: ss -> leaves ss

@@ -1068,14 +1068,18 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       let (ctx, res), cc = eval_assertion config st.span assertion ctx in
       ([ (ctx, res) ], cc_singleton __FILE__ __LINE__ st.span cc)
   | Call (call, dest, _) -> eval_function_call config st.span call dest ctx
-  | Panic _ | UnwindTerminate _ | UndefinedBehavior ->
+  (* The execution only unwinds after a panic, which we already translated to a
+     failure. The code which does so can be shared, after the labels of the
+     function: {!PrePasses.update_loops} then introduces variables which tell why
+     we left a label, and we also explore some of their values which are not
+     possible. *)
+  | Panic _ | UnwindTerminate _ | UnwindResume | UndefinedBehavior ->
       (* Evaluate to a panic only if the execution is concrete, otherwise we stop
          evaluating there and synthesize a [panic] node in the symbolic AST. *)
       if config.mode = ConcreteMode then
         ([ (ctx, Panic) ], cf_singleton __FILE__ __LINE__ st.span)
       else ([], cf_empty __FILE__ __LINE__ st.span SA.Panic)
   | Return -> ([ (ctx, Return) ], cf_singleton __FILE__ __LINE__ st.span)
-  | UnwindResume -> [%craise] st.span "unwinding is not supported by Aeneas"
   | Break i -> ([ (ctx, Break i) ], cf_singleton __FILE__ __LINE__ st.span)
   | Continue i -> ([ (ctx, Continue i) ], cf_singleton __FILE__ __LINE__ st.span)
   | StorageLive _ | Nop ->
