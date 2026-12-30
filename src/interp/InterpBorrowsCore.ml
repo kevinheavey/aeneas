@@ -402,16 +402,13 @@ class virtual ['self] iter_tavalue_with_levels =
     [combine]: how to combine booleans [compare_regions]: how to compare regions
 
     TODO: is there a way of deriving such a comparison? TODO: rename *)
-let rec compare_rtys ?(allow_erased = false) (span : Meta.span) (ctx : eval_ctx)
+let rec compare_rtys_aux (span : Meta.span) (ctx : eval_ctx)
     (default : bool) (combine : bool -> bool -> bool)
     (compare_regions : region -> region -> bool) (ty1 : rty) (ty2 : rty) : bool
     =
   let compare =
-    compare_rtys ~allow_erased span ctx default combine compare_regions
+    compare_rtys_aux span ctx default combine compare_regions
   in
-  (* Sanity check - TODO: don't do this at every recursive call *)
-  [%sanity_check] span
-    (if allow_erased then true else ty_is_rty ty1 && ty_is_rty ty2);
   (* Normalize the associated types *)
   match (ty1, ty2) with
   | TScalar lit1, TScalar lit2 ->
@@ -502,6 +499,16 @@ let rec compare_rtys ?(allow_erased = false) (span : Meta.span) (ctx : eval_ctx)
         ("Internal error, please report an issue.\n\nUnexpected inputs:"
        ^ "\n- ty1: " ^ ty_to_string ctx ty1 ^ "\n- ty2: " ^ ty_to_string ctx ty2
         )
+
+let compare_rtys ?(allow_erased = false) (span : Meta.span) (ctx : eval_ctx)
+    (default : bool) (combine : bool -> bool -> bool)
+    (compare_regions : region -> region -> bool) (ty1 : rty) (ty2 : rty) : bool
+    =
+  (* Sanity check. We don't do it at every recursive call: this would be very
+     slow for types with many arguments, such as those of closures. *)
+  [%sanity_check] span
+    (if allow_erased then true else ty_is_rty ty1 && ty_is_rty ty2);
+  compare_rtys_aux span ctx default combine compare_regions ty1 ty2
 
 (** Check if two different projections intersect.
 

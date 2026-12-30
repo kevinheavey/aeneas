@@ -2068,25 +2068,55 @@ let count_uses (b : block) : int LocalId.Map.t =
   visitor#visit_block () b;
   !counts
 
+(** The number of uses of a single local: see {!count_uses} *)
+let count_uses_of (id : local_id) (ss : statement list) : int =
+  let count = ref 0 in
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+
+      method! visit_place env p =
+        match p.kind with
+        | PlaceLocal id' -> if id = id' then incr count
+        | _ -> super#visit_place env p
+
+      method! visit_ty _ _ = ()
+    end
+  in
+  List.iter (visitor#visit_statement ()) ss;
+  !count
+
+let has_use_of (id : local_id) (st : statement) : bool =
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+
+      method! visit_place env p =
+        match p.kind with
+        | PlaceLocal id' -> if id = id' then raise Found
+        | _ -> super#visit_place env p
+
+      method! visit_ty _ _ = ()
+    end
+  in
+  try
+    visitor#visit_statement () st;
+    false
+  with Found -> true
+
 (** Return [true] if a block assigns a local before all its other uses *)
 let rec assigned_first (id : local_id) (b : block) : bool =
   let is_local (p : place) = p.kind = PlaceLocal id in
-  let uses (st : statement) =
-    LocalId.Map.mem id (count_uses { b with statements = [ st ] })
-  in
+  let uses = has_use_of id in
   match List.find_opt uses b.statements with
   | None -> true
   | Some st -> (
       match st.kind with
       | Assign (p, _) | Call (_, p, _) ->
-          is_local p
-          && LocalId.Map.find_opt id (count_uses { b with statements = [ st ] })
-             = Some 1
+          is_local p && count_uses_of id [ st ] = 1
       | Switch (_, bs) ->
           (* All the uses must be in the branches *)
-          let count b =
-            Option.value (LocalId.Map.find_opt id (count_uses b)) ~default:0
-          in
+          let count (b : block) = count_uses_of id b.statements in
           count b = List.fold_left (fun n b -> n + count b) 0 bs
           && List.for_all (assigned_first id) bs
       | Loop body -> assigned_first id body
@@ -2188,9 +2218,8 @@ exception Shared_between_blocks
 let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
     block * local_id list =
   let names = ref [] in
-  let uses (b : block) = LocalId.Map.mem id (count_uses b) in
   let rec visit ~(top : bool) (b : block) : block =
-    let uses_st st = uses { b with statements = [ st ] } in
+    let uses_st = has_use_of id in
     match List.find_opt uses_st b.statements with
     | None -> b
     | Some { kind = Assign (p, _) | Call (_, p, _); _ }
@@ -2213,15 +2242,11 @@ let split_by_block (fresh : unit -> local_id) (id : local_id) (body : block) :
           else
             match st.kind with
             | Switch (data, bs) ->
-                let count b =
-                  Option.value
-                    (LocalId.Map.find_opt id (count_uses b))
-                    ~default:0
-                in
+                let count = count_uses_of id in
                 (* The scrutinee must not use it *)
                 if
-                  count { b with statements = [ st ] }
-                  <> List.fold_left (fun n b -> n + count b) 0 bs
+                  count [ st ]
+                  <> List.fold_left (fun n b -> n + count b.statements) 0 bs
                 then raise Shared_between_blocks;
                 { st with kind = Switch (data, List.map (visit ~top:false) bs) }
             | Loop body -> { st with kind = Loop (visit ~top:false body) }
