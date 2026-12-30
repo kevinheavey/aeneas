@@ -26,11 +26,19 @@ def core.iter.adapters.copied.IteratorCopied.next {I T : Type _}
   let (x, i) ← inner.next i.it
   ok (x, ⟨i⟩)
 
+@[expose, rust_fun
+  "core::iter::adapters::copied::{core::iter::traits::iterator::Iterator<core::iter::adapters::copied::Copied<@I>, @T>}::size_hint"]
+def core.iter.adapters.copied.IteratorCopied.size_hint {I T : Type _}
+    (inner : core.iter.traits.iterator.Iterator I T) (_ : core.marker.Copy T)
+    (i : core.iter.adapters.copied.Copied I) : Result (Usize × Option Usize) :=
+  inner.size_hint i.it
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::copied::Copied<@I>, @T>"]
 def core.iter.traits.iterator.IteratorCopied {I T : Type _}
     (inner : core.iter.traits.iterator.Iterator I T) (copy : core.marker.Copy T) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.copied.Copied I) T where
   next := core.iter.adapters.copied.IteratorCopied.next inner copy
+  size_hint := core.iter.adapters.copied.IteratorCopied.size_hint inner copy
 
 end Aeneas.Std

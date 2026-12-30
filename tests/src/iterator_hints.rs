@@ -95,8 +95,43 @@ pub fn slices() {
     assert!(windows.size_hint() == (0, Some(0)));
 }
 
+#[verify::test]
+pub fn exact_chunks_and_bytes() {
+    let xs = [1u8, 2, 3, 4, 5];
+    let mut chunks = xs.chunks_exact(2);
+    assert!(chunks.size_hint() == (2, Some(2)));
+    chunks.next();
+    assert!(chunks.size_hint() == (1, Some(1)));
+    assert!(xs.chunks_exact(6).size_hint() == (0, Some(0)));
+    let mut bytes = "abc".bytes();
+    assert!(bytes.size_hint() == (3, Some(3)));
+    bytes.next();
+    assert!(bytes.size_hint() == (2, Some(2)));
+}
+
+#[verify::test]
+pub fn adapters() {
+    let xs = [1u8, 2, 3, 4, 5];
+    assert!(generic_hint(&xs.iter().copied()) == (5, Some(5)));
+    assert!(generic_hint(&xs.iter().rev()) == (5, Some(5)));
+    assert!(generic_hint(&xs.iter().filter(|x| **x > 2)) == (0, Some(5)));
+    assert!(generic_hint(&xs.iter().filter_map(|x| if *x > 2 { Some(*x) } else { None })) == (0, Some(5)));
+    let mut start = xs.iter().take_while(|x| **x < 2);
+    assert!(start.size_hint() == (0, Some(5)));
+    start.next();
+    assert!(start.size_hint() == (0, Some(4)));
+    assert!(start.next().is_none());
+    assert!(start.size_hint() == (0, Some(0)));
+    let mut one = std::iter::once(7u8);
+    assert!(one.size_hint() == (1, Some(1)));
+    one.next();
+    assert!(one.size_hint() == (0, Some(0)));
+}
+
 #[test]
 fn rust_hints() {
+    exact_chunks_and_bytes();
+    adapters();
     limits();
     rest();
     slices();

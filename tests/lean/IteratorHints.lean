@@ -20,6 +20,19 @@ set_option maxRecDepth 2048
 
 namespace iterator_hints
 
+/-- Trait implementation: [core::slice::iter::{impl core::iter::traits::double_ended::DoubleEndedIterator<&'_ T> for core::slice::iter::Iter<'a, T>}]
+    Source: '/rustc/library/core/src/slice/iter/macros.rs', lines 431:8-431:56; this code is generated from a macro invocation at: '/rustc/library/core/src/slice/iter.rs', lines 140:0-148:2
+    Name pattern: [core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::double_ended::DoubleEndedIterator<core::slice::iter::Iter<'a, @T>, &'_ @T>"]
+def
+  core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+  (T : Type _) : core.iter.traits.double_ended.DoubleEndedIterator
+  (core.slice.iter.Iter T) T := {
+  iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
+  next_back := core.slice.iter.IteratorSliceIter.next_back
+}
+
 /-- [iterator_hints::range_hint]:
     Source: 'tests/src/iterator_hints.rs', lines 6:0-8:1
     Visibility: public -/
@@ -445,5 +458,324 @@ def slices : Result Unit := do
 
 /- Unit test for [iterator_hints::slices] -/
 #guard (slices).reducesTo ()
+
+/-- [iterator_hints::exact_chunks_and_bytes]:
+    Source: 'tests/src/iterator_hints.rs', lines 99:0-110:1
+    Visibility: public -/
+def exact_chunks_and_bytes : Result Unit := do
+  let s ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let chunks1 ← core.slice.Slice.chunks_exact s 2#usize
+  let p ← core.slice.iter.IteratorChunksExact.size_hint chunks1
+  let b ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p (2#usize, some
+      2#usize)
+  massert b
+  let (_, chunks2) ← core.slice.iter.IteratorChunksExact.next chunks1
+  let p1 ← core.slice.iter.IteratorChunksExact.size_hint chunks2
+  let b1 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p1 (1#usize, some
+      1#usize)
+  massert b1
+  let s1 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let ce ← core.slice.Slice.chunks_exact s1 6#usize
+  let p2 ← core.slice.iter.IteratorChunksExact.size_hint ce
+  let b2 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p2 (0#usize, some
+      0#usize)
+  massert b2
+  let bytes ← core.str.Str.bytes (toStr "abc")
+  let p3 ← core.str.iter.IteratorBytes.size_hint bytes
+  let b3 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p3 (3#usize, some
+      3#usize)
+  massert b3
+  let (_, bytes1) ← core.str.iter.IteratorBytes.next bytes
+  let p4 ← core.str.iter.IteratorBytes.size_hint bytes1
+  let b4 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p4 (2#usize, some
+      2#usize)
+  massert b4
+
+/- Unit test for [iterator_hints::exact_chunks_and_bytes] -/
+#guard (exact_chunks_and_bytes).reducesTo ()
+
+/-- [iterator_hints::adapters::{closure}]
+    Source: 'tests/src/iterator_hints.rs', lines 119:41-119:52 -/
+@[reducible]
+def adapters.closure := Unit
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_hints.rs', lines 119:41-119:52 -/
+def
+  adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+  (c : adapters.closure) (tupled_args : Std.U8) :
+  Result (Bool × adapters.closure)
+  := do
+  ok (tupled_args < 2#u8, ())
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_hints.rs', lines 119:41-119:52 -/
+def
+  adapters.closure.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool.call_once
+  (c : adapters.closure) (i : Std.U8) : Result Bool := do
+  let (b, _) ←
+    adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 119:41-119:52 -/
+@[reducible]
+def adapters.closure.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool :
+  core.ops.function.FnOnce adapters.closure Std.U8 Bool := {
+  call_once :=
+    adapters.closure.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool.call_once
+}
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 119:41-119:52 -/
+@[reducible]
+def adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool :
+  core.ops.function.FnMut adapters.closure Std.U8 Bool := {
+  FnOnceInst :=
+    adapters.closure.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool
+  call_mut :=
+    adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+}
+
+/-- [iterator_hints::adapters::{closure#2}]
+    Source: 'tests/src/iterator_hints.rs', lines 118:47-118:87 -/
+@[reducible]
+def adapters.closure_2 := Unit
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_0 u8,), core::option::Option<u8>> for iterator_hints::adapters::{closure#2}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_hints.rs', lines 118:47-118:87 -/
+def
+  adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8.call_mut
+  (c : adapters.closure_2) (tupled_args : Std.U8) :
+  Result ((Option Std.U8) × adapters.closure_2)
+  := do
+  if tupled_args > 2#u8
+  then ok (some tupled_args, ())
+  else ok (none, ())
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_0 u8,), core::option::Option<u8>> for iterator_hints::adapters::{closure#2}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_hints.rs', lines 118:47-118:87 -/
+def
+  adapters.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U8OptionU8.call_once
+  (c : adapters.closure_2) (i : Std.U8) : Result (Option Std.U8) := do
+  let (o, _) ←
+    adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8.call_mut
+      () i
+  ok o
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_0 u8,), core::option::Option<u8>> for iterator_hints::adapters::{closure#2}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 118:47-118:87 -/
+@[reducible]
+def adapters.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U8OptionU8 :
+  core.ops.function.FnOnce adapters.closure_2 Std.U8 (Option Std.U8) := {
+  call_once :=
+    adapters.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U8OptionU8.call_once
+}
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_0 u8,), core::option::Option<u8>> for iterator_hints::adapters::{closure#2}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 118:47-118:87 -/
+@[reducible]
+def adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8 :
+  core.ops.function.FnMut adapters.closure_2 Std.U8 (Option Std.U8) := {
+  FnOnceInst :=
+    adapters.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared0U8OptionU8
+  call_mut :=
+    adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8.call_mut
+}
+
+/-- [iterator_hints::adapters::{closure#1}]
+    Source: 'tests/src/iterator_hints.rs', lines 117:43-117:54 -/
+@[reducible]
+def adapters.closure_1 := Unit
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure#1}<'_0>}::call_mut]:
+    Source: 'tests/src/iterator_hints.rs', lines 117:43-117:54 -/
+def
+  adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+  (c : adapters.closure_1) (tupled_args : Std.U8) :
+  Result (Bool × adapters.closure_1)
+  := do
+  ok (tupled_args > 2#u8, ())
+
+/-- [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure#1}<'_0>}::call_once]:
+    Source: 'tests/src/iterator_hints.rs', lines 117:43-117:54 -/
+def
+  adapters.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool.call_once
+  (c : adapters.closure_1) (i : Std.U8) : Result Bool := do
+  let (b, _) ←
+    adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnOnce<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 117:43-117:54 -/
+@[reducible]
+def adapters.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool :
+  core.ops.function.FnOnce adapters.closure_1 Std.U8 Bool := {
+  call_once :=
+    adapters.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool.call_once
+}
+
+/-- Trait implementation: [iterator_hints::adapters::{impl core::ops::function::FnMut<(&'_1 &'_0 u8,), bool> for iterator_hints::adapters::{closure#1}<'_0>}]
+    Source: 'tests/src/iterator_hints.rs', lines 117:43-117:54 -/
+@[reducible]
+def adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool :
+  core.ops.function.FnMut adapters.closure_1 Std.U8 Bool := {
+  FnOnceInst :=
+    adapters.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1Shared0U8Bool
+  call_mut :=
+    adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool.call_mut
+}
+
+/-- [iterator_hints::adapters]:
+    Source: 'tests/src/iterator_hints.rs', lines 113:0-129:1
+    Visibility: public -/
+def adapters : Result Unit := do
+  let s ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let i ← core.slice.Slice.iter s
+  let c ←
+    core.iter.traits.iterator.Iterator.copied.default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8) core.marker.CopyU8
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8) i
+  let p ←
+    generic_hint (core.iter.traits.iterator.IteratorCopied
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8) core.marker.CopyU8)
+      c
+  let b ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p (5#usize, some
+      5#usize)
+  massert b
+  let s1 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let i1 ← core.slice.Slice.iter s1
+  let r ←
+    core.iter.traits.iterator.Iterator.rev.trait_default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      (core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+      Std.U8) i1
+  let p1 ←
+    generic_hint (core.iter.traits.iterator.IteratorRev
+      (core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT
+      Std.U8)) r
+  let b1 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p1 (5#usize, some
+      5#usize)
+  massert b1
+  let s2 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let i2 ← core.slice.Slice.iter s2
+  let f ←
+    core.iter.traits.iterator.Iterator.filter.default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool i2
+      ()
+  let p2 ←
+    generic_hint (core.iter.traits.iterator.IteratorFilter
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool) f
+  let b2 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p2 (0#usize, some
+      5#usize)
+  massert b2
+  let s3 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let i3 ← core.slice.Slice.iter s3
+  let fm ←
+    core.iter.traits.iterator.Iterator.filter_map.default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8 i3 ()
+  let p3 ←
+    generic_hint (core.iter.traits.iterator.IteratorFilterMap
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure_2.Insts.CoreOpsFunctionFnMutTupleShared0U8OptionU8) fm
+  let b3 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p3 (0#usize, some
+      5#usize)
+  massert b3
+  let s4 ←
+    lift (Array.to_slice (Array.make 5#usize [ 1#u8, 2#u8, 3#u8, 4#u8, 5#u8 ]))
+  let i4 ← core.slice.Slice.iter s4
+  let start ←
+    core.iter.traits.iterator.Iterator.take_while.trait_default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool i4
+      ()
+  let p4 ←
+    core.iter.adapters.take_while.TakeWhile.size_hint
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool
+      start
+  let b4 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p4 (0#usize, some
+      5#usize)
+  massert b4
+  let (_, start1) ←
+    core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool
+      start
+  let p5 ←
+    core.iter.adapters.take_while.TakeWhile.size_hint
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool
+      start1
+  let b5 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p5 (0#usize, some
+      4#usize)
+  massert b5
+  let (o, start2) ←
+    core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool
+      start1
+  let b6 := core.option.Option.is_none o
+  massert b6
+  let p6 ←
+    core.iter.adapters.take_while.TakeWhile.size_hint
+      (core.iter.traits.iterator.IteratorSliceIter Std.U8)
+      adapters.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared0U8Bool
+      start2
+  let b7 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p6 (0#usize, some
+      0#usize)
+  massert b7
+  let one ← core.iter.sources.once.make 7#u8
+  let p7 ← core.iter.sources.once.Once.size_hint one
+  let b8 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p7 (1#usize, some
+      1#usize)
+  massert b8
+  let (_, one1) ← core.iter.sources.once.Once.next one
+  let p8 ← core.iter.sources.once.Once.size_hint one1
+  let b9 ←
+    core.tuple.PartialEqPair.eq core.cmp.PartialEqUsize
+      (core.cmp.PartialEqOption core.cmp.PartialEqUsize) p8 (0#usize, some
+      0#usize)
+  massert b9
+
+/- Unit test for [iterator_hints::adapters] -/
+#guard (adapters).reducesTo ()
 
 end iterator_hints

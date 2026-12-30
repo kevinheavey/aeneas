@@ -178,6 +178,16 @@ def core.iter.adapters.filter_map.FilterMap.next {B I F Item : Type _}
       | none => ok (.cont ⟨i, f⟩)
       | some b => ok (.done (some b, ⟨i, f⟩))) self
 
+/-- Any item may be dropped. -/
+@[expose, rust_fun
+  "core::iter::adapters::filter_map::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, @F>, @B>}::size_hint"]
+def core.iter.adapters.filter_map.FilterMap.size_hint {B I F Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (_fnMut : core.ops.function.FnMut F Item (Option B))
+    (self : core.iter.adapters.filter_map.FilterMap I F) : Result (Usize × Option Usize) := do
+  let (_, upper) ← it.size_hint self.inner
+  ok (0#usize, upper)
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::filter_map::FilterMap<@I, @F>, @B>"]
 def core.iter.traits.iterator.IteratorFilterMap {B I F Item : Type _}
@@ -185,6 +195,7 @@ def core.iter.traits.iterator.IteratorFilterMap {B I F Item : Type _}
     (fnMut : core.ops.function.FnMut F Item (Option B)) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.filter_map.FilterMap I F) B where
   next := core.iter.adapters.filter_map.FilterMap.next it fnMut
+  size_hint := core.iter.adapters.filter_map.FilterMap.size_hint it fnMut
 
 @[expose, rust_fun
   "core::option::{core::option::Option<core::result::Result<@T, @E>>}::transpose"]
@@ -330,11 +341,21 @@ def core.iter.sources.once.Once.next {T : Type _} (self : core.iter.sources.once
     Result (Option T × core.iter.sources.once.Once T) :=
   ok (self.item, ⟨none⟩)
 
+@[expose, rust_fun
+  "core::iter::sources::once::{core::iter::traits::iterator::Iterator<core::iter::sources::once::Once<@T>, @T>}::size_hint"]
+def core.iter.sources.once.Once.size_hint {T : Type _} (self : core.iter.sources.once.Once T) :
+    Result (Usize × Option Usize) :=
+  match self.item with
+  | none => ok (0#usize, some 0#usize)
+  | some _ => ok (1#usize, some 1#usize)
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::sources::once::Once<@T>, @T>"]
 def core.iter.traits.iterator.IteratorOnce (T : Type _) :
     core.iter.traits.iterator.Iterator (core.iter.sources.once.Once T) T where
   next := core.iter.sources.once.Once.next
+
+  size_hint := core.iter.sources.once.Once.size_hint
 
 /-- Forward iteration through a chain. Rust discards the first iterator
 on its first None. The second can resume after returning None. -/
@@ -428,6 +449,16 @@ def core.iter.adapters.filter.Filter.next {I P Item : Type _}
       let (take, p) ← fnMut.call_mut s.pred a
       if take then ok (.done (some a, ⟨i, p⟩)) else ok (.cont ⟨i, p⟩)) self
 
+/-- Any item may be dropped. -/
+@[expose, rust_fun
+  "core::iter::adapters::filter::{core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, @P>, @Clause0_Item>}::size_hint"]
+def core.iter.adapters.filter.Filter.size_hint {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (_fnMut : core.ops.function.FnMut P Item Bool)
+    (self : core.iter.adapters.filter.Filter I P) : Result (Usize × Option Usize) := do
+  let (_, upper) ← it.size_hint self.inner
+  ok (0#usize, upper)
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::filter::Filter<@I, @P>, @Clause0_Item>"]
 def core.iter.traits.iterator.IteratorFilter {I P Item : Type _}
@@ -435,6 +466,7 @@ def core.iter.traits.iterator.IteratorFilter {I P Item : Type _}
     (fnMut : core.ops.function.FnMut P Item Bool) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.filter.Filter I P) Item where
   next := core.iter.adapters.filter.Filter.next it fnMut
+  size_hint := core.iter.adapters.filter.Filter.size_hint it fnMut
 
 @[expose, rust_fun
   "alloc::vec::{core::iter::traits::collect::IntoIterator<&'a alloc::vec::Vec<@T>, &'a @T, core::slice::iter::Iter<'a, @T>>}::into_iter"
@@ -456,12 +488,32 @@ def core.result.Result.is_err {T E : Type _} : core.result.Result T E → Aeneas
   | .Err _ => ok true
   | .Ok _ => ok false
 
+@[expose, rust_fun
+  "core::iter::adapters::rev::{core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, @Clause0_Clause0_Item>}::size_hint"]
+def core.iter.adapters.rev.Rev.size_hint {I Item : Type _}
+    (it : core.iter.traits.double_ended.DoubleEndedIterator I Item)
+    (self : core.iter.adapters.rev.Rev I) : Result (Usize × Option Usize) :=
+  it.iteratorInst.size_hint self.iter
+
 @[expose, reducible, rust_trait_impl
   "core::iter::traits::iterator::Iterator<core::iter::adapters::rev::Rev<@I>, @Clause0_Clause0_Item>"]
 def core.iter.traits.iterator.IteratorRev {I Item : Type _}
     (it : core.iter.traits.double_ended.DoubleEndedIterator I Item) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.rev.Rev I) Item where
   next := core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next it
+  size_hint := core.iter.adapters.rev.Rev.size_hint it
+
+/-- Nothing is left once the predicate has rejected an item. -/
+@[expose, rust_fun
+  "core::iter::adapters::take_while::{core::iter::traits::iterator::Iterator<core::iter::adapters::take_while::TakeWhile<@I, @P>, @Clause0_Item>}::size_hint"]
+def core.iter.adapters.take_while.TakeWhile.size_hint {I P Item : Type _}
+    (it : core.iter.traits.iterator.Iterator I Item)
+    (_fnMut : core.ops.function.FnMut P Item Bool)
+    (self : core.iter.adapters.take_while.TakeWhile I P) : Result (Usize × Option Usize) :=
+  if self.flag then ok (0#usize, some 0#usize)
+  else do
+    let (_, upper) ← it.size_hint self.iter
+    ok (0#usize, upper)
 
 -- Use the existing next model for the whole trait. In particular,
 -- TakeWhile can itself be the receiver of map or another adapter.
@@ -472,6 +524,7 @@ def core.iter.traits.iterator.IteratorTakeWhile {I P Item : Type _}
     (fnMut : core.ops.function.FnMut P Item Bool) :
     core.iter.traits.iterator.Iterator (core.iter.adapters.take_while.TakeWhile I P) Item where
   next := core.iter.adapters.take_while.TakeWhile.Insts.CoreIterTraitsIteratorIterator.next it fnMut
+  size_hint := core.iter.adapters.take_while.TakeWhile.size_hint it fnMut
 
 
 @[expose, rust_fun "core::option::{core::option::Option<@T>}::ok_or_else"]
