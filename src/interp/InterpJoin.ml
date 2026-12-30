@@ -2369,8 +2369,22 @@ let match_ctx_with_target ?(in_loop = true) (config : config) (span : Meta.span)
         let joined_ctx = unify_regions_like span src_ctx joined_ctx in
         match try_match joined_ctx with
         | Some maps -> (joined_ctx, maps)
-        | None ->
-            [%craise_recover] recoverable span "Could not match the contexts")
+        | None -> (
+            (* The target may have useless abstractions that the source doesn't
+               have: end them *)
+            let src_aids = ctx_get_abs_ids src_ctx in
+            let joined_ctx =
+              drop_abs
+                (fun abs ->
+                  (not (AbsId.Set.mem abs.abs_id src_aids))
+                  && only_holds_shared_borrows joined_ctx abs)
+                joined_ctx
+            in
+            match try_match joined_ctx with
+            | Some maps -> (joined_ctx, maps)
+            | None ->
+                [%craise_recover] recoverable span
+                  "Could not match the contexts"))
   in
   [%ltrace
     "The match was successful:" ^ "\n\n- src_ctx: "
