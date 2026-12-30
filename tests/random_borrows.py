@@ -30,6 +30,9 @@ pub fn pick<'a>(x: &'a mut [u64], y: &'a mut [u64], c: bool) -> &'a mut [u64] { 
 pub fn flip<'a>(x: &'a mut [u64], y: &'a mut [u64], c: bool) -> (&'a mut [u64], &'a mut [u64]) {
     if c { (x, y) } else { (y, x) }
 }
+fn pick_any<T>(x: T, y: T, c: bool) -> T { if c { x } else { y } }
+fn pass_any<T>(x: T, y: T, c: bool) -> T { let (x, y) = flip_any(x, y, c); pick_any(y, x, c) }
+fn flip_any<T>(x: T, y: T, c: bool) -> (T, T) { if c { (x, y) } else { (y, x) } }
 pub fn each<F: FnMut(usize)>(n: usize, mut f: F) { for i in 0..n { f(i); } }
 pub fn each_item<F: FnMut(&mut u64)>(s: &mut [u64], mut f: F) { for x in s { f(x); } }
 fn both(x: &mut u64, y: &mut u64, f: impl Fn(&mut u64, &mut u64)) { f(x, y); f(y, x); }
@@ -246,11 +249,11 @@ class Generator:
                                       f"{x}[0] = {self.expr(less)};", f"{y}[0] = {self.expr(less)};"]
                                  + self.nest(f"for {i} in {x}.iter_mut()", self.body(less, depth + 1, refs=refs + [i], loop=True)))
             case "pick":
-                return self.nest("", [f"let {y} = {self.cond(c)};", f"let {x} = pick({arg(one)}, {arg(other)}, {y});"]
+                return self.nest("", [f"let {y} = {self.cond(c)};", f"let {x} = {r.choice(("pick", "pick_any", "pass_any"))}({arg(one)}, {arg(other)}, {y});"]
                                  + self.body(c, depth, slices=both + [x]))
             case "flip":
                 flag = self.fresh("c")
-                return self.nest("", [f"let {flag} = {self.cond(c)};", f"let ({x}, {y}) = flip({arg(one)}, {arg(other)}, {flag});"]
+                return self.nest("", [f"let {flag} = {self.cond(c)};", f"let ({x}, {y}) = {r.choice(("flip", "flip_any"))}({arg(one)}, {arg(other)}, {flag});"]
                                  + self.body(c, depth, slices=both + [x, y]))
             case "choose":
                 return self.nest("", [f"let {x} = if {self.cond(c)} {{ &mut {one}[..] }} else {{ &mut {other}[..] }};"]

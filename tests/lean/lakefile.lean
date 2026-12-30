@@ -271,3 +271,4 @@ package «tests» {}
 @[default_target] lean_lib SlicePatternsTwice
 @[default_target] lean_lib ComparisonWithFunction
 @[default_target] lean_lib IteratorsOverBorrowedFields
+@[default_target] lean_lib BorrowedParams
