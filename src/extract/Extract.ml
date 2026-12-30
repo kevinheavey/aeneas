@@ -947,6 +947,58 @@ let compares_after_function (span : Meta.span) (types : ty list) (e : texpr) :
   | _ :: later -> List.exists compares later
   | [] -> false
 
+(** Lean finds the implicit type parameters of a function with the types of its
+    inputs. But the models of some types don't have all the parameters of the
+    Rust types. For instance, we filter the hasher and the allocator of a
+    [HashSet]: Lean can't find [S] and [A] in the declaration of
+
+    {[
+      axiom HashSet.is_empty {T S A : Type} : HashSet T → Result Bool
+    ]}
+
+    We then have to give all the type parameters, with the syntax [@f T S A].
+    This only happens for functions without a model. *)
+let has_undetermined_params (ctx : extraction_ctx) (f : fun_decl) : bool =
+  backend () = Lean
+  && f.builtin_info = None
+  && f.signature.generics.types <> []
+  && List.for_all (fun e -> e = Implicit) f.signature.explicit_info.explicit_types
+  &&
+  let found = ref TypeVarId.Set.empty in
+  let visitor =
+    object (self)
+      inherit [_] iter_type_decl as super
+      method! visit_type_var_id _ id = found := TypeVarId.Set.add id !found
+
+      method! visit_TAdt env id generics =
+        match id with
+        | TAdtId id -> (
+            match
+              TypeDeclId.TreeMap.find_opt id ctx.types_filter_type_args_map
+            with
+            | Some filter when List.length filter = List.length generics.types
+              ->
+                List.iter2
+                  (fun keep ty -> if keep then self#visit_ty env ty)
+                  filter generics.types
+            | _ -> super#visit_TAdt env (TAdtId id) generics)
+        | _ -> super#visit_TAdt env id generics
+    end
+  in
+  List.iter (visitor#visit_trait_param ()) f.signature.generics.trait_clauses;
+  List.iter (visitor#visit_ty ()) f.signature.inputs;
+  List.exists
+    (fun (v : type_param) -> not (TypeVarId.Set.mem v.index !found))
+    f.signature.generics.types
+
+(** See {!has_undetermined_params} *)
+let all_explicit (generics : generic_args) : explicit_info =
+  {
+    explicit_types = List.map (fun _ -> Explicit) generics.types;
+    explicit_const_generics =
+      List.map (fun _ -> Explicit) generics.const_generics;
+  }
+
 (** - [inside_do]: [true] if we are inside a do block. In Lean, controls whether
       we can print let-bindings or if we need to insert a [do] first. *)
 let rec extract_texpr (span : Meta.span) (ctx : extraction_ctx)
@@ -1222,6 +1274,14 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
         args;
       if inside then F.pp_print_string fmt ")"
   | Fun fun_id, _ ->
+      let give_all_params =
+        match fun_id with
+        | FromLlbc (FunId id, None) -> (
+            match ctx_lookup_fun_decl_info ctx id with
+            | Some trans -> has_undetermined_params ctx trans.f
+            | None -> false)
+        | _ -> false
+      in
       let use_brackets = inside in
       if use_brackets then F.pp_print_string fmt "(";
       (* Print the function name.
@@ -1424,6 +1484,7 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                    | _ -> false -> fun_name ^ "_mut"
             | _ -> fun_name
           in
+          if give_all_params then F.pp_print_string fmt "@";
           F.pp_print_string fmt fun_name);
 
       (* Sanity check: HOL4 doesn't support const generics *)
@@ -1445,8 +1506,10 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
                       (TranslateCore.find_loop_fun trans_fun lp_id)
                       "Could not find a loop function"
               in
-              let explicit = trans_fun.signature.explicit_info in
-              Some (adjust_explicit_info explicit false generics)
+              if give_all_params then Some (all_explicit generics)
+              else
+                let explicit = trans_fun.signature.explicit_info in
+                Some (adjust_explicit_info explicit false generics)
             end
           | FromLlbc (TraitMethod (trait_ref, method_id), lp_id) -> begin
               [%sanity_check] span (lp_id = None);
@@ -4114,6 +4177,7 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
     (* Extract the function call *)
     F.pp_print_space fmt ();
     let fun_name = ctx_get_local_function span method_decl_id None ctx in
+    let give_all_params = has_undetermined_params ctx trans.f in
     (* The method signature retains a generic return type. In a concrete
        implementation unit elimination may have removed that component. *)
     let restore_unit =
@@ -4177,9 +4241,13 @@ let extract_trait_impl_method_items_aux (ctx : extraction_ctx)
         F.pp_print_space fmt ();
         F.pp_print_string fmt "(")
       adapter;
+    if give_all_params then F.pp_print_string fmt "@";
     F.pp_print_string fmt fun_name;
     extract_generic_args span ctx fmt TypeDeclId.TreeSet.empty
-      ~explicit:(Some trans.f.signature.explicit_info)
+      ~explicit:
+        (Some
+           (if give_all_params then all_explicit fn.binder_value.fun_generics
+            else trans.f.signature.explicit_info))
       fn.binder_value.fun_generics;
     if Option.is_some adapter then F.pp_print_string fmt ")";
     Option.iter
