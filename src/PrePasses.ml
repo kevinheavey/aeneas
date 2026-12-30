@@ -10451,6 +10451,339 @@ let inline_closures (crate : crate) : crate =
 
         (* Collect the items of an adapter with such a closure into a vector: call
            [next] in a loop, for {!expose_adapter} *)
+        let extend_functions (f : fn_ptr) (collection : ty) (it : ty) =
+          match (f.kind, iterator_decl) with
+          | Fun id, Some iterator -> (
+              let trait_name (id : trait_decl_id) =
+                match TraitDecls.find_opt id crate.trait_decls with
+                | Some d -> (
+                    match List.rev d.item_meta.name with
+                    | PeIdent (name, _) :: _ -> name
+                    | _ -> "")
+                | None -> ""
+              in
+              match FunDecls.find_opt id crate.fun_decls with
+              | Some
+                  { src = TraitImplFun (_, { id = trait; _ }, _, _); item_meta; _ }
+                when trait_name trait = "Extend"
+                     && not item_meta.is_local -> (
+                  match List.rev item_meta.name with
+                  | PeIdent ("extend", _) :: _ ->
+                      (* The iterator is its own [IntoIterator] *)
+                      let next =
+                        List.find_map
+                          (fun (tr : poly_trait_ref) ->
+                            match tr.binder_value.kind with
+                            | TraitImpl
+                                { generics = { types = ty :: _; trait_refs; _ }; _ }
+                              when trait_name tr.binder_value.trait_decl_ref.id
+                                   = "IntoIterator"
+                                   && ty_erase_regions ty = ty_erase_regions it
+                              ->
+                                List.find_map
+                                  (fun (tr : poly_trait_ref) ->
+                                    let tr = tr.binder_value in
+                                    if tr.trait_decl_ref.id = iterator.def_id
+                                    then
+                                      TraitMethodId.Map.bindings iterator.methods
+                                      |> List.find_map
+                                           (fun (id, (m : trait_method binder)) ->
+                                             if m.binder_value.name = "next" then
+                                               next_of_method "next" fresh_region
+                                                 {
+                                                   kind = TraitMethod (tr, id);
+                                                   generics = empty_generic_args;
+                                                 }
+                                             else None)
+                                    else None)
+                                  trait_refs
+                            | _ -> None)
+                          f.generics.trait_refs
+                        |> unwrap
+                      in
+                      (match vec_functions fresh_region collection with
+                      | Some vec -> Some (next, vec "push", mk_unit_ty, false)
+                      | None ->
+                          let id, args =
+                            match collection with
+                            | TAdt { id; generics; builtin = None } ->
+                                (id, generics)
+                            | _ -> raise Unsupported
+                          in
+                          let is_std =
+                            match TypeDecls.find_opt id crate.type_decls with
+                            | Some { item_meta = { name; _ }; _ } -> (
+                                match (name, List.rev name) with
+                                | ( PeIdent (("std" | "hashbrown"), _) :: _,
+                                    PeIdent (("HashSet" | "HashMap"), _) :: _ )
+                                  -> true
+                                | _ -> false)
+                            | None -> false
+                          in
+                          require is_std;
+                          (* The function [insert] of the same type *)
+                          let d =
+                            FunDecls.values crate.fun_decls
+                            |> List.find_opt (fun (d : fun_decl) ->
+                                   match
+                                     (List.rev d.item_meta.name, d.src,
+                                      d.signature.inputs)
+                                   with
+                                   | ( PeIdent ("insert", _) :: _,
+                                       InherentImplFun _,
+                                       TRef (_, TAdt { id = id'; _ }, RMut) :: _
+                                     ) -> id' = id
+                                   | _ -> false)
+                            |> unwrap
+                          in
+                          let params = d.generics.types in
+                          require
+                            (List.length params >= List.length args.types);
+                          (* The associated types of the bounds are parameters
+                             of their own. We find them in the bounds of
+                             [extend], which has the same ones. *)
+                          let bound =
+                            ref
+                              (List.filteri
+                                 (fun i _ -> i < List.length args.types)
+                                 params
+                              |> List.map (fun (p : type_param) -> p.index)
+                              |> fun ids -> List.combine ids args.types)
+                          in
+                          List.iter
+                            (fun (c : trait_param) ->
+                              let r = c.trait.binder_value in
+                              let matches (tr : poly_trait_ref) =
+                                let r' = tr.binder_value.trait_decl_ref in
+                                if
+                                  r'.id = r.id
+                                  && List.compare_lengths r.generics.types
+                                       r'.generics.types
+                                     = 0
+                                then
+                                  let pairs =
+                                    List.combine r.generics.types
+                                      r'.generics.types
+                                  in
+                                  let known, unknown =
+                                    List.partition
+                                      (function
+                                        | TVar (Free id), _ ->
+                                            List.mem_assoc id !bound
+                                        | _ -> true)
+                                      pairs
+                                  in
+                                  if
+                                    known <> []
+                                    && List.for_all
+                                         (function
+                                           | TVar (Free id), ty ->
+                                               ty_erase_regions
+                                                 (List.assoc id !bound)
+                                               = ty_erase_regions ty
+                                           | _ -> false)
+                                         known
+                                  then
+                                    Some
+                                      (List.filter_map
+                                         (function
+                                           | TVar (Free id), ty -> Some (id, ty)
+                                           | _ -> None)
+                                         unknown)
+                                  else None
+                                else None
+                              in
+                              match
+                                List.find_map matches f.generics.trait_refs
+                              with
+                              | Some found -> bound := found @ !bound
+                              | None -> ())
+                            d.generics.trait_clauses;
+                          let of_types =
+                            {
+                              empty_generic_args with
+                              types =
+                                List.map
+                                  (fun (p : type_param) ->
+                                    unwrap (List.assoc_opt p.index !bound))
+                                  params;
+                              regions =
+                                List.map
+                                  (fun _ -> fresh_region ())
+                                  d.generics.regions;
+                            }
+                          in
+                          let subst =
+                            Charon.Substitute.make_subst_from_generics
+                              { d.generics with trait_clauses = [] }
+                              of_types Self
+                          in
+                          let trait_refs =
+                            List.map
+                              (fun (c : trait_param) ->
+                                let expected =
+                                  Charon.Substitute.st_substitute_visitor
+                                    #visit_trait_decl_ref subst
+                                    c.trait.binder_value
+                                in
+                                List.find_opt
+                                  (fun (tr : poly_trait_ref) ->
+                                    let r = tr.binder_value.trait_decl_ref in
+                                    r.id = expected.id
+                                    && List.map ty_erase_regions
+                                         r.generics.types
+                                       = List.map ty_erase_regions
+                                           expected.generics.types)
+                                  f.generics.trait_refs
+                                |> unwrap)
+                              d.generics.trait_clauses
+                          in
+                          let insert =
+                            {
+                              kind = Fun d.def_id;
+                              generics = { of_types with trait_refs };
+                            }
+                          in
+                          let output =
+                            Charon.Substitute.st_substitute_visitor#visit_ty
+                              subst d.signature.output
+                          in
+                          Some
+                            ( next,
+                              insert,
+                              output,
+                              List.length d.signature.inputs = 3 ))
+                  | _ -> None)
+              | _ -> None)
+          | _ -> None
+        in
+
+        (* The same for [extend] of a vector, a hash set or a hash map, which adds
+           the items in order:
+           {[
+             extend(move v, move it);
+
+               ~~>
+
+             loop {
+               match next(&mut it) { None => break, Some(x) => push(v, x) }
+             }
+           ]} *)
+        let extend_from_adapter (st : statement) (f : fn_ptr) (call : call)
+            (dest : place) (unwind : block) : statement list option =
+          match call.args with
+          | [ (Move { ty = TRef (_, collection, RMut); _ } as target);
+              (Move { ty; _ } as arg) ]
+            when has_mut_closure ty -> (
+              match extend_functions f collection ty with
+              | None -> None
+              | Some (next, insert, output, is_map) ->
+                  let next_out =
+                    match (is_map, collection) with
+                    | true, TAdt { generics = { types = k :: v :: _; _ }; _ } ->
+                        mk_tuple_ty [ k; v ]
+                    | false, TAdt { generics = { types = x :: _; _ }; _ } -> x
+                    | _ -> raise Unsupported
+                  in
+                  let option_ref : type_decl_ref =
+                    {
+                      id = option_decl.def_id;
+                      generics = { empty_generic_args with types = [ next_out ] };
+                      builtin = None;
+                    }
+                  in
+                  let local ty = fresh_local st.span ty in
+                  let borrow (p : place) =
+                    local (TRef (fresh_region (), p.ty, RMut))
+                  in
+                  let it = local ty in
+                  let it_ref = borrow it in
+                  let item = local (TAdt option_ref) in
+                  let to_ =
+                    local (TRef (fresh_region (), collection, RMut))
+                  in
+                  let all =
+                    { kind = PlaceProjection (to_, Deref); ty = collection }
+                  in
+                  let to_ref = borrow all in
+                  let result = local output in
+                  let mk kind = { st with kind; comments_before = [] } in
+                  let mk_block statements : block =
+                    { span = st.span; block_id = BlockId.zero; statements }
+                  in
+                  let set p rv = mk (Assign (p, rv)) in
+                  let borrow_mut p = RvRef (p, BMut, Constant mk_unit_const) in
+                  let call_fn f args dest =
+                    mk
+                      (Call
+                         ({ call with func = FnOpRegular f; args }, dest, unwind))
+                  in
+                  let dead ps =
+                    List.map (fun p -> mk (StorageDead (place_id p))) ps
+                  in
+                  let case v : constant_expr =
+                    { kind = CDiscriminant (option_ref, v); ty = item.ty }
+                  in
+                  let value =
+                    {
+                      kind =
+                        PlaceProjection (item, Field (Some some, FieldId.zero));
+                      ty = next_out;
+                    }
+                  in
+                  let values =
+                    match next_out with
+                    | TAdt { builtin = Some TTuple; generics = { types; _ }; _ }
+                      when is_map ->
+                        List.mapi
+                          (fun i ty ->
+                            Move
+                              {
+                                kind =
+                                  PlaceProjection
+                                    (value, Field (None, FieldId.of_int i));
+                                ty;
+                              })
+                          types
+                    | _ -> [ Move value ]
+                  in
+                  let loop =
+                    [
+                      set it_ref (borrow_mut it);
+                      call_fn next [ Move it_ref ] item;
+                      mk
+                        (Switch
+                           ( {
+                               scrutinee = SwitchDiscriminant item;
+                               branches =
+                                 [
+                                   (case none, BranchId.of_int 0);
+                                   (case some, BranchId.of_int 1);
+                                 ];
+                               fallback = None;
+                             },
+                             [
+                               mk_block (dead [ item ] @ [ mk (Break 0) ]);
+                               mk_block [];
+                             ] ));
+                      set to_ref (borrow_mut all);
+                      call_fn insert (Move to_ref :: values) result;
+                    ]
+                    @ dead [ to_ref; result; item ]
+                    @ [ mk (Continue 0) ]
+                  in
+                  add_callees [ next; insert ];
+                  Some
+                    ([
+                       set it (Use (arg, NoRetag));
+                       set to_ (Use (target, NoRetag));
+                       mk (Loop (mk_block loop));
+                     ]
+                    @ dead [ it; to_ ]
+                    @ [ set dest (Use (Constant mk_unit_const, NoRetag)) ]))
+          | _ -> None
+        in
+
         let collect_adapter (st : statement) (f : fn_ptr) (call : call)
             (dest : place) (unwind : block) : statement list option =
           match call.args with
@@ -10655,7 +10988,12 @@ let inline_closures (crate : crate) : crate =
                           in
                           match target with
                           | None -> (
-                              match collect_adapter st f call dest unwind with
+                              match
+                                match collect_adapter st f call dest unwind with
+                                | Some sts -> Some sts
+                                | None ->
+                                    extend_from_adapter st f call dest unwind
+                              with
                               | Some sts ->
                                   changed := true;
                                   go (List.rev_append sts before) ss
