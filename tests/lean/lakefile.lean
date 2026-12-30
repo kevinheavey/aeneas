@@ -272,3 +272,11 @@ package «tests» {}
 @[default_target] lean_lib ComparisonWithFunction
 @[default_target] lean_lib IteratorsOverBorrowedFields
 @[default_target] lean_lib BorrowedParams
+@[default_target] lean_lib AdaptersOfMutBorrows
+@[default_target] lean_lib ConstantsWithLifetimes
+@[default_target] lean_lib EarlyReturns
+@[default_target] lean_lib MatchedElementsInLoops
+@[default_target] lean_lib OwnedMutBorrows
+@[default_target] lean_lib JoinsOfSharedBorrows
+@[default_target] lean_lib InferredTypes
+@[default_target] lean_lib LoopStaticBorrowsParam

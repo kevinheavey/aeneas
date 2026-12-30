@@ -578,10 +578,9 @@ def names (s : Std.U32) (now : Bool) (r : Std.U32) : Result Bool := do
 @[rust_loop_body]
 def pairs_loop.body
   (s : Std.U32) (n : Std.U32) (now : Bool)
-  (iter : core.slice.iter.Iter Std.U64) (r : core.result.Result Unit Std.U32)
-  (off : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (core.result.Result
-    Unit Std.U32) × Std.U64) ((core.result.Result Unit Std.U32) × Std.U64))
+  (iter : core.slice.iter.Iter Std.U64) (off : Std.U64) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Std.U64)
+    ((core.result.Result Unit Std.U32) × Std.U64))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
@@ -628,8 +627,8 @@ def pairs_loop.body
                    then ok off
                    else ok (off ^^^ off)
       if x = 9#u64
-      then ok (cont (iter2, r, x))
-      else ok (cont (iter2, r, off1))
+      then ok (cont (iter2, x))
+      else ok (cont (iter2, off1))
     else
       let b1 : Bool ←
         if now
@@ -671,8 +670,8 @@ def pairs_loop.body
                      then ok off
                      else ok (off ^^^ off)
         if x = 9#u64
-        then ok (cont (iter2, r, x))
-        else ok (cont (iter2, r, off1))
+        then ok (cont (iter2, x))
+        else ok (cont (iter2, off1))
       else
         let i ← lift (n &&& 1#u32)
         let b2 : Bool ←
@@ -736,35 +735,24 @@ def pairs_loop.body
                        then ok off
                        else ok (off ^^^ off)
           if x = 9#u64
-          then ok (cont (iter2, r, x))
-          else ok (cont (iter2, r, off1))
+          then ok (cont (iter2, x))
+          else ok (cont (iter2, off1))
         else
           if x = 7#u64
-          then ok (cont (iter2, r, off))
+          then ok (cont (iter2, off))
           else
-            let r1 ← half x
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-            let (r2, off1, b3) ←
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                ok (r, val, false)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                do
-                let r3 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame Std.U32) residual
-                ok (r3, off, true)
-            if b3
-            then ok (done (r2, off1))
-            else
-              let b4 : Bool ←
+            let r ← half x
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let b3 : Bool ←
                 if now
                 then ok false
                 else if x = 34#u64
                      then ok false
                      else ok true
-              let b5 : Bool ←
-                if b4
+              let b4 : Bool ←
+                if b3
                 then ok false
                 else
                   if n = 3#u32
@@ -772,36 +760,41 @@ def pairs_loop.body
                   else if n > 8#u32
                        then ok true
                        else ok false
-              let b6 : Bool ←
-                if b5
+              let b5 : Bool ←
+                if b4
                 then ok false
                 else
                   if x = 100#u64
                   then do
-                       let b7 ← high s
-                       if b7
+                       let b6 ← high s
+                       if b6
                        then ok true
                        else ok false
                   else ok true
-              let off2 ← if b6
-                           then ok off1
-                           else ok (off1 ^^^ off)
+              let off1 ← if b5
+                           then ok val
+                           else ok (val ^^^ off)
               if x = 9#u64
-              then ok (cont (iter2, r2, x))
-              else ok (cont (iter2, r2, off2))
+              then ok (cont (iter2, x))
+              else ok (cont (iter2, off1))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r1 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Std.U32) residual
+              ok (done (r1, off))
 
 /-- [labels_with_joins::pairs]: loop 0:
     Source: 'tests/src/labels_with_joins.rs', lines 43:14-60:1
     Visibility: public -/
 @[rust_loop]
 def pairs_loop
-  (iter : core.slice.iter.Iter Std.U64) (r : core.result.Result Unit Std.U32)
-  (s : Std.U32) (n : Std.U32) (now : Bool) (off : Std.U64) :
+  (iter : core.slice.iter.Iter Std.U64) (s : Std.U32) (n : Std.U32)
+  (now : Bool) (off : Std.U64) :
   Result ((core.result.Result Unit Std.U32) × Std.U64)
   := do
   loop
-    (fun (iter1, r1, off1) => pairs_loop.body s n now iter1 r1 off1)
-    (iter, r, off)
+    (fun (iter1, off1) => pairs_loop.body s n now iter1 off1)
+    (iter, off)
 
 /-- [labels_with_joins::pairs]:
     Source: 'tests/src/labels_with_joins.rs', lines 42:0-60:1
@@ -813,7 +806,7 @@ def pairs
   := do
   let iter ←
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter xs
-  pairs_loop iter (core.result.Result.Ok ()) s n now off
+  pairs_loop iter s n now off
 
 /-- [labels_with_joins::segments]: loop body 0:
     Source: 'tests/src/labels_with_joins.rs', lines 64:13-81:1
@@ -821,11 +814,9 @@ def pairs
 @[rust_loop_body]
 def segments_loop.body
   (i : Std.Usize) (s : Std.U32) (n : Std.U32) (now : Bool)
-  (iter : core.ops.range.Range Std.U64) (r : core.result.Result Unit Std.U32)
-  (xs : Slice Std.U64) (off : Std.U64) :
-  Result (ControlFlow ((core.ops.range.Range Std.U64) × (core.result.Result
-    Unit Std.U32) × (Slice Std.U64) × Std.U64) ((core.result.Result Unit
-    Std.U32) × (Slice Std.U64) × Std.U64))
+  (iter : core.ops.range.Range Std.U64) (xs : Slice Std.U64) (off : Std.U64) :
+  Result (ControlFlow ((core.ops.range.Range Std.U64) × (Slice Std.U64) ×
+    Std.U64) ((core.result.Result Unit Std.U32) × (Slice Std.U64) × Std.U64))
   := do
   let (o, iter1) ←
     core.iter.range.IteratorRange.next core.iter.range.StepU64 iter
@@ -874,10 +865,10 @@ def segments_loop.body
                        then ok segment
                        else ok (segment ^^^ x)
       if x = 9#u64
-      then let s1 := index_mut_back segment1
-           ok (cont (iter2, r, s1, segment1))
-      else let s1 := index_mut_back segment1
-           ok (cont (iter2, r, s1, off))
+      then let xs1 := index_mut_back segment1
+           ok (cont (iter2, xs1, segment1))
+      else let xs1 := index_mut_back segment1
+           ok (cont (iter2, xs1, off))
     else
       let b1 : Bool ←
         if now
@@ -920,10 +911,10 @@ def segments_loop.body
                          else ok (segment ^^^ x)
         if x = 9#u64
         then
-          let s1 := index_mut_back segment1
-          ok (cont (iter2, r, s1, segment1))
-        else let s1 := index_mut_back segment1
-             ok (cont (iter2, r, s1, off))
+          let xs1 := index_mut_back segment1
+          ok (cont (iter2, xs1, segment1))
+        else let xs1 := index_mut_back segment1
+             ok (cont (iter2, xs1, off))
       else
         let i1 ← lift (n &&& 1#u32)
         let b2 : Bool ←
@@ -988,39 +979,27 @@ def segments_loop.body
                            else ok (segment ^^^ x)
           if x = 9#u64
           then
-            let s1 := index_mut_back segment1
-            ok (cont (iter2, r, s1, segment1))
-          else let s1 := index_mut_back segment1
-               ok (cont (iter2, r, s1, off))
+            let xs1 := index_mut_back segment1
+            ok (cont (iter2, xs1, segment1))
+          else let xs1 := index_mut_back segment1
+               ok (cont (iter2, xs1, off))
         else
           if x < 4#u64
           then let s1 := index_mut_back segment
-               ok (cont (iter2, r, s1, off))
+               ok (cont (iter2, s1, off))
           else
-            let r1 ← half x
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-            let (r2, off1, b3) ←
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                ok (r, val, false)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                do
-                let r3 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame Std.U32) residual
-                ok (r3, off, true)
-            if b3
-            then let xs1 := index_mut_back segment
-                 ok (done (r2, xs1, off1))
-            else
-              let b4 : Bool ←
+            let r ← half x
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let b3 : Bool ←
                 if now
                 then ok false
                 else if x = 10#u64
                      then ok false
                      else ok true
-              let b5 : Bool ←
-                if b4
+              let b4 : Bool ←
+                if b3
                 then ok false
                 else
                   if n = 3#u32
@@ -1028,42 +1007,46 @@ def segments_loop.body
                   else if n > 8#u32
                        then ok true
                        else ok false
-              let b6 : Bool ←
-                if b5
+              let b5 : Bool ←
+                if b4
                 then ok false
                 else
                   if x = 11#u64
                   then do
-                       let b7 ← high s
-                       if b7
+                       let b6 ← high s
+                       if b6
                        then ok true
                        else ok false
                   else ok true
-              let segment1 ← if b6
+              let segment1 ← if b5
                                then ok segment
                                else ok (segment ^^^ x)
               if x = 9#u64
               then
-                let s1 := index_mut_back segment1
-                ok (cont (iter2, r2, s1, segment1))
+                let xs1 := index_mut_back segment1
+                ok (cont (iter2, xs1, segment1))
               else
-                let s1 := index_mut_back segment1
-                ok (cont (iter2, r2, s1, off1))
+                let xs1 := index_mut_back segment1
+                ok (cont (iter2, xs1, val))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r1 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Std.U32) residual
+              let s1 := index_mut_back segment
+              ok (done (r1, s1, off))
 
 /-- [labels_with_joins::segments]: loop 0:
     Source: 'tests/src/labels_with_joins.rs', lines 64:13-81:1
     Visibility: public -/
 @[rust_loop]
 def segments_loop
-  (iter : core.ops.range.Range Std.U64) (r : core.result.Result Unit Std.U32)
-  (xs : Slice Std.U64) (i : Std.Usize) (s : Std.U32) (n : Std.U32) (now : Bool)
-  (off : Std.U64) :
+  (iter : core.ops.range.Range Std.U64) (xs : Slice Std.U64) (i : Std.Usize)
+  (s : Std.U32) (n : Std.U32) (now : Bool) (off : Std.U64) :
   Result ((core.result.Result Unit Std.U32) × (Slice Std.U64) × Std.U64)
   := do
   loop
-    (fun (iter1, r1, xs1, off1) => segments_loop.body i s n now iter1 r1 xs1
-      off1)
-    (iter, r, xs, off)
+    (fun (iter1, xs1, off1) => segments_loop.body i s n now iter1 xs1 off1)
+    (iter, xs, off)
 
 /-- [labels_with_joins::segments]:
     Source: 'tests/src/labels_with_joins.rs', lines 63:0-81:1
@@ -1074,8 +1057,7 @@ def segments
   (off : Std.U64) :
   Result ((core.result.Result Unit Std.U32) × (Slice Std.U64) × Std.U64)
   := do
-  segments_loop { start := 0#u64, «end» := 12#u64 } (core.result.Result.Ok
-    ()) xs i s n now off
+  segments_loop { start := 0#u64, «end» := 12#u64 } xs i s n now off
 
 /-- [labels_with_joins::starts]: loop body 0:
     Source: 'tests/src/labels_with_joins.rs', lines 85:4-100:1
@@ -1083,11 +1065,9 @@ def segments
 @[rust_loop_body]
 def starts_loop.body
   (s : Std.U32) (n : Std.U32) (now : Bool)
-  (iter : core.slice.iter.Iter Std.U64)
-  (r : core.result.Result (Option Std.U64) Std.U32) (off : Std.U64) :
-  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × (core.result.Result
-    (Option Std.U64) Std.U32) × Std.U64) ((core.result.Result (Option Std.U64)
-    Std.U32) × Std.U64))
+  (iter : core.slice.iter.Iter Std.U64) (off : Std.U64) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U64) × Std.U64)
+    ((core.result.Result (Option Std.U64) Std.U32) × Std.U64))
   := do
   let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
@@ -1106,8 +1086,8 @@ def starts_loop.body
     then
       if x = 9#u64
       then let off1 ← lift (off ^^^ x)
-           ok (cont (iter2, r, off1))
-      else ok (cont (iter2, r, off))
+           ok (cont (iter2, off1))
+      else ok (cont (iter2, off))
     else
       let b1 : Bool ←
         if now
@@ -1121,8 +1101,8 @@ def starts_loop.body
       then
         if x = 9#u64
         then let off1 ← lift (off ^^^ x)
-             ok (cont (iter2, r, off1))
-        else ok (cont (iter2, r, off))
+             ok (cont (iter2, off1))
+        else ok (cont (iter2, off))
       else
         let i ← lift (n &&& 1#u32)
         let b2 : Bool ←
@@ -1158,8 +1138,8 @@ def starts_loop.body
         then
           if x = 9#u64
           then let off1 ← lift (off ^^^ x)
-               ok (cont (iter2, r, off1))
-          else ok (cont (iter2, r, off))
+               ok (cont (iter2, off1))
+          else ok (cont (iter2, off))
         else
           let (start, b3) ←
             if x = 7#u64
@@ -1175,74 +1155,85 @@ def starts_loop.body
               then ok (0#u64, false)
               else ok (5#u64, true)
             else ok (0#u64, false)
-          let (r1, start1, b4) ←
-            if b3
-            then ok (r, start, false)
-            else
-              do
-              let r2 ← half x
-              let cf ← core.result.Result.Insts.CoreOpsTry.branch r2
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                ok (r, val, false)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r3 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    (Option Std.U64) (core.convert.FromSame Std.U32) residual
-                ok (r3, start, true)
-          let (r2, off1, b5) ←
-            if b4
-            then ok (r1, off, false)
-            else
-              do
-              let (r3, b6, b7) ←
-                if start1 < 9#u64
-                then ok (r1, false, false)
-                else
-                  do
-                  let b8 : Bool ←
-                    if now
-                    then if start1 = 11#u64
-                         then ok true
-                         else ok false
-                    else ok false
-                  if b8
-                  then ok (r1, false, false)
-                  else
-                    if start1 = 50#u64
-                    then ok (core.result.Result.Ok o, false, true)
-                    else ok (r1, true, false)
-              let (i1, b8) ←
-                if b7
-                then ok (off, false)
-                else
-                  do
-                  let i2 ← if b6
-                             then ok off
-                             else ok start1
-                  ok (i2, true)
-              ok (r3, i1, b8)
-          if b5
+          if b3
           then
-            if x = 9#u64
-            then let off2 ← lift (off1 ^^^ x)
-                 ok (cont (iter2, r2, off2))
-            else ok (cont (iter2, r2, off1))
-          else ok (done (r2, off1))
+            if start < 9#u64
+            then
+              if x = 9#u64
+              then let off1 ← lift (start ^^^ x)
+                   ok (cont (iter2, off1))
+              else ok (cont (iter2, start))
+            else
+              let b4 : Bool ←
+                if now
+                then if start = 11#u64
+                     then ok true
+                     else ok false
+                else ok false
+              if b4
+              then
+                if x = 9#u64
+                then let off1 ← lift (start ^^^ x)
+                     ok (cont (iter2, off1))
+                else ok (cont (iter2, start))
+              else
+                if start = 50#u64
+                then ok (done (core.result.Result.Ok o, off))
+                else
+                  if x = 9#u64
+                  then let off1 ← lift (off ^^^ x)
+                       ok (cont (iter2, off1))
+                  else ok (cont (iter2, off))
+          else
+            let r ← half x
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              if val < 9#u64
+              then
+                if x = 9#u64
+                then let off1 ← lift (val ^^^ x)
+                     ok (cont (iter2, off1))
+                else ok (cont (iter2, val))
+              else
+                let b4 : Bool ←
+                  if now
+                  then if val = 11#u64
+                       then ok true
+                       else ok false
+                  else ok false
+                if b4
+                then
+                  if x = 9#u64
+                  then let off1 ← lift (val ^^^ x)
+                       ok (cont (iter2, off1))
+                  else ok (cont (iter2, val))
+                else
+                  if val = 50#u64
+                  then ok (done (core.result.Result.Ok o, off))
+                  else
+                    if x = 9#u64
+                    then let off1 ← lift (off ^^^ x)
+                         ok (cont (iter2, off1))
+                    else ok (cont (iter2, off))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r1 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (Option Std.U64) (core.convert.FromSame Std.U32) residual
+              ok (done (r1, off))
 
 /-- [labels_with_joins::starts]: loop 0:
     Source: 'tests/src/labels_with_joins.rs', lines 85:4-100:1
     Visibility: public -/
 @[rust_loop]
 def starts_loop
-  (iter : core.slice.iter.Iter Std.U64)
-  (r : core.result.Result (Option Std.U64) Std.U32) (s : Std.U32) (n : Std.U32)
+  (iter : core.slice.iter.Iter Std.U64) (s : Std.U32) (n : Std.U32)
   (now : Bool) (off : Std.U64) :
   Result ((core.result.Result (Option Std.U64) Std.U32) × Std.U64)
   := do
   loop
-    (fun (iter1, r1, off1) => starts_loop.body s n now iter1 r1 off1)
-    (iter, r, off)
+    (fun (iter1, off1) => starts_loop.body s n now iter1 off1)
+    (iter, off)
 
 /-- [labels_with_joins::starts]:
     Source: 'tests/src/labels_with_joins.rs', lines 84:0-100:1
@@ -1254,6 +1245,6 @@ def starts
   := do
   let iter ←
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter xs
-  starts_loop iter (core.result.Result.Ok none) s n now off
+  starts_loop iter s n now off
 
 end labels_with_joins

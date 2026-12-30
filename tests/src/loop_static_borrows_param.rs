@@ -1,6 +1,5 @@
 //@ [!lean] skip
-//@ [lean] known-failure
-//! The value inside the loan borrows from a named lifetime: it is not copied.
+//! The value inside the loan borrows from a named lifetime: we keep it as it is.
 pub enum Bytes<'d> {
     Fixed(&'d [u8]),
     Owned(Vec<u8>),
