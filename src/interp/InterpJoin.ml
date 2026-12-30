@@ -1909,12 +1909,16 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
     | VAdt { variant_id; fields } ->
         let fields = List.map copy_value fields in
         { v with value = VAdt { variant_id; fields } }
+    | VBorrow (VSharedBorrow _) -> v
     | VBorrow _ | VLoan _ -> [%craise] span "Not implemented"
+    | VSymbolic sv
+      when symbolic_value_has_borrows (Some span) ctx sv
+           && not (only_static_borrows sv.sv_ty) ->
+        (* The regions of a value with borrows are related to the abstractions
+           through its symbolic values: keep those. We only get here if all the
+           borrows are shared. *)
+        v
     | VSymbolic sv ->
-        [%cassert] span
-          ((not (symbolic_value_has_borrows (Some span) ctx sv))
-          || only_static_borrows sv.sv_ty)
-          "Not implemented";
         let sv' =
           mk_fresh_symbolic_value_opt_span (Some span)
             ctx.fresh_symbolic_value_id sv.sv_ty
@@ -1943,19 +1947,16 @@ let destructure_shared_loans (span : Meta.span) ~(recoverable : bool)
           match lc with
           | VSharedLoan (lid, sv) ->
               let sv, avl = destructure_value abs sv in
-              let ty = sv.ty in
-              (* We can split out this loan only when copying its
-                 payload cannot duplicate a borrow. Concrete types can
-                 contain erased lifetimes, which the region analysis
-                 cannot assign to an abstraction. Leave the branches
-                 separate in that case. *)
+              (* We copy the payload: this is only possible if its borrows are
+                 all shared *)
               [%cassert_recover] recoverable span
-                ((not (ty_has_erased_regions ty))
-                && ((not
-                       (ty_has_borrows (Some span) ctx.type_ctx.type_infos ty))
-                   || only_static_borrows ty))
-                "Cannot split a shared loan containing nested borrows";
-              let ref_ty = TRef (abs_pick_region span abs, ty, RShared) in
+                (not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.ty))
+                "Cannot split a shared loan containing mutable borrows";
+              let r = abs_pick_region span abs in
+              (* Concrete types can contain erased lifetimes. The region that we
+                 choose doesn't matter, as we ignore the child. *)
+              let ty = InterpBorrows.ty_replace_erased_regions r sv.ty in
+              let ref_ty = TRef (r, ty, RShared) in
               let child = ValuesUtils.mk_aignored span ty None in
               let av = ALoan (ASharedLoan (PNone, lid, copy_value sv, child)) in
               let av : tavalue = { value = av; ty = ref_ty } in

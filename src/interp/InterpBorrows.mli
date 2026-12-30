@@ -118,6 +118,9 @@ val only_shared_borrows_in_value : Meta.span -> eval_ctx -> tvalue -> bool
 val drop_self_borrows :
   eval_ctx -> (Types.region_set * tavalue) list -> tavalue list
 
+(** Give a region to the borrows of a type whose regions are erased *)
+val ty_replace_erased_regions : Types.region -> Types.ty -> Types.ty
+
 (** Transform an abstraction to an abstraction where the values are not
     structured.
 

@@ -2187,6 +2187,20 @@ let drop_shared_projections ?(recoverable = true) (span : Meta.span)
           ty_has_mut_borrows ctx.type_ctx.type_infos proj_ty)
     asb
 
+(** Give a region to the borrows of a type whose regions are erased *)
+let ty_replace_erased_regions (r : region) (ty : ty) : ty =
+  let visitor =
+    object
+      inherit [_] map_ty
+
+      method! visit_region _ r' =
+        match r' with
+        | RErased -> r
+        | _ -> r'
+    end
+  in
+  visitor#visit_ty () ty
+
 (** Drop the shared borrow projections whose loan is in the same abstraction.
     The borrow and the loan can only end together and nothing can be updated
     through them, so such a borrow has no effect. We keep the loan: there may be
@@ -2513,12 +2527,15 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
         | VSharedLoan (bids, sv) ->
             let avl, sv = list_values sv in
             if destructure_shared_values then (
-              (* Rem.: the shared value can't contain loans nor borrows *)
-              [%cassert_recover] recoverable span (ty_no_regions ty)
-                "Nested borrows are not supported yet";
+              (* The shared value may contain borrows if they are all shared: we
+                 copy it, together with these borrows *)
+              [%cassert_recover] recoverable span
+                (not (ty_has_mut_borrows ctx.type_ctx.type_infos ty))
+                "Nested mutable borrows are not supported yet";
               let av : tavalue =
                 [%sanity_check] span
-                  (not (value_has_loans_or_borrows (Some span) ctx sv.value));
+                  ((not (ty_no_regions ty))
+                  || not (value_has_loans_or_borrows (Some span) ctx sv.value));
                 (* We introduce fresh ids for the symbolic values *)
                 let mk_value_with_fresh_sids (v : tvalue) : tvalue =
                   let visitor =
@@ -2532,19 +2549,22 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
                   in
                   visitor#visit_tvalue () v
                 in
-                let sv = mk_value_with_fresh_sids sv in
+                (* The regions of a value with borrows are related to the
+                   abstractions through its symbolic values: keep those *)
+                let sv =
+                  if ty_no_regions ty then mk_value_with_fresh_sids sv else sv
+                in
+                (* We need to update the type of the value: abstract shared loans
+                   have the type `& ...` - TODO: this is annoying and not very clean... *)
+                (* Take the first region of the abstraction - this doesn't really matter *)
+                let r = abs_pick_region span abs0 in
+                let ty = ty_replace_erased_regions r ty in
                 (* Create the new avalue *)
                 let value =
                   ALoan
                     (ASharedLoan (PNone, bids, sv, mk_aignored span ty None))
                 in
-                (* We need to update the type of the value: abstract shared loans
-                   have the type `& ...` - TODO: this is annoying and not very clean... *)
-                let ty =
-                  (* Take the first region of the abstraction - this doesn't really matter *)
-                  let r = abs_pick_region span abs0 in
-                  TRef (r, ty, RShared)
-                in
+                let ty = TRef (r, ty, RShared) in
                 { value; ty }
               in
               let avl = List.append [ av ] avl in
