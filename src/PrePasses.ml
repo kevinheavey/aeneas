@@ -4263,8 +4263,7 @@ let simplify_labels (body : block) : block =
     ]}
     This doesn't change the meaning, as long as the statements that we move never
     continue the loop, and don't reach the end of their block. It matters for the
-    time that we need: we evaluate a loop several times. We only do it if
-    {!loops_cost} is large. *)
+    time that we need: we evaluate a loop several times. *)
 let unnest_loops (body : block) : block =
   let has_loop (st : statement) =
     let visitor =
@@ -4457,7 +4456,7 @@ let unnest_loops (body : block) : block =
         [ { st with kind = Switch (data, List.map visit_block bs) } ]
     | _ -> [ st ]
   in
-  if loops_cost body > max_loops_cost then visit_block body else body
+  visit_block body
 
 let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
   (* Leave other inputs alone, including code in cleanup blocks. Count
@@ -4472,6 +4471,8 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
         | _ -> false)
       b.statements
   in
+  (* If {!loops_cost} is large, which means that there are nested loops, and we
+     can't resolve the labels, then we first simplify them *)
   let new_charge = new_label_charge in
   let run (body : expr_body) =
     let charge = new_charge () in
@@ -4517,8 +4518,11 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
           with Too_large -> Option.map run (factor_range_guards body)
         with Unresolved_label | Too_large -> None
       in
-      match attempt (local ~simplify:false body) with
+      let default = local ~simplify:false body in
+      match attempt default with
       | Some f -> f
+      | None when loops_cost body.body <= max_loops_cost ->
+          { f with body = StructuredBody default }
       | None -> (
           let body = local ~simplify:true body in
           match attempt body with
