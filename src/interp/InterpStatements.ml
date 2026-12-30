@@ -765,6 +765,40 @@ let own_borrows_of_shared_args (info : symbolic_fun_call_inst) (call : call)
           { inst_sg with inputs = inst_inputs; output = inst_output };
       }
 
+(** Does an rvalue read the field of a variant, while the value has another
+    variant? For instance, [(x as Err).0] while [x] is [Ok 3].
+
+    The compiler and our passes only read the field of a variant after they
+    checked the variant. But a path can remember the result of such a check in a
+    variable, and we may have forgotten the value of this variable in a join.
+    Then we follow paths which can't happen. It is undefined behavior to read
+    such a field, so we translate the path to a failure. This is right in any
+    case: at worst we can't prove anything about the path. *)
+let reads_other_variant (span : Meta.span) (ctx : eval_ctx) (rvalue : rvalue) : bool =
+  let rec read (p : place) : tvalue option =
+    match p.kind with
+    | PlaceLocal id -> Some (ctx_lookup_var_value span ctx id)
+    | PlaceProjection (p, Field (variant, field)) -> (
+        match read p with
+        | Some { value = VAdt adt; _ } ->
+            (match (variant, adt.variant_id) with
+            | Some v, Some v' when v <> v' -> raise Utils.Found
+            | _ -> ());
+            FieldId.nth_opt adt.fields field
+        | _ -> None)
+    | _ -> None
+  in
+  let visitor =
+    object
+      inherit [_] iter_statement
+      method! visit_place _ p = ignore (read p)
+    end
+  in
+  try
+    visitor#visit_rvalue () rvalue;
+    false
+  with Utils.Found -> true
+
 (** Evaluate a statement. *)
 let rec eval_statement (config : config) (st : statement) : stl_cm_fun =
  fun ctx ->
@@ -850,6 +884,9 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       in
       let ctx, cc = comp cc (assign_to_place config st.span borrow dest ctx) in
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
+  | Assign (_, rvalue)
+    when config.mode = SymbolicMode && reads_other_variant st.span ctx rvalue ->
+      eval_statement_raw config { st with kind = UndefinedBehavior } ctx
   | Assign (p, rvalue) ->
       if
         (* We handle global assignments separately as a specific case. *)

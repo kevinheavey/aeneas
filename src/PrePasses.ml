@@ -1289,34 +1289,36 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
       in
       let returns = ref false in
       let candidates = ref LocalId.Set.empty in
-      (* The locals which a path initializes and keeps *)
-      let rec visit_block depth (b : block) =
+      (* [init]: the locals which a path initializes and keeps in this block
+         [ret]: did it initialize the return value, here or before? *)
+      let rec visit_block depth ret (b : block) =
         ignore
           (List.fold_left
-             (fun init (st : statement) ->
+             (fun (init, ret) (st : statement) ->
                match st.kind with
                | Return ->
                    returns := true;
-                   init
+                   (init, ret)
                | Break i when i > depth ->
                    (* With labels, a path can return this way *)
-                   if LocalId.Set.mem LocalId.zero init then returns := true;
+                   if ret then returns := true;
                    candidates := LocalId.Set.union init !candidates;
-                   init
-               | StorageDead id -> LocalId.Set.remove id init
+                   (init, ret)
+               | StorageDead id -> (LocalId.Set.remove id init, ret)
                | Loop b ->
-                   visit_block (depth + 1) b;
-                   init
+                   visit_block (depth + 1) ret b;
+                   (init, ret)
                | Switch (_, bs) ->
-                   List.iter (visit_block depth) bs;
-                   init
+                   List.iter (visit_block depth ret) bs;
+                   (init, ret)
                | _ -> (
                    match initializes st with
-                   | Some id -> LocalId.Set.add id init
-                   | None -> init))
-             LocalId.Set.empty b.statements)
+                   | Some id ->
+                       (LocalId.Set.add id init, ret || id = LocalId.zero)
+                   | None -> (init, ret)))
+             (LocalId.Set.empty, ret) b.statements)
       in
-      visit_block 0 loop;
+      visit_block 0 false loop;
       match enclosing with
       | Some enclosing when not !returns -> (
           let count_init (b : block) id =
@@ -1404,10 +1406,11 @@ let lower_outer_jumps ?(resolve : (is_loop_body:bool -> block -> block) option)
                 let ret_set = set_by ret_set before in
                 let sets, bs = List.split (List.map (map_block ret_set) bs) in
                 let sets = List.filter_map Fun.id sets in
-                let ret_set = sets <> [] && List.for_all Fun.id sets in
                 let st = { st with kind = Switch (data, bs) } in
-                let ret_set, ss = go ret_set [] ss in
-                (ret_set, List.rev_append before (st :: ss))
+                let end_set, ss = go (List.for_all Fun.id sets) [] ss in
+                (* If no branch falls through, we can't reach the rest *)
+                ( (if sets = [] then None else end_set),
+                  List.rev_append before (st :: ss) )
             | ({ kind = Loop _; _ } as st) :: ss ->
                 let ret_set, ss = go (set_by ret_set before) [] ss in
                 (ret_set, List.rev_append before (st :: ss))
@@ -3469,18 +3472,28 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       let left = summary (side true) and fell = summary (side false) in
       let used_in_rest = real_uses { b with statements = rest } in
       let assigned_here = assignments label_body in
+      let scalars_here = count_assigned label_body in
+      (* Does [initialize] give it a value? Then we can do without the option.
+         But if we use one, we also put these variables there: this way we still
+         know their values after the test. *)
+      let has_default id =
+        match (local_ty id, LocalId.Map.find_opt id !total_assigned) with
+        | _, Some n -> LocalId.Map.find_opt id scalars_here = Some n
+        | TScalar _, None -> true
+        | _, None -> false
+      in
       let can_carry id =
         (not (is_input id))
-        && (match local_ty id with
-           | TScalar _ -> false
-           | _ -> true)
-        && (not (LocalId.Map.mem id empty_values))
         &&
         if id = LocalId.zero then not (Lazy.force has_some_return)
         else
-          (* Otherwise it can have a value before the label *)
+          (* If it is assigned somewhere else, then it could have a value before
+             the label. This isn't the case for the variables that we introduce
+             for the exits of loops and labels. *)
           LocalId.Map.find_opt id !all_assignments
           = LocalId.Map.find_opt id assigned_here
+          || LocalId.Map.mem id !total_assigned
+             && (List.nth body.locals.locals (LocalId.to_int id)).name = None
           || LocalId.to_int id >= List.length body.locals.locals
       in
       let only a b used =
@@ -3493,6 +3506,10 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       let of_rest =
         only fell left (fun id ->
             used_outside id || LocalId.Map.mem id used_in_rest)
+      in
+      let of_left, of_rest =
+        if List.for_all has_default (of_left @ of_rest) then ([], [])
+        else (of_left, of_rest)
       in
       let ty ids =
         match List.map local_ty ids with
