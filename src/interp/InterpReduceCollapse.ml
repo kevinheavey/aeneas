@@ -23,7 +23,7 @@ let only_holds_shared_borrows (ctx : eval_ctx) (abs : abs) : bool =
   && List.for_all
        (fun (av : tavalue) ->
          match av.value with
-         | AIgnored _ | ABorrow (ASharedBorrow _) -> true
+         | AIgnored _ | ABorrow (ASharedBorrow _ | AProjSharedBorrow _) -> true
          | ASymbolic (_, AProjBorrows { proj; loans = [] }) ->
              not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty)
          | _ -> false)

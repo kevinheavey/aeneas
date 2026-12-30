@@ -1248,7 +1248,11 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
           let ctx = InterpJoin.undo_shared_expansions span ctx0 ctx in
           let ctx =
             if ctx0.relaxed_joins then
+              (* Also forget the abstractions which only hold shared borrows: we
+                 may end some of them when we match one of the branches with the
+                 joined context, but not the others *)
               InterpJoin.undo_shared_copies span ctx0 ctx
+              |> InterpReduceCollapse.drop_useless_shared_borrows
             else InterpJoin.undo_copies_out_of_shared_values span ctx0 ctx
           in
           (ctx, res))
@@ -1289,6 +1293,11 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
     let _, joined_ctx =
       InterpJoin.join_ctxs_list config span ~recoverable:!Config.recover_joins
         ~with_abs_conts:true Join ctx_to_join
+    in
+    let joined_ctx =
+      if ctx0.relaxed_joins then
+        InterpReduceCollapse.drop_useless_shared_borrows joined_ctx
+      else joined_ctx
     in
     [%ldebug "Joined ctx:\n" ^ eval_ctx_to_string joined_ctx];
     let ctx0_aids = env_get_abs_ids ctx0.env in

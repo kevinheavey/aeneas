@@ -975,10 +975,13 @@ let merge_abstractions_merge_markers (span : Meta.span)
         [%sanity_check] span (complementary_markers pm0 pm1);
         Some (merge_funs.merge_amut_borrows id0 ty0 pm0 child0 ty1 pm1 child1)
     | ASharedBorrow (pm0, id0, _), ASharedBorrow (pm1, id1, _)
-      when id0 = id1 && pm0 = pm1 && pm0 <> PNone ->
+      when id0 = id1 && (pm0 = pm1 || pm0 = PNone) ->
         (* One context has several copies of the same shared borrow, for instance
-           in two values which we join: keep one of them *)
+           in two values which we join: keep one of them. A copy without a marker
+           is in both contexts. *)
         Some { value = ABorrow bc0; ty = ty0 }
+    | ASharedBorrow (_, id0, _), ASharedBorrow (PNone, id1, _) when id0 = id1 ->
+        Some { value = ABorrow bc1; ty = ty1 }
     | ASharedBorrow (pm0, id0, sid0), ASharedBorrow (pm1, id1, sid1)
       when id0 = id1 ->
         [%sanity_check] span (complementary_markers pm0 pm1);
