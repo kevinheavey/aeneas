@@ -225,6 +225,12 @@ let convert_value_to_abstractions ?(recover = false) (span : Meta.span)
         (* *)
         let output = mk_eignored None mk_unit_ty in
         push_abs (RVar (Free rid)) avl (Some output) (Some input)
+    | VSymbolic sv
+      when ty_has_nested_borrows (Some span) ctx.type_ctx.type_infos sv.sv_ty
+           && not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty) ->
+        (* We can forget the shared borrows, because ending them does not give
+           anything back *)
+        ()
     | VSymbolic sv ->
         (* Check that there are no nested borrows in the symbolic value -
            we don't support this case yet *)

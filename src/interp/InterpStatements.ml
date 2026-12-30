@@ -1434,7 +1434,11 @@ and eval_switch_with_join_aux (config : config) (span : Meta.span)
     in
     let joined_ctx =
       if ctx0.relaxed_joins then
-        InterpReduceCollapse.drop_useless_shared_borrows joined_ctx
+        (* This can make other abstractions useless: end them as well, as when
+           we join the contexts *)
+        let ctx = InterpReduceCollapse.drop_useless_shared_borrows joined_ctx in
+        fst
+          (InterpBorrows.simplify_dummy_values_useless_abs config span ctx)
       else joined_ctx
     in
     [%ldebug "Joined ctx:\n" ^ eval_ctx_to_string joined_ctx];

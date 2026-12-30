@@ -97,7 +97,29 @@ let forget_borrows_without_loans ?(markers = false) (fixed_abs_ids : AbsId.Set.t
       else { abs with avalues = List.filter keep abs.avalues })
     ctx
 
+(** Replace the symbolic values of the variables which contain shared borrows that
+    ended with a bottom value. We can't use such a value: its other borrows, which
+    are shared as well, don't matter anymore. *)
+let forget_ended_values (ctx : eval_ctx) : eval_ctx =
+  let visitor =
+    object
+      inherit [_] map_eval_ctx as super
+      method! visit_ty _ ty = ty
+      method! visit_abs _ abs = abs
+      method! visit_VLoan _ lc = VLoan lc
+
+      method! visit_VSymbolic env sv =
+        if
+          symbolic_value_has_ended_regions ctx.ended_regions sv
+          && not (ty_has_mut_borrows ctx.type_ctx.type_infos sv.sv_ty)
+        then VBottom
+        else super#visit_VSymbolic env sv
+    end
+  in
+  { ctx with env = visitor#visit_env () ctx.env }
+
 let drop_useless_shared_borrows (ctx : eval_ctx) : eval_ctx =
+  let ctx = forget_ended_values ctx in
   drop_abs (only_holds_shared_borrows ctx) ctx
 
 let rec drop_unused_shared_loans ~(keep : AbsId.Set.t) (ctx : eval_ctx) :

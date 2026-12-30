@@ -407,6 +407,10 @@ let rec match_types (span : Meta.span) ~(recover : bool) (ctx0 : eval_ctx)
       TPtrMetadata ty
   | _ -> match_distinct_types ty0 ty1
 
+(** Raised when we join two symbolic values with only shared borrows, if some of
+    these borrows ended *)
+exception Ended_shared_borrows of { ended0 : bool; ended1 : bool }
+
 module MakeMatcher (M : PrimMatcher) : Matcher = struct
   let span = M.span
 
@@ -510,7 +514,7 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:false
               ~shared_loan:(Some sid) ty id sv
       end
-    | VSymbolic sv0, VSymbolic sv1 ->
+    | VSymbolic sv0, VSymbolic sv1 -> (
         (* A symbol carried unchanged through both arms needs no new
            projections, even if its type has nested borrows. Still run
            the matcher to register and check its identity mapping. *)
@@ -532,8 +536,17 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             ("Nested borrows are not supported yet: can not join\n- "
            ^ tvalue_to_string ctx0 v0 ^ "\n- " ^ tvalue_to_string ctx1 v1));
         (* Match *)
-        let sv = M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 in
-        { v1 with value = VSymbolic sv }
+        match M.match_symbolic_values match_rec ctx0 ctx1 sv0 sv1 with
+        | sv -> { v1 with value = VSymbolic sv }
+        | exception Ended_shared_borrows { ended0; ended1 } ->
+            (* We can't use a value whose borrows ended: this is the same as a
+               bottom value. Its other borrows are shared, and give nothing
+               back. *)
+            if ended0 && ended1 then mk_bottom M.span v0.ty
+            else
+              M.match_bottom_with_other match_rec ctx0 ctx1
+                ~bottom_is_left:ended0
+                (if ended0 then v1 else v0))
     | VLoan (VMutLoan id), _ ->
         M.match_mut_loan_with_other match_rec ctx0 ctx1 ~loan_is_left:true
           ~shared_loan:None ty id v1
@@ -1546,9 +1559,14 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
          and fail (for now) if part of a symbolic value contains a bottom.
          A more general approach would be to introduce a symbolic value
          with some ended regions. *)
+      let ended0 = symbolic_value_has_ended_regions ctx0.ended_regions sv0 in
+      let ended1 = symbolic_value_has_ended_regions ctx1.ended_regions sv1 in
+      if
+        (ended0 || ended1)
+        && not (ty_has_mut_borrows ctx0.type_ctx.type_infos sv0.sv_ty)
+      then raise (Ended_shared_borrows { ended0; ended1 });
       [%cassert_recover] S.recover span
-        ((not (symbolic_value_has_ended_regions ctx0.ended_regions sv0))
-        && not (symbolic_value_has_ended_regions ctx1.ended_regions sv1))
+        ((not ended0) && not ended1)
         ("Can not join values which contain ended borrows:\n- "
         ^ symbolic_value_to_string ctx0 sv0
         ^ "\n- "
