@@ -3405,7 +3405,7 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
   (* After a join, a variable only has a value if all the paths assigned it *)
   let joined a = { a with maybe = a.surely } in
   (* The effect of a statement which isn't a switch *)
-  let update_assigned (a : assigned) (st : statement) : assigned =
+  let rec update_assigned (a : assigned) (st : statement) : assigned =
     let moved = ref LocalId.Set.empty in
     let rec root (p : place) =
       match p.kind with
@@ -3433,13 +3433,44 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
           maybe =
             LocalId.Set.add id (LocalId.Set.diff a.maybe !moved);
         }
-    | Loop b ->
-        let assigned =
-          LocalId.Set.of_list
-            (List.map fst (LocalId.Map.bindings (assignments b)))
-        in
-        { a with maybe = LocalId.Set.union a.maybe assigned }
+    | Loop b -> (
+        (* We join the environments at the exits of the loop *)
+        let exits = ref [] in
+        let entry = { a with maybe = LocalId.Set.diff a.maybe !moved } in
+        ignore (assigned_at_exits exits 0 entry b.statements);
+        match !exits with
+        | [] -> entry
+        | a :: l -> joined (List.fold_left both a l))
     | _ -> { a with maybe = LocalId.Set.diff a.maybe !moved }
+  (* [exits]: the state at the exits of an actual loop, which is around [depth]
+     other loops. Return the state at the end of the statements, if we can reach
+     it. *)
+  and assigned_at_exits (exits : assigned list ref) (depth : int) (a : assigned)
+      (ss : statement list) : assigned option =
+    match ss with
+    | [] -> Some a
+    | st :: rest -> (
+        let continue_with a = assigned_at_exits exits depth a rest in
+        match st.kind with
+        | Break i ->
+            if i = depth then exits := a :: !exits;
+            None
+        | Continue _ | Return | Panic _ | UndefinedBehavior | UnwindResume
+        | UnwindTerminate _ -> None
+        | Switch (_, bs) -> (
+            let ends =
+              List.filter_map
+                (fun b -> assigned_at_exits exits depth a b.statements)
+                bs
+            in
+            match ends with
+            | [] -> None
+            | a :: l -> continue_with (joined (List.fold_left both a l)))
+        | Loop b ->
+            (* It can also leave the outer loops *)
+            ignore (assigned_at_exits exits (depth + 1) a b.statements);
+            continue_with (update_assigned a st)
+        | _ -> continue_with (update_assigned a st))
   in
 
   (* Resolve a label. We raise [Unresolved_label] if there are jumps we do not
