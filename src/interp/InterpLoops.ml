@@ -453,9 +453,13 @@ let eval_loop_symbolic (config : config) (span : span)
   let break_info', loop_body =
     let fixed_aids = InterpJoinCore.compute_fixed_abs_ids ctx fp_ctx in
     let fixed_dids = ctx_get_dummy_var_ids ctx in
-    eval_loop_symbolic_synthesize_loop_body config span eval_loop_body loop_id
-      fp_ctx input_abs_ids_list fp_input_svalue_ids fixed_aids fixed_dids
-      break_info
+    if evaluating_for_context () && Option.is_some break_info then
+      (* Nobody uses the expression *)
+      (None, SA.Panic)
+    else
+      eval_loop_symbolic_synthesize_loop_body config span eval_loop_body loop_id
+        fp_ctx input_abs_ids_list fp_input_svalue_ids fixed_aids fixed_dids
+        break_info
   in
 
   let break_ctx, break_abs, break_input_svalues =

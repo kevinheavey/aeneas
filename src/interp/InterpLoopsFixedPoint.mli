@@ -3,6 +3,10 @@ open Cps
 open Contexts
 open InterpUtils
 
+(** Do we only need the contexts at the end of the evaluation, and not the
+    expression? *)
+val evaluating_for_context : unit -> bool
+
 (** Compute a fixed-point for the context at the entry of the loop. We also
     return:
     - the sets of fixed ids

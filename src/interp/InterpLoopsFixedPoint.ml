@@ -10,6 +10,20 @@ open InterpJoin
 (** The local logger *)
 let log = Logging.loops_fixed_point_log
 
+(** See {!evaluating_for_context} *)
+let for_context_key = Domain.DLS.new_key (fun () -> false)
+
+(** Do we only need the contexts at the end of the evaluation, and not the
+    expression? This is the case when we compute the fixed point of an enclosing
+    loop. The loops inside then don't need to build their expression, which takes
+    one more evaluation of their body: we evaluate them again later. *)
+let evaluating_for_context () = Domain.DLS.get for_context_key
+
+let eval_for_context (f : unit -> 'a) : 'a =
+  let saved = evaluating_for_context () in
+  Domain.DLS.set for_context_key true;
+  Fun.protect ~finally:(fun () -> Domain.DLS.set for_context_key saved) f
+
 (** Update the abstractions introduced by a loop with additional information,
     such as region group ids, continuation expressions, etc. *)
 let loop_abs_reorder_and_add_info (span : Meta.span) (fixed_ids : ids_sets)
@@ -185,7 +199,7 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
        ^ " iterations"))
     else
       (* Evaluate the loop body to register the different contexts upon reentry *)
-      let ctx_resl, _ = eval_loop_body ctx in
+      let ctx_resl, _ = eval_for_context (fun () -> eval_loop_body ctx) in
       (* Keep only the contexts which reached a `continue`. *)
       let keep_continue_ctx (ctx, res) =
         [%ltrace "register_continue_ctx"];
@@ -262,6 +276,74 @@ let compute_loop_entry_fixed_point (config : config) (span : Meta.span)
   (* Return *)
   (fp, !fixed_ids)
 
+(** Give new ids to everything which was introduced since a given context, as if
+    we evaluated the same statements again *)
+let refresh_ids_since (ctx0 : eval_ctx) (ctx : eval_ctx) : eval_ctx =
+  let old, _ = compute_ctx_ids ctx0 in
+  let refresh (type a) (is_old : a -> bool) (fresh : unit -> a) : a -> a =
+    let known : (a, a) Hashtbl.t = Hashtbl.create 100 in
+    fun id ->
+      if is_old id then id
+      else
+        match Hashtbl.find_opt known id with
+        | Some id -> id
+        | None ->
+            let id' = fresh () in
+            Hashtbl.add known id id';
+            id'
+  in
+  let borrow =
+    refresh (fun id -> BorrowId.Set.mem id old.blids) ctx.fresh_borrow_id
+  in
+  let shared_borrow =
+    refresh
+      (fun id -> SharedBorrowId.Set.mem id old.shared_borrow_ids)
+      ctx.fresh_shared_borrow_id
+  in
+  let region =
+    refresh
+      (fun id ->
+        Types.RegionId.Set.mem id old.rids || Types.RegionId.Set.mem id ctx0.ended_regions)
+      ctx.fresh_region_id
+  in
+  let symbolic =
+    refresh
+      (fun id -> SymbolicValueId.Set.mem id old.sids)
+      ctx.fresh_symbolic_value_id
+  in
+  let abs =
+    refresh (fun id -> AbsId.Set.mem id old.aids) ctx.fresh_abs_id
+  in
+  let dummy =
+    refresh (fun id -> DummyVarId.Set.mem id old.dids) ctx.fresh_dummy_var_id
+  in
+  let visitor =
+    object
+      inherit [_] map_env as super
+      method! visit_borrow_id _ id = borrow id
+      method! visit_loan_id _ id = borrow id
+      method! visit_shared_borrow_id _ id = shared_borrow id
+      method! visit_symbolic_value_id _ id = symbolic id
+      method! visit_abs_id _ id = abs id
+      method! visit_dummy_var_id _ id = dummy id
+
+      (* We leave the meta-values: they mention ids which we don't find above,
+         and must stay the same in the abstractions which don't change *)
+
+      (* The regions of the abstractions and of the symbolic values are free
+         variables *)
+      method! visit_RVar env var =
+        match var with
+        | Free id -> RVar (Free (region id))
+        | Bound _ -> super#visit_RVar env var
+    end
+  in
+  {
+    ctx with
+    env = visitor#visit_env () ctx.env;
+    ended_regions = Types.RegionId.Set.map region ctx.ended_regions;
+  }
+
 (** Give new ids to the abstractions which are not fixed *)
 let refresh_fresh_abs_ids (fixed_aids : AbsId.Set.t) (ctx : eval_ctx) : eval_ctx
     =
@@ -316,12 +398,12 @@ let compute_loop_break_context (config : config) (span : Meta.span)
      share its IDs (e.g., both contain [ML@8]/[MB@8]). This can lead to issues
      later when trying to join with a context that has refreshed ids, as the join
      then introduces region abstractions that are missing from the break context,
-     leading to a unification issue. In order to address the issue, we reevaluate
-     the body once to refresh the ids: joining all the resulting break contexts
+     leading to a unification issue. In order to address the issue, we add a copy
+     of every context with fresh ids: joining all the resulting break contexts
      then introduces all the necessary abstractions. *)
   let eval_break_ctxs () =
     (* Evaluate the loop body to register the different contexts at a break. *)
-    let ctx_resl, _ = eval_loop_body fp_ctx in
+    let ctx_resl, _ = eval_for_context (fun () -> eval_loop_body fp_ctx) in
     let keep_break_ctx (ctx, res) : eval_ctx option =
       [%ltrace "register_break_ctx"];
       match res with
@@ -357,9 +439,8 @@ let compute_loop_break_context (config : config) (span : Meta.span)
       (* Single break context *)
       Single
   | ctxs ->
-      (* Evaluate a second time so that the same break paths contain fresh IDs,
-         then join all the contexts as before. *)
-      let ctxs = ctxs @ eval_break_ctxs () in
+      (* Copy the contexts with fresh IDs, then join all of them *)
+      let ctxs = ctxs @ List.map (refresh_ids_since fp_ctx) ctxs in
       (* Join the contexts *)
       let break_ctx =
         loop_join_break_ctxs config span loop_id fixed_aids fixed_dids fp_ctx
