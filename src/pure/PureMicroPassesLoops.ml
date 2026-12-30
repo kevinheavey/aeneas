@@ -1059,6 +1059,33 @@ let decompose_tuple_pat span (ctx : ctx) (pat : tpat) :
 
 let decompose_loop_outputs (ctx : ctx) (def : fun_decl) =
   let span = def.item_meta.span in
+  (* The following passes expect the outputs of a loop to be bound by variables
+     (or ignored). A single output can be a tuple that the pattern decomposes
+     directly:
+     {[
+       let (x, (y, z)) <- loop ... in ...
+         ~~>
+       let (x, p) <- loop ... in
+       let (y, z) = p in ...
+     ]} *)
+  let name_nested (pat : tpat) (next : texpr) : tpat * texpr =
+    let is_simple pat = is_pat_open pat || is_ignored_pat pat in
+    let pats = try_destruct_tuple_tpat span pat in
+    if List.length pats < 2 || List.for_all is_simple pats then (pat, next)
+    else
+      let next = ref next in
+      let pats =
+        List.map
+          (fun (pat : tpat) ->
+            if is_simple pat then pat
+            else
+              let fv = mk_fresh_fvar ctx pat.ty in
+              next := mk_opened_let false pat (mk_texpr_from_fvar fv) !next;
+              mk_tpat_from_fvar None fv)
+          pats
+      in
+      (mk_simpl_tuple_pat pats, !next)
+  in
   let visitor =
     object (self)
       inherit [_] map_expr as super
@@ -1066,6 +1093,8 @@ let decompose_loop_outputs (ctx : ctx) (def : fun_decl) =
       method! visit_Let env monadic pat bound next =
         match bound.e with
         | Loop _ ->
+            (* Name the outputs which are themselves decomposed *)
+            let pat, next = name_nested pat next in
             (* Attempt to decompose the pattern *)
             let decompose, pat, subst = decompose_tuple_pat span ctx pat in
             if decompose then
