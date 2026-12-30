@@ -1439,14 +1439,13 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
       (_ctx1 : eval_ctx) (ty : ety) (id0 : loan_id) (id1 : loan_id) : tvalue =
     if id0 = id1 then { value = VLoan (VMutLoan id0); ty }
     else begin
-      (* Sanity checks *)
-      [%cassert_recover] S.recover span
-        (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
-        "Nested borrows are not supported yet.";
       (* The fresh abstraction below can't hold a value whose type contains
          borrows, such as an iterator over mutable borrows that both paths
          reborrowed to call [next]: end the loans, and try again *)
       if not (ty_no_regions ty) then raise (ValueMatchFailure (LoanInLeft id0));
+      [%cassert_recover] S.recover span
+        (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
+        "Nested borrows are not supported yet.";
 
       (* We need to introduce a fresh loan and a fresh region abstraction *)
       let rid = ctx0.fresh_region_id () in
@@ -1925,10 +1924,6 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
   let match_mut_loan_with_other (_match_rec : tvalue_matcher) (ctx0 : eval_ctx)
       (ctx1 : eval_ctx) ~(loan_is_left : bool) ~(shared_loan : loan_id option)
       (ty : ety) (lid : loan_id) (other : tvalue) : tvalue =
-    (* Sanity checks *)
-    [%cassert_recover] S.recover span
-      (not (ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty))
-      "Nested borrows are not supported yet.";
     (* We duplicate the value if it is shared *)
     [%cassert_recover] S.recover span
       (Option.is_none shared_loan
@@ -1945,7 +1940,8 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
        instance because it leaves a loop over [&mut v] with a [return], which
        drops [v]: the fresh abstraction can't hold a bottom value. *)
     if
-      tvalue_has_borrows (Some span) ctx0 other
+      ety_has_nested_borrows (Some span) ctx0.type_ctx.type_infos ty
+      || tvalue_has_borrows (Some span) ctx0 other
       || tvalue_has_bottom (if loan_is_left then ctx1 else ctx0) other
     then
       raise

@@ -1895,6 +1895,69 @@ let max_local_growth = 30
     beyond this, we use {!guard_label_exits}. *)
 let max_label_growth = 3
 
+(** An estimate of the time to evaluate the loops of a block. We evaluate the body
+    of a loop several times to compute its fixed point, and do so again for every
+    evaluation of the enclosing loops. *)
+let loops_cost (b : block) : int =
+  let cost = ref 0 in
+  let visitor =
+    object
+      inherit [_] iter_statement as super
+
+      method! visit_Loop n b =
+        if is_label b then super#visit_Loop n b
+        else (
+          cost := !cost + n;
+          super#visit_Loop (min (3 * n) 100000) b)
+    end
+  in
+  visitor#visit_block 1 b;
+  !cost
+
+(** An estimate of the time to evaluate a function without labels, in number of
+    statements. The interpreter doesn't join the branches of a switch if one of
+    them returns or leaves a loop: if several others reach its end, it evaluates
+    what follows once for each of them. For instance, this doubles the time (and
+    the size of the output):
+    {[
+      match opt { Some(x) => match f(x) { Err(e) => return .., Ok => () }, None => () }
+    ]} *)
+let evaluation_cost (b : block) : float =
+  let cost = ref 0. in
+  (* [n]: how many times we evaluate the block. Return how many times we evaluate
+     what follows. *)
+  let rec visit (n : float) (b : block) : float =
+    List.fold_left
+      (fun n (st : statement) ->
+        cost := !cost +. n;
+        match st.kind with
+        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior -> 0.
+        | Loop b ->
+            ignore (visit (3. *. n) b);
+            n
+        | Switch (_, bs) ->
+            let ends = List.map (visit n) bs in
+            if List.exists block_has_break_continue_return bs then List.fold_left ( +. ) 0. ends
+            else if List.for_all (fun n -> n = 0.) ends then 0.
+            else n
+        | _ -> n)
+      n b.statements
+  in
+  ignore (visit 1. b);
+  !cost
+
+(** We don't resolve all the labels of a function at once if the ratio of
+    {!evaluation_cost} and the size of the function is larger than the first
+    number, and the cost larger than the second one *)
+let max_evaluation_ratio = 10
+
+let max_evaluation_cost = 10000
+
+(** We don't resolve all the labels of a function at once if this increases
+    {!loops_cost} beyond this. When a loop can return, the statements after it
+    can end up inside of it, with other loops. *)
+let max_loops_cost = 30
+
 (** We do not take {!max_label_growth} into account below this size. This is
     because {!guard_label_exits} is less precise: it joins the environments more
     often. *)
@@ -3196,6 +3259,11 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
     let b = visitor#visit_block () b in
     (b, !dead)
   in
+  let default_value (id : local_id) (ty : ty) : rvalue option =
+    match default ty with
+    | Some kind -> Some (Use (Constant { kind; ty }, NoRetag))
+    | None -> LocalId.Map.find_opt id empty_values
+  in
   let initialize (keep : local_id -> bool) (st : statement) (b : block) :
       statement list =
     List.filter_map
@@ -3207,12 +3275,7 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
           && keep id
         then
           let var = List.nth body.locals.locals (LocalId.to_int id) in
-          let value : rvalue option =
-            match default var.local_ty with
-            | Some kind ->
-                Some (Use (Constant { kind; ty = var.local_ty }, NoRetag))
-            | None -> LocalId.Map.find_opt id empty_values
-          in
+          let value = default_value id var.local_ty in
           Option.map
             (fun value ->
               total_assigned := LocalId.Map.add id (n + 1) !total_assigned;
@@ -3388,6 +3451,7 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
      their values. If both sides have such variables, we use a [Result]. *)
   let resolve (label : statement) (b : block) : statement list =
     let label_body = b in
+    let start_uses = !total_uses and start_assigned = !total_assigned in
     let flag = lazy (fresh_flag ()) in
     (* We only choose between the boolean and the option when we reach the test:
        until then, we assign to the flag the index of the information that we
@@ -3479,7 +3543,7 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
          But if we use one, we also put these variables there: this way we still
          know their values after the test. *)
       let has_default id =
-        match (local_ty id, LocalId.Map.find_opt id !total_assigned) with
+        match (local_ty id, LocalId.Map.find_opt id start_assigned) with
         | _, Some n -> LocalId.Map.find_opt id scalars_here = Some n
         | TScalar _, None -> true
         | _, None -> false
@@ -3598,12 +3662,36 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
               ty;
             }
           in
+          let count_new id =
+            total_assigned :=
+              LocalId.Map.update id
+                (Option.map (fun n -> n + 1))
+                !total_assigned
+          in
           let set id value =
+            count_new id;
             {
               st with
               kind = Assign (local id, Use (Move value, NoRetag));
             }
           in
+          (* The other paths moved the variables that they put in the flag. If we
+             gave some of these variables a value before the label, they must
+             still have one: see {!initialize}. *)
+          let reset =
+            List.filter_map
+              (fun id ->
+                if LocalId.Map.mem id !total_assigned then
+                  Option.map
+                    (fun value ->
+                      count_new id;
+                      { st with kind = Assign (local id, value) })
+                    (default_value id (local_ty id))
+                else None)
+              (snd (if is_left then rest else left))
+          in
+          reset
+          @
           (match ids with
           | [] -> []
           | [ id ] -> [ set id (payload (local_ty id)) ]
@@ -3923,18 +4011,20 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
         in
         (* Count the uses that we added *)
         let b' = { b with statements } in
-        let update counts total =
+        let update ?start counts total =
+          (* {!initialize} already counted some of them *)
+          let start = Option.value start ~default:!total in
           let before = counts label_body and after = counts b' in
           let count m id = Option.value (LocalId.Map.find_opt id m) ~default:0 in
           LocalId.Set.iter
             (fun id ->
               total :=
                 LocalId.Map.add id
-                  (count !total id + count after id - count before id)
+                  (count start id + count after id - count before id)
                   !total)
             !carried
         in
-        update count_uses total_uses;
+        update ~start:start_uses count_uses total_uses;
         update real_uses all_uses;
         update assignments all_assignments;
         statements
@@ -3946,8 +4036,12 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
     match st.kind with
     | Loop body when is_label body -> (
         let body = visit_block body in
+        let assigned = !total_assigned and uses = !total_uses in
         try resolve st body
-        with Unresolved_label -> [ { st with kind = Loop body } ])
+        with Unresolved_label ->
+          total_assigned := assigned;
+          total_uses := uses;
+          [ { st with kind = Loop body } ])
     | Loop body -> [ { st with kind = Loop (visit_block body) } ]
     | Switch (data, bs) ->
         [ { st with kind = Switch (data, List.map visit_block bs) } ]
@@ -4023,6 +4117,222 @@ let guard_label_exits ?(initialized = ref false) (crate : crate)
     [--no-code-duplication]: see [resolve_labels].
 
     We leave the body unchanged if it becomes too large. *)
+(** Move the code which follows a loop out of this loop.
+
+    If a loop can return, Charon sometimes puts what follows the loop inside of
+    it, in the branch which leaves it. We use one more label to move it out:
+    {[
+      loop {                                 'label: loop {
+        match next(iter) {                     loop {
+          None => {                              match next(iter) {
+            st;                                    None => {
+            loop { .. };            ~~>              st;
+            break 0                                  break 0
+          }                                        }
+          Some(x) => { .. break 0 .. }             Some(x) => { .. break 1 .. }
+        }                                        }
+      }                                        }
+                                               loop { .. };
+                                               break 0
+                                             }
+    ]}
+    This doesn't change the meaning, as long as the statements that we move never
+    continue the loop, and don't reach the end of their block. It matters for the
+    time that we need: we evaluate a loop several times. We only do it if
+    {!loops_cost} is large. *)
+let unnest_loops (body : block) : block =
+  let has_loop (st : statement) =
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Loop () b =
+          if is_label b then super#visit_Loop () b else raise Found
+      end
+    in
+    try
+      visitor#visit_statement () st;
+      false
+    with Found -> true
+  in
+  (* Can we move statements which are inside of [depth] labels in the loop? *)
+  let is_movable (depth : int) (ss : statement list) : bool =
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+        method! visit_Loop d b = super#visit_Loop (d + 1) b
+
+        method! visit_Break d i =
+          if i >= d && i - d < depth then raise Found
+
+        method! visit_Continue d i =
+          if i >= d && i - d <= depth then raise Found
+      end
+    in
+    try
+      List.iter (visitor#visit_statement 0) ss;
+      true
+    with Found -> false
+  in
+  (* Update the jumps out of a statement *)
+  let map_jumps ~(break : int -> int) ~(continue : int -> int)
+      (st : statement) : statement =
+    let visitor =
+      object
+        inherit [_] map_statement as super
+        method! visit_Loop d b = super#visit_Loop (d + 1) b
+        method! visit_Break d i = Break (if i >= d then d + break (i - d) else i)
+
+        method! visit_Continue d i =
+          Continue (if i >= d then d + continue (i - d) else i)
+      end
+    in
+    visitor#visit_statement 0 st
+  in
+  (* Do the statements jump at the end? We only recognize simple cases. *)
+  let rec leaves (ss : statement list) : bool =
+    match ss with
+    | [] -> false
+    | [ st ] -> (
+        match st.kind with
+        | Break _ | Continue _ | Return | Panic _ | UndefinedBehavior -> true
+        | Switch (_, bs) -> List.for_all (fun b -> leaves b.statements) bs
+        | _ -> false)
+    | _ :: ss -> leaves ss
+  in
+  (* Look for the statements to move in the body of a loop, and replace them
+     with a [break]. [depth]: the number of labels around the block. *)
+  let rec extract (depth : int) (b : block) : (block * statement list) option =
+    let rec go before (ss : statement list) =
+      match ss with
+      | [] -> None
+      | st :: rest -> (
+          if has_loop st && leaves ss && is_movable depth ss then
+            let outside i = i - depth in
+            (* If possible, also move the statements before: it is better if the
+               variables that they assign are not assigned in the loop *)
+            let before, ss =
+              if is_movable depth before then ([], List.rev_append before ss)
+              else (before, ss)
+            in
+            Some
+              ( List.rev ({ st with kind = Break depth } :: before),
+                List.map (map_jumps ~break:outside ~continue:outside) ss )
+          else
+            let inner =
+              match st.kind with
+              | Switch (data, bs) ->
+                  let rec update = function
+                    | [] -> None
+                    | b :: bs -> (
+                        match extract depth b with
+                        | Some (b, moved) -> Some (b :: bs, moved)
+                        | None ->
+                            Option.map
+                              (fun (bs, moved) -> (b :: bs, moved))
+                              (update bs))
+                  in
+                  Option.map
+                    (fun (bs, moved) ->
+                      ({ st with kind = Switch (data, bs) }, moved))
+                    (update bs)
+              | Loop b when is_label b ->
+                  Option.map
+                    (fun (b, moved) -> ({ st with kind = Loop b }, moved))
+                    (extract (depth + 1) b)
+              | _ -> None
+            in
+            match inner with
+            | Some (st, moved) ->
+                Some (List.rev_append before (st :: rest), moved)
+            | None -> go (st :: before) rest)
+    in
+    Option.map
+      (fun (statements, moved) -> ({ b with statements }, moved))
+      (go [] b.statements)
+  in
+  (* The locals that a block assigns, with the number of assignments *)
+  let assignments (b : block) : int LocalId.Map.t =
+    let counts = ref LocalId.Map.empty in
+    let count (p : place) =
+      match p.kind with
+      | PlaceLocal id ->
+          counts :=
+            LocalId.Map.update id
+              (fun n -> Some (Option.value n ~default:0 + 1))
+              !counts
+      | _ -> ()
+    in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Assign env p rv =
+          count p;
+          super#visit_Assign env p rv
+
+        method! visit_Call env call p u =
+          count p;
+          super#visit_Call env call p u
+      end
+    in
+    visitor#visit_block () b;
+    !counts
+  in
+  let all_assignments = assignments body in
+  (* Do the statements use a variable which only the body of the loop assigns?
+     The loop has several exits, and we may then not know its value anymore. *)
+  let needs_locals_of (body : block) (moved : statement list) : bool =
+    let moved = { body with statements = moved } in
+    let uses = count_uses moved in
+    let in_moved = assignments moved in
+    LocalId.Map.exists
+      (fun id n ->
+        LocalId.Map.mem id uses
+        && (not (LocalId.Map.mem id in_moved))
+        && LocalId.Map.find_opt id all_assignments = Some n)
+      (assignments body)
+  in
+  let rec visit_block (b : block) : block =
+    { b with statements = List.concat_map visit_statement b.statements }
+  and visit_statement (st : statement) : statement list =
+    match st.kind with
+    | Loop body when is_label body -> [ { st with kind = Loop (visit_block body) } ]
+    | Loop body -> (
+        (* There is now a label around the loop: all the jumps leave it, except
+           those that continue the loop, and the one that we introduce *)
+        let body' =
+          {
+            body with
+            statements =
+              List.map
+                (map_jumps ~break:succ ~continue:(fun i ->
+                     if i = 0 then 0 else i + 1))
+                body.statements;
+          }
+        in
+        match extract 0 body' with
+        | Some (body, moved) when not (needs_locals_of body moved) ->
+            (* [moved] is now directly inside of the label *)
+            let moved =
+              List.map (map_jumps ~break:pred ~continue:pred) moved
+            in
+            let loop = { st with kind = Loop (visit_block body) } in
+            let moved = visit_block { body with statements = moved } in
+            [
+              {
+                st with
+                kind =
+                  Loop { body with statements = loop :: moved.statements };
+              };
+            ]
+        | _ -> [ { st with kind = Loop (visit_block body) } ])
+    | Switch (data, bs) ->
+        [ { st with kind = Switch (data, List.map visit_block bs) } ]
+    | _ -> [ st ]
+  in
+  if loops_cost body > max_loops_cost then visit_block body else body
+
 let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
   (* Leave other inputs alone, including code in cleanup blocks. Count
      the expanded statements as well as the work to compute the flow:
@@ -4044,6 +4354,7 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
       if block_size b > max (max_label_growth * size) max_resolved_size then
         raise Too_large
     in
+    let max_cost = max (loops_cost body.body) max_loops_cost in
     (* Already check the bodies of the actual loops: the next steps would take
        very long with a body that is too large *)
     let resolve ~is_loop_body b =
@@ -4056,7 +4367,14 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
         { f with body = StructuredBody body }
     in
     (match f.body with
-    | StructuredBody body -> check_size body.body
+    | StructuredBody body ->
+        check_size body.body;
+        if
+          loops_cost body.body > max_cost
+          || evaluation_cost body.body
+             > float_of_int
+                 (max (max_evaluation_ratio * size) max_evaluation_cost)
+        then raise Too_large
     | _ -> ());
     f
   in
@@ -4065,7 +4383,9 @@ let resolve_forward_breaks (crate : crate) (f : fun_decl) : fun_decl =
       let body =
         {
           body with
-          body = resolve_local_labels ~new_charge (remove_cleanups body.body);
+          body =
+            resolve_local_labels ~new_charge
+              (unnest_loops (remove_cleanups body.body));
         }
       in
       let f = { f with body = StructuredBody body } in
@@ -4180,6 +4500,20 @@ exception Unsupported_loop of Meta.span * string
     ]} *)
 let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
   let f0 = f in
+  let count_loops (ss : statement list) : int =
+    let count = ref 0 in
+    let visitor =
+      object
+        inherit [_] iter_statement as super
+
+        method! visit_Loop env b =
+          incr count;
+          super#visit_Loop env b
+      end
+    in
+    List.iter (visitor#visit_statement ()) ss;
+    !count
+  in
   let span = f.item_meta.span in
   let unsupported msg = raise (Unsupported_loop (span, msg)) in
 
@@ -4277,6 +4611,12 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
                       | _ -> st :: decompose_after after)
                 in
                 let after = decompose_after after in
+                (* If there are several loops in these statements, then we would
+                   evaluate them again for every iteration of the computation of
+                   the fixed point of this loop, and join the contexts of all
+                   the ways to leave them. *)
+                if count_loops after > 1 then
+                  unsupported "There are several loops after an early return";
                 let replace (st : statement) : statement list =
                   match st.kind with
                   | Return ->
