@@ -3446,11 +3446,11 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
     (* Choose how to represent the flag for a test.
 
        [ss]: the statements before the test
-       [rest]: those which follow it if we don't leave the label
+       [used_later]: the locals used after it if we don't leave the label
 
        If we use an option, return what it contains if we left the label, and
        otherwise. *)
-    let choose (ss : statement list) (rest : statement list) =
+    let choose (ss : statement list) (used_later : LocalId.Set.t) =
       let codes = ref [] in
       ignore
         (map_codes
@@ -3470,7 +3470,6 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
         | a :: l -> List.fold_left both a l
       in
       let left = summary (side true) and fell = summary (side false) in
-      let used_in_rest = real_uses { b with statements = rest } in
       let assigned_here = assignments label_body in
       let scalars_here = count_assigned label_body in
       (* Does [initialize] give it a value? Then we can do without the option.
@@ -3488,13 +3487,15 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
         if id = LocalId.zero then not (Lazy.force has_some_return)
         else
           (* If it is assigned somewhere else, then it could have a value before
-             the label. This isn't the case for the variables that we introduce
-             for the exits of loops and labels. *)
+             the label. This isn't the case for the variables that are not
+             mutable, and for those that we introduce for the exits of loops and
+             labels. *)
           LocalId.Map.find_opt id !all_assignments
           = LocalId.Map.find_opt id assigned_here
           || LocalId.Map.mem id !total_assigned
              && (List.nth body.locals.locals (LocalId.to_int id)).name = None
           || LocalId.to_int id >= List.length body.locals.locals
+          || not (List.nth body.locals.locals (LocalId.to_int id)).is_mutable
       in
       let only a b used =
         LocalId.Set.elements
@@ -3505,7 +3506,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       let of_left = only left fell used_outside in
       let of_rest =
         only fell left (fun id ->
-            used_outside id || LocalId.Map.mem id used_in_rest)
+            used_outside id || LocalId.Set.mem id used_later)
       in
       let of_left, of_rest =
         if List.for_all has_default (of_left @ of_rest) then ([], [])
@@ -3688,10 +3689,11 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       | [ (i, _) ] when List.length bs > 1 -> Some i
       | _ -> None
     in
-    let rec visit inner assigned (b : block) : block * label_exit =
-      let statements, exit = visit_list inner assigned b.statements in
+    (* [later]: the locals used in the label after these statements *)
+    let rec visit inner ~later assigned (b : block) : block * label_exit =
+      let statements, exit = visit_list inner ~later assigned b.statements in
       ({ b with statements }, exit)
-    and visit_list inner assigned (ss : statement list) :
+    and visit_list inner ~later assigned (ss : statement list) :
         statement list * label_exit =
       let visit = visit inner in
       match ss with
@@ -3699,7 +3701,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       | st :: rest -> (
           let keep () =
             let rest, exit =
-              visit_list inner (update_assigned assigned st) rest
+              visit_list inner ~later (update_assigned assigned st) rest
             in
             (st :: rest, exit)
           in
@@ -3737,7 +3739,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
               let bs =
                 List.mapi
                   (fun j (b : block) ->
-                    visit assigned
+                    visit ~later assigned
                       (if i = j then { b with statements = b.statements @ rest }
                        else b))
                   bs
@@ -3748,12 +3750,19 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
               in
               ([ { st with kind = Switch (data, bs) } ], exit)
           | Switch (data, bs) -> (
-              let bs = List.map (visit assigned) bs in
+              let used_in_rest =
+                LocalId.Set.of_list
+                  (List.map fst
+                     (LocalId.Map.bindings
+                        (real_uses { b with statements = rest })))
+              in
+              let later' = LocalId.Set.union later used_in_rest in
+              let bs = List.map (visit ~later:later' assigned) bs in
               let exit = merge (List.map snd bs) in
               match exit with
               | Falls assigned ->
                   let assigned = joined assigned in
-                  let rest, exit = visit_list inner assigned rest in
+                  let rest, exit = visit_list inner ~later assigned rest in
                   ( { st with kind = Switch (data, List.map fst bs) } :: rest,
                     exit )
               | Leaves _ | Stops ->
@@ -3773,7 +3782,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                   in
                   (* There is no test if nothing follows *)
                   let tested = rest <> [] in
-                  let choice = if tested then choose [ st0 ] rest else None in
+                  let choice = if tested then choose [ st0 ] later' else None in
                   (* The variables which have a value after the test *)
                   let after_test is_left =
                     let ids =
@@ -3817,7 +3826,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                     @ init
                   in
                   let rest =
-                    visit
+                    visit ~later
                       (if tested then after_test false else rest_assigned)
                       { b with span = st.span; statements = rest }
                   in
@@ -3883,7 +3892,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
     in
     let inner = compute_inner b in
     let b, dead = keep_live inner b in
-    let b, exit = visit inner no_locals b in
+    let b, exit = visit inner ~later:LocalId.Set.empty no_locals b in
     let b = { b with statements = use_bool b.statements } in
     match exit with
     | Leaves _ | Stops ->
