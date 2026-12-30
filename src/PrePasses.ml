@@ -4933,6 +4933,12 @@ let update_loops_shapes (crate : crate) (f : fun_decl) : fun_decl =
     ^ Print.fun_decl_to_string env "" " " f];
   f
 
+(** Is a value known at the [break]s and the [continue]s of a loop? *)
+type loop_exits = {
+  mutable breaks : bool list;
+  mutable continues : bool list;
+}
+
 (** Will the interpreter forget the return value before a [return]? Once we
     resolved the labels, it joins the environments of the branches of a switch,
     unless one of them jumps, and those of the exits of a loop. After that a
@@ -4961,7 +4967,7 @@ let forgets_return_value (body : block) : bool =
   (* [exits]: is the value known at the exits of the enclosing loops?
      Return the same for all the environments with which we reach the end of the
      block. *)
-  let rec visit (exits : bool list ref list) (known : bool) (ss : statement list)
+  let rec visit (exits : loop_exits list) (known : bool) (ss : statement list)
       : bool list =
     match ss with
     | [] -> [ known ]
@@ -4977,10 +4983,15 @@ let forgets_return_value (body : block) : bool =
             []
         | Break i ->
             Option.iter
-              (fun exits -> exits := known :: !exits)
+              (fun exits -> exits.breaks <- known :: exits.breaks)
               (List.nth_opt exits i);
             []
-        | Continue _ | Panic _ | UndefinedBehavior | UnwindResume
+        | Continue i ->
+            Option.iter
+              (fun exits -> exits.continues <- known :: exits.continues)
+              (List.nth_opt exits i);
+            []
+        | Panic _ | UndefinedBehavior | UnwindResume
         | UnwindTerminate _ -> []
         | Switch (_, bs) ->
             let ends =
@@ -4990,11 +5001,15 @@ let forgets_return_value (body : block) : bool =
               (if List.exists block_has_break_continue_return bs then ends
                else join ends)
         | Loop b ->
-            let here = ref [] in
             (* An iteration may lose the value *)
-            let known = known && not (List.exists moves b.statements) in
-            ignore (visit (here :: exits) known b.statements);
-            continue_with (join !here)
+            let rec evaluate known =
+              let here = { breaks = []; continues = [] } in
+              let ends = visit (here :: exits) known b.statements in
+              if known && List.mem false (ends @ here.continues) then
+                evaluate false
+              else here.breaks
+            in
+            continue_with (join (evaluate known))
         | Assign ({ kind = PlaceLocal id; _ }, _)
         | Call (_, { kind = PlaceLocal id; _ }, _)
           when id = LocalId.zero -> continue_with [ true ]
@@ -5006,8 +5021,9 @@ let forgets_return_value (body : block) : bool =
 (** Keep the return value in an option until we return:
     {[
       x = f(..); return       ~~>    x' = f(..); r = Some(x');
-                                     match r { Some(x') => x = x'; return,
-                                               None => unreachable }
+                                     match r { Some(x') => x = x',
+                                               None => unreachable };
+                                     return
     ]}
     We initialize [r] with [None] at the beginning of the function, so that it has
     a value on all the paths: see {!forgets_return_value}. All the paths which
@@ -5126,8 +5142,8 @@ let optional_return_value (crate : crate) (span : Meta.span) (body : expr_body)
                        branches = [ case none 0; case some 1 ];
                        fallback = None;
                      },
-                     [ block [ mk UndefinedBehavior ]; block [ mk restore; st ] ]
-                   ));
+                     [ block [ mk UndefinedBehavior ]; block [ mk restore ] ] ));
+              st;
             ]
         | _ -> [ st ]
       in
