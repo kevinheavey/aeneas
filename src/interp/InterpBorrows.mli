@@ -118,6 +118,13 @@ val only_shared_borrows_in_value : Meta.span -> eval_ctx -> tvalue -> bool
 val drop_self_borrows :
   eval_ctx -> (Types.region_set * tavalue) list -> tavalue list
 
+(** Evaluate a loop or a join. If this fails, try again and let
+    {!simplify_dummy_values_useless_abs} end all the calls which only keep shared
+    borrows (its option [end_shared]). A join compares contexts: if some of them
+    ended such a call and others did not, they don't match, so we have to take the
+    same decision everywhere. Ending a shared borrow gives nothing back. *)
+val retry_ending_shared_calls : (unit -> 'a) -> 'a
+
 (** Give a region to the borrows of a type whose regions are erased *)
 val ty_replace_erased_regions : Types.region -> Types.ty -> Types.ty
 

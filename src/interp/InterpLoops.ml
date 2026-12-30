@@ -546,7 +546,9 @@ let eval_loop (config : config) (span : span) (eval_loop_body : stl_cm_fun) :
              ~with_abs_conts:true ctx)
       in
       let (ctx, res), cc =
-        comp cc (eval_loop_symbolic config span eval_loop_body ctx)
+        comp cc
+          (InterpBorrows.retry_ending_shared_calls (fun () ->
+               eval_loop_symbolic config span eval_loop_body ctx))
       in
       let cf (el : SymbolicAst.expr list) : SymbolicAst.expr =
         match el with

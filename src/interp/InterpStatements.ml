@@ -1225,7 +1225,7 @@ and eval_switch_with_join (config : config) (span : Meta.span) ~(retry : bool)
   else if retry then
     try Errors.with_recoverable_errors join
     with Errors.RFailure -> raise Join_failed
-  else join ()
+  else InterpBorrows.retry_ending_shared_calls join
 
 and eval_switch_with_join_aux (config : config) (span : Meta.span)
     (cf : SA.expr list -> SA.expr) (ctx0 : eval_ctx)

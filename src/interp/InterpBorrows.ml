@@ -3105,10 +3105,38 @@ let find_shared_loan_in_dead_nested_borrow (ctx : eval_ctx) : loan_id option =
     None
   with FoundLoan lid -> Some lid
 
+(** Whether {!simplify_dummy_values_useless_abs} ends the calls which only keep
+    shared borrows, by default. Every domain has its own value. *)
+let end_shared_calls_key = Domain.DLS.new_key (fun () -> false)
+
+let end_shared_calls () = Domain.DLS.get end_shared_calls_key
+
+let retry_ending_shared_calls (f : unit -> 'a) : 'a =
+  if end_shared_calls () then f ()
+  else
+    let attempt f =
+      try Some (Errors.with_recoverable_errors f) with Errors.RFailure -> None
+    in
+    match attempt f with
+    | Some x -> x
+    | None -> (
+        let retry () =
+          Domain.DLS.set end_shared_calls_key true;
+          Fun.protect
+            ~finally:(fun () -> Domain.DLS.set end_shared_calls_key false)
+            f
+        in
+        match attempt retry with
+        | Some x -> x
+        | None ->
+            (* Report the first error *)
+            if Errors.all_recoverable () then raise Errors.RFailure else f ())
+
 let simplify_dummy_values_useless_abs ?(end_shared = false) (config : config)
     ?(snapshots : bool = true) ?(filter_avalues : bool = true)
     (span : Meta.span) : cm_fun =
  fun ctx0 ->
+  let end_shared = end_shared || end_shared_calls () in
   [%ldebug eval_ctx_to_string ctx0];
   (* Simplify the context as long as it leads to changes - TODO: make this more efficient *)
   let rec simplify ctx0 =
