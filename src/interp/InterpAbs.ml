@@ -2289,9 +2289,31 @@ let merge_abstractions (span : Meta.span) (abs_kind : abs_kind)
 (** Merge the regions in a context to a single region *)
 let ctx_merge_regions (ctx : eval_ctx) (rid : RegionId.id)
     (rids : RegionId.Set.t) : eval_ctx =
-  let rsubst x = if RegionId.Set.mem x rids then rid else x in
-  let env = Substitute.env_subst_rids rsubst ctx.env in
-  { ctx with env }
+  let is_merged x = RegionId.Set.mem x rids in
+  let rsubst x = if is_merged x then rid else x in
+  (* We often do this in large environments where few values mention the regions:
+     only rebuild those. *)
+  let mentions =
+    object (self)
+      inherit [_] iter_env
+
+      method! visit_ty _ ty =
+        if ty_exists_region_id is_merged ty then raise Utils.Found
+
+      method! visit_region_id _ id = if is_merged id then raise Utils.Found
+
+      (* The substitution also updates the meta-values *)
+      method! visit_msymbolic_value env sv = self#visit_symbolic_value env sv
+      method! visit_mvalue env v = self#visit_tvalue env v
+    end
+  in
+  let update (e : env_elem) : env_elem =
+    match mentions#visit_env_elem () e with
+    | () -> e
+    | exception Utils.Found ->
+        List.hd (Substitute.env_subst_rids rsubst [ e ])
+  in
+  { ctx with env = List.map update ctx.env }
 
 (** Merge some regions in a context into the static region *)
 let ctx_merge_regions_into_static (ctx : eval_ctx) (rids : RegionId.Set.t) :
@@ -2329,24 +2351,41 @@ let ctx_promote_abs_to_static (span : Meta.span) (ctx : eval_ctx)
     shared borrows in the context *)
 let end_endable_shared_loans_at_abs (span : Meta.span) (ctx : eval_ctx)
     (abs_id : AbsId.id) : eval_ctx =
-  (* Compute the set of shared borrows appearing in the context *)
-  let bids = (fst (compute_ctx_ids ctx)).borrow_ids in
-
   (* Update the shared borrows in the region abstraction - we assume the
      region abstraction has been destructured
   *)
   let abs = ctx_lookup_abs ctx abs_id in
-  let keep_value (av : tavalue) : bool =
-    match av.value with
-    | ALoan (ASharedLoan (_, bid, _, child)) ->
-        [%sanity_check] span (is_aignored child.value);
-        BorrowId.Set.mem bid bids
-    | _ -> true
+  let loans =
+    List.fold_left
+      (fun s (av : tavalue) ->
+        match av.value with
+        | ALoan (ASharedLoan (_, bid, _, _)) -> BorrowId.Set.add bid s
+        | _ -> s)
+      BorrowId.Set.empty abs.avalues
   in
-
-  let avalues = List.filter keep_value abs.avalues in
-  let abs = { abs with avalues } in
-  fst (ctx_subst_abs span ctx abs_id abs)
+  if BorrowId.Set.is_empty loans then ctx
+  else
+    (* The loans which don't have a borrow in the context *)
+    let unused = ref loans in
+    let visitor =
+      object
+        inherit [_] iter_env
+        method! visit_ty _ _ = ()
+        method! visit_symbolic_value _ _ = ()
+        method! visit_borrow_id _ id = unused := BorrowId.Set.remove id !unused
+      end
+    in
+    visitor#visit_env () ctx.env;
+    let keep_value (av : tavalue) : bool =
+      match av.value with
+      | ALoan (ASharedLoan (_, bid, _, child)) ->
+          [%sanity_check] span (is_aignored child.value);
+          not (BorrowId.Set.mem bid !unused)
+      | _ -> true
+    in
+    let avalues = List.filter keep_value abs.avalues in
+    let abs = { abs with avalues } in
+    fst (ctx_subst_abs span ctx abs_id abs)
 
 (** Check whether we can soundly "demote" a region abstraction which owns the
     static region, that is replace the static region with a non-static region

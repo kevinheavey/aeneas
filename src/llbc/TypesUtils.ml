@@ -805,3 +805,34 @@ let ty_own_shared_nested_mut (ty : ty) : ty =
       | TRef (_, ty, _) -> ty
       | ty -> ty)
     ty
+
+(** Does a region id which satisfies a predicate appear in a type?
+
+    This is the same as visiting the type with [iter_ty], but much faster for the
+    usual types: we do this for all the types in an environment, many times. *)
+let rec ty_exists_region_id (f : RegionId.id -> bool) (ty : ty) : bool =
+  let slow (visit : _ -> unit) =
+    try
+      visit
+        (object
+           inherit [_] iter_ty
+           method! visit_region_id _ id = if f id then raise Utils.Found
+        end);
+      false
+    with Utils.Found -> true
+  in
+  match ty with
+  | TVar _ | TScalar _ | TNever -> false
+  | TRef (r, ty, _) -> region_exists_id f r || ty_exists_region_id f ty
+  | TSlice (ty, None) | TRawPtr (ty, _) -> ty_exists_region_id f ty
+  | TAdt { generics = { const_generics = []; trait_refs = []; _ } as g; _ } ->
+      List.exists (region_exists_id f) g.regions
+      || List.exists (ty_exists_region_id f) g.types
+  | _ -> slow (fun v -> v#visit_ty () ty)
+
+and region_exists_id (f : RegionId.id -> bool) (r : region) : bool =
+  match r with
+  | RVar (Free id | Bound (_, id)) | RBody id -> f id
+  | RStatic | RErased -> false
+  | RLlo ty -> ty_exists_region_id f ty
+  | RIntersection (r0, r1) -> region_exists_id f r0 || region_exists_id f r1
