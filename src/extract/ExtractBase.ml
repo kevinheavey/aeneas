@@ -1564,7 +1564,17 @@ let ctx_compute_type_name (item_meta : Types.item_meta) (ctx : extraction_ctx)
   match backend () with
   | FStar -> StringUtils.lowercase_first_letter (name ^ "_t")
   | Coq | HOL4 -> name ^ "_t"
-  | Lean -> name
+  | Lean ->
+      (* We print the types of the library that every definition uses without
+         their namespace. Inside of the namespace [m], and thus in the
+         definitions of the methods of [m::Bool], [Bool] would refer to the type
+         of the user. *)
+      let last = List.hd (List.rev (String.split_on_char '.' name)) in
+      if
+        List.mem last
+          ("Bool" :: "Char" :: "Option" :: List.map snd (builtin_adts ()))
+      then name ^ "_"
+      else name
 
 (** Inputs:
     - type name

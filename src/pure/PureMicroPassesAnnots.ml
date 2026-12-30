@@ -3,6 +3,254 @@ open PureUtils
 open TranslateCore
 open PureMicroPassesBase
 
+(** What Lean knows about the type of an expression when it only looks at the
+    expression itself *)
+type inferred =
+  | Open
+  | Settled
+  | Partial of inferred list
+      (** We know the head of the type; what we know about its arguments *)
+
+let rec merge_inferred (a : inferred) (b : inferred) : inferred =
+  match (a, b) with
+  | Settled, _ | _, Settled -> Settled
+  | Open, x | x, Open -> x
+  | Partial l0, Partial l1 when List.compare_lengths l0 l1 = 0 ->
+      mk_partial (List.map2 merge_inferred l0 l1)
+  | Partial _, Partial _ -> Settled
+
+and mk_partial (l : inferred list) : inferred =
+  if List.for_all (fun x -> x = Settled) l then Settled else Partial l
+
+(** Annotate the variables that Lean must know the type of too early.
+
+    Lean elaborates a [match] on a variable once it knows the type of the
+    variable, but only from what comes before. For instance, it refuses:
+    {[
+      let o ← if b then ok none else ok (some none)
+      match o with
+      | none => ...
+      | some name => f name
+    ]}
+    We add a type annotation to the value of the variable in the first branch
+    which gives it: [ok (none : Option (Option T))]. This changes nothing if Lean
+    can do without. *)
+let annotate_matched_variables (span : Meta.span)
+    (type_decls : type_decl TypeDeclId.Map.t) (body : texpr) : texpr =
+  let matched = ref FVarId.Set.empty in
+  let visitor =
+    object
+      inherit [_] iter_expr as super
+
+      method! visit_Switch env discr body =
+        (match (body, (unmeta discr).e) with
+        | Match _, FVar id -> matched := FVarId.Set.add id !matched
+        | _ -> ());
+        super#visit_Switch env discr body
+    end
+  in
+  visitor#visit_texpr () body;
+
+  let env : inferred FVarId.Map.t ref = ref FVarId.Map.empty in
+
+  (* What a field of type [ty] says about type parameter [id] of the type
+     declaration, if we know [info] about the type of its value *)
+  let rec param_from_field (id : TypeVarId.id) (ty : ty) (info : inferred) :
+      inferred =
+    match ty with
+    | TVar (T.Free id') when id' = id -> info
+    | TAdt (_, generics) -> (
+        match info with
+        | Open -> Open
+        | Partial infos when List.compare_lengths infos generics.types = 0 ->
+            List.fold_left2
+              (fun acc ty info ->
+                merge_inferred acc (param_from_field id ty info))
+              Open generics.types infos
+        | Partial _ | Settled ->
+            if ty_mentions id ty then Settled else Open)
+    | _ -> if ty_mentions id ty && info <> Open then Settled else Open
+  and ty_mentions (id : TypeVarId.id) (ty : ty) : bool =
+    let visitor =
+      object
+        inherit [_] iter_ty
+        method! visit_TVar _ var = if var = T.Free id then raise Utils.Found
+      end
+    in
+    try
+      visitor#visit_ty () ty;
+      false
+    with Utils.Found -> true
+  in
+
+  let rec bind_pat (pat : tpat) (info : inferred) : unit =
+    match pat.pat with
+    | POpen (v, _) -> env := FVarId.Map.add v.id info !env
+    | PAdt { variant_id = None; fields } when is_pat_tuple pat ->
+        let infos =
+          match info with
+          | Partial infos when List.compare_lengths infos fields = 0 -> infos
+          | info -> List.map (fun _ -> info) fields
+        in
+        List.iter2 bind_pat fields infos
+    | _ -> ()
+  in
+  let bound_info (monadic : bool) (info : inferred) : inferred =
+    if monadic then
+      match info with
+      | Partial [ info ] -> info
+      | info -> info
+    else info
+  in
+
+  let rec infer (e : texpr) : inferred =
+    match e.e with
+    | FVar id -> (
+        match FVarId.Map.find_opt id !env with
+        | Some info -> info
+        | None -> Settled)
+    | Meta (TypeAnnot, _) -> Settled
+    | Meta (_, e) -> infer e
+    | Let (monadic, pat, bound, next) ->
+        bind_pat pat (bound_info monadic (infer bound));
+        infer next
+    | Switch (_, If (e0, e1)) -> merge_inferred (infer e0) (infer e1)
+    | Switch (_, Match branches) ->
+        List.fold_left
+          (fun acc (b : match_branch) -> merge_inferred acc (infer b.branch))
+          Open branches
+    | App _ | Qualif _ -> (
+        if is_result_fail e then Open
+        else
+          match opt_destruct_ret e with
+          | Some e -> mk_partial [ infer e ]
+          | None -> (
+              let f, args = destruct_apps e in
+              match (f.e, e.ty) with
+              | Qualif { id = AdtCons { adt_id = TTuple; _ }; _ }, _
+                when args <> [] -> mk_partial (List.map infer args)
+              | ( Qualif { id = AdtCons { adt_id = TAdtId id; variant_id }; _ },
+                  TAdt _ ) -> (
+                  match TypeDeclId.Map.find_opt id type_decls with
+                  | None -> Settled
+                  | Some decl ->
+                      let fields = type_decl_get_fields decl variant_id in
+                      if List.compare_lengths fields args <> 0 then Settled
+                      else
+                        let infos = List.map infer args in
+                        mk_partial
+                          (List.map
+                             (fun (p : type_param) ->
+                               List.fold_left2
+                                 (fun acc (f : field) info ->
+                                   merge_inferred acc
+                                     (param_from_field p.index f.field_ty info))
+                                 Open fields infos)
+                             decl.generics.types))
+              | _ -> Settled))
+    | _ -> Settled
+  in
+
+  (* Annotate the part of a value that we reach through a path in the tuples, in
+     the first branch which gives it *)
+  let rec annotate (monadic : bool) (path : int list) (e : texpr) : texpr option
+      =
+    match e.e with
+    | Meta (TypeAnnot, _) -> None
+    | Meta (m, e') ->
+        Option.map
+          (fun e' -> { e with e = Meta (m, e') })
+          (annotate monadic path e')
+    | Let (m, pat, bound, next) ->
+        Option.map
+          (fun next -> { e with e = Let (m, pat, bound, next) })
+          (annotate monadic path next)
+    | Switch (discr, If (e0, e1)) -> (
+        match annotate monadic path e0 with
+        | Some e0 -> Some { e with e = Switch (discr, If (e0, e1)) }
+        | None ->
+            Option.map
+              (fun e1 -> { e with e = Switch (discr, If (e0, e1)) })
+              (annotate monadic path e1))
+    | Switch (discr, Match branches) ->
+        let rec update = function
+          | [] -> None
+          | (b : match_branch) :: branches -> (
+              match annotate monadic path b.branch with
+              | Some branch -> Some ({ b with branch } :: branches)
+              | None -> Option.map (fun l -> b :: l) (update branches))
+        in
+        Option.map
+          (fun branches -> { e with e = Switch (discr, Match branches) })
+          (update branches)
+    | App (f, arg) when monadic ->
+        if Option.is_some (opt_destruct_ret e) then
+          Option.map
+            (fun arg -> { e with e = App (f, arg) })
+            (annotate false path arg)
+        else None
+    | _ when monadic -> None
+    | _ -> (
+        match path with
+        | [] -> Some { e = Meta (TypeAnnot, e); ty = e.ty }
+        | i :: path -> (
+            match opt_dest_tuple_texpr e with
+            | None -> None
+            | Some args when i < List.length args ->
+                let f, _ = destruct_apps e in
+                Option.map
+                  (fun arg ->
+                    let args =
+                      List.mapi (fun j a -> if i = j then arg else a) args
+                    in
+                    [%add_loc] mk_apps span f args)
+                  (annotate false path (List.nth args i))
+            | Some _ -> None))
+  in
+
+  (* The variables of a pattern whose type we need, with their paths *)
+  let rec find_vars (path : int list) (pat : tpat) (info : inferred) :
+      (fvar_id * int list) list =
+    match pat.pat with
+    | POpen (v, _) when info <> Settled && FVarId.Set.mem v.id !matched ->
+        [ (v.id, List.rev path) ]
+    | PAdt { variant_id = None; fields } when is_pat_tuple pat ->
+        let infos =
+          match info with
+          | Partial infos when List.compare_lengths infos fields = 0 -> infos
+          | info -> List.map (fun _ -> info) fields
+        in
+        List.mapi (fun i (p, info) -> (i, p, info)) (List.combine fields infos)
+        |> List.concat_map (fun (i, p, info) -> find_vars (i :: path) p info)
+    | _ -> []
+  in
+
+  let visitor =
+    object (self)
+      inherit [_] map_expr
+
+      method! visit_Let () monadic pat bound next =
+        let bound = self#visit_texpr () bound in
+        let info = bound_info monadic (infer bound) in
+        bind_pat pat info;
+        let bound =
+          List.fold_left
+            (fun bound (id, path) ->
+              match annotate monadic path bound with
+              | None -> bound
+              | Some bound ->
+                  env := FVarId.Map.add id Settled !env;
+                  bound)
+            bound (find_vars [] pat info)
+        in
+        let next = self#visit_texpr () next in
+        Let (monadic, pat, bound, next)
+
+      method! visit_ty _ ty = ty
+    end
+  in
+  visitor#visit_texpr () body
+
 (** Introduce type annotations.
 
     See [add_type_annotations].
@@ -430,7 +678,13 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
 
   (* Update the body *)
   map_open_all_fun_decl_body_expr fresh_fvar_id
-    (fun (body : texpr) -> visit body.ty body)
+    (fun (body : texpr) ->
+      let body =
+        if Config.backend () = Lean then
+          annotate_matched_variables span type_decls body
+        else body
+      in
+      visit body.ty body)
     def
 
 (** Introduce type annotations.
