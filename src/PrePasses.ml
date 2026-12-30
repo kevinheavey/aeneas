@@ -2966,10 +2966,14 @@ let split_moved_structures (crate : crate) (f : fun_decl) : fun_decl =
 
 (** How a path of the body of a label ends: see {!guard_label_exits} *)
 type label_exit =
-  | Falls  (** Reaches the end of the block *)
-  | Leaves  (** Breaks out of the label *)
+  | Falls of bool
+      (** Reaches the end of the block. The boolean tells whether the path
+          assigned the return value in the label, and didn't move it since. *)
+  | Leaves of bool  (** Breaks out of the label (the same) *)
   | Stops  (** Leaves the function, or an enclosing loop *)
-  | Mixed  (** Some paths leave the label (the variable tells which ones) *)
+  | Mixed of { left : bool; fell : bool }
+      (** Some paths leave the label (the variable tells which ones). The
+          booleans are those of [Leaves] and [Falls]. *)
 
 (** Resolve the labels for which {!resolve_local_labels} would duplicate too
     much code. We introduce a variable which tells whether we left the label:
@@ -3236,28 +3240,182 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
   (* Did we introduce a join after which some paths have a return value? *)
   let forgets_return = ref false in
 
+  let ret : place =
+    let ret = List.hd body.locals.locals in
+    { kind = PlaceLocal ret.index; ty = ret.local_ty }
+  in
+  (* The option type, if we can't build some value of the type of the return
+     value *)
+  let ret_option =
+    lazy
+      (let pattern = NameMatcher.parse_pattern "core::option::Option" in
+       match
+         TypeDecls.values crate.type_decls
+         |> List.find_opt (fun (d : type_decl) ->
+                ExtractName.match_name crate pattern d.item_meta.name)
+       with
+       | Some ({ kind = Enum variants; _ } as d) -> (
+           let some_value = assign_some_value 3 ret in
+           let find name =
+             VariantId.of_int
+               (Option.get
+                  (List.find_index
+                     (fun (v : variant) -> v.variant_name = name)
+                     variants))
+           in
+           match some_value with
+           | Some _ -> None
+           | None ->
+               let r : type_decl_ref =
+                 {
+                   id = d.def_id;
+                   generics = { empty_generic_args with types = [ ret.ty ] };
+                   builtin = None;
+                 }
+               in
+               Some (r, find "None", find "Some"))
+       | _ -> None)
+  in
   (* Resolve a label. We raise [Unresolved_label] if there are jumps we do not
-     support. *)
+     support.
+
+     If only the paths which leave the label (or only the others) assign the
+     return value before a test of the variable, then the join forgets that it is
+     initialized when [left] is true (or false). If we also can't give it a value
+     before, this test uses an option instead of the boolean. It contains the
+     return value for these paths. *)
   let resolve (label : statement) (b : block) : statement list =
     let flag = lazy (fresh_flag ()) in
-    let set (st : statement) (left : bool) =
-      mk_assign st (Lazy.force flag) (CBool left) bool_ty
+    (* We only choose between the boolean and the option when we reach the test:
+       until then, the assignments of the flag contain a code. *)
+    let code (st : statement) n =
+      mk_assign st (Lazy.force flag)
+        (CInteger (UnsignedInteger (Usize, Z.of_int n)))
+        bool_ty
+    in
+    let set (st : statement) ~(assigned : bool) (left : bool) =
+      code st ((2 * Bool.to_int left) + Bool.to_int assigned)
+    in
+    (* A value for the paths which don't use the flag *)
+    let any_value (st : statement) = code st 4 in
+    (* The assignments of the flag for which we didn't choose yet *)
+    let map_codes (f : statement -> int -> statement) (ss : statement list) :
+        statement list =
+      let visitor =
+        object
+          inherit [_] map_statement as super
+
+          method! visit_statement env st =
+            match st.kind with
+            | Assign
+                ( { kind = PlaceLocal id; _ },
+                  Use
+                    ( Constant
+                        {
+                          kind = CInteger (UnsignedInteger (Usize, n));
+                          ty = TScalar TBool;
+                        },
+                      _ ) )
+              when Lazy.is_val flag
+                   && (Lazy.force flag).kind = PlaceLocal id ->
+                f st (Z.to_int n)
+            | _ -> super#visit_statement env st
+        end
+      in
+      List.map (visitor#visit_statement ()) ss
+    in
+    let use_bool =
+      map_codes (fun st n ->
+          mk_assign st (Lazy.force flag) (CBool (n = 2 || n = 3)) bool_ty)
+    in
+    (* Choose how to represent the flag for a test after some statements *)
+    let choose (ss : statement list) =
+      let codes = ref [] in
+      ignore
+        (map_codes
+           (fun st n ->
+             codes := n :: !codes;
+             st)
+           ss);
+      let only side =
+        List.for_all
+          (fun n ->
+            n = 4 || n land 1 = Bool.to_int (Bool.to_int side = n lsr 1))
+          !codes
+      in
+      let side =
+        if only true then Some true
+        else if only false then Some false
+        else None
+      in
+      match side with
+      | None -> None
+      | Some side ->
+          Option.map
+            (fun (r, none, some) -> (side, r, none, some, fresh_local (TAdt r)))
+            (Lazy.force ret_option)
+    in
+    let apply_choice choice (ss : statement list) : statement list =
+      match choice with
+      | None -> use_bool ss
+      | Some (side, r, none, some, flag) ->
+          map_codes
+            (fun st n ->
+              let variant, args =
+                if n < 4 && Bool.to_int side = n lsr 1 then (some, [ Move ret ])
+                else (none, [])
+              in
+              {
+                st with
+                kind =
+                  Assign
+                    ( flag,
+                      Aggregate (AggregatedAdt (r, Some variant, None), args) );
+              })
+            ss
+    in
+    (* The statements at the beginning of a path after the test of the flag *)
+    let restore choice (st : statement) (left : bool) : statement list =
+      match choice with
+      | Some (side, _, _, some, flag) when side = left ->
+          let value : place =
+            {
+              kind = PlaceProjection (flag, Field (Some some, FieldId.zero));
+              ty = ret.ty;
+            }
+          in
+          [ { st with kind = Assign (ret, Use (Move value, NoRetag)) } ]
+      | _ -> []
     in
     let add (st : statement) ((b, exit) : block * label_exit) : block =
       match exit with
-      | Falls -> { b with statements = b.statements @ [ set st false ] }
-      | Leaves -> { b with statements = b.statements @ [ set st true ] }
-      | Stops | Mixed -> b
+      | Falls assigned ->
+          { b with statements = b.statements @ [ set st ~assigned false ] }
+      | Leaves assigned ->
+          { b with statements = b.statements @ [ set st ~assigned true ] }
+      | Stops | Mixed _ -> b
     in
     let merge (exits : label_exit list) : label_exit =
       List.fold_left
         (fun e0 e1 ->
           match (e0, e1) with
           | Stops, e | e, Stops -> e
-          | Falls, Falls -> Falls
-          | Leaves, Leaves -> Leaves
-          | _ -> Mixed)
+          | Falls a, Falls b -> Falls (a && b)
+          | Leaves a, Leaves b -> Leaves (a && b)
+          | _ ->
+              let assigned = function
+                | Falls fell -> (true, fell)
+                | Leaves left -> (left, true)
+                | Mixed { left; fell } -> (left, fell)
+                | Stops -> (true, true)
+              in
+              let l0, f0 = assigned e0 and l1, f1 = assigned e1 in
+              Mixed { left = l0 && l1; fell = f0 && f1 })
         Stops exits
+    in
+    let is_mixed = function
+      | Mixed _ -> true
+      | _ -> false
     in
     (* Does a path jump to an enclosing loop or label? *)
     let jumps_out (b : block) : bool =
@@ -3297,20 +3455,33 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
       | [ (i, _) ] when List.length bs > 1 -> Some i
       | _ -> None
     in
-    let rec visit inner (b : block) : block * label_exit =
-      let statements, exit = visit_list inner b.statements in
+    (* Is the return value assigned after a statement? *)
+    let update_assigned assigned (st : statement) : bool =
+      let is_ret (p : place) = p.kind = ret.kind in
+      match st.kind with
+      | Assign (_, (Use (Move p, _) | Aggregate (_, [ Move p ])))
+        when is_ret p -> false
+      | Assign (p, _) | Call (_, p, _) -> assigned || is_ret p
+      | Loop _ -> assigned && not (assigns_return st)
+      | _ -> assigned
+    in
+    let rec visit inner assigned (b : block) : block * label_exit =
+      let statements, exit = visit_list inner assigned b.statements in
       ({ b with statements }, exit)
-    and visit_list inner (ss : statement list) : statement list * label_exit =
-      let visit = visit inner and visit_list = visit_list inner in
+    and visit_list inner assigned (ss : statement list) :
+        statement list * label_exit =
+      let visit = visit inner in
       match ss with
-      | [] -> ([], Falls)
+      | [] -> ([], Falls assigned)
       | st :: rest -> (
           let keep () =
-            let rest, exit = visit_list rest in
+            let rest, exit =
+              visit_list inner (update_assigned assigned st) rest
+            in
             (st :: rest, exit)
           in
           match st.kind with
-          | Break 0 -> ([], Leaves)
+          | Break 0 -> ([], Leaves assigned)
           | Break i -> ([ { st with kind = Break (i - 1) } ], Stops)
           | Continue i ->
               if i = 0 then raise Unresolved_label;
@@ -3343,45 +3514,54 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
               let bs =
                 List.mapi
                   (fun j (b : block) ->
-                    visit
+                    visit assigned
                       (if i = j then { b with statements = b.statements @ rest }
                        else b))
                   bs
               in
               let exit = merge (List.map snd bs) in
               let bs =
-                if exit = Mixed then List.map (add st) bs else List.map fst bs
+                if is_mixed exit then List.map (add st) bs else List.map fst bs
               in
               ([ { st with kind = Switch (data, bs) } ], exit)
           | Switch (data, bs) -> (
-              let bs = List.map visit bs in
+              let bs = List.map (visit assigned) bs in
               let exit = merge (List.map snd bs) in
               match exit with
-              | Falls ->
-                  let rest, exit = visit_list rest in
+              | Falls assigned ->
+                  let rest, exit = visit_list inner assigned rest in
                   ( { st with kind = Switch (data, List.map fst bs) } :: rest,
                     exit )
-              | Leaves | Stops ->
+              | Leaves _ | Stops ->
                   ([ { st with kind = Switch (data, List.map fst bs) } ], exit)
-              | Mixed ->
+              | Mixed { left = left_assigned; fell = rest_assigned } ->
                   (* If we resolve the enclosing label as well, the paths which
                      jump there reach the test of our flag's block. They do not
                      use the flag, but the join needs a value. *)
                   let init_for bs =
                     if List.exists (fun (b, _) -> jumps_out b) bs then
-                      [ set st false ]
+                      [ any_value st ]
                     else []
                   in
                   let init = init_for bs in
-                  if
-                    List.exists
-                      (fun ((b : block), _) ->
-                        List.exists assigns_return b.statements)
-                      bs
-                  then forgets_return := true;
                   let st0 =
                     { st with kind = Switch (data, List.map (add st) bs) }
                   in
+                  (* There is no test if nothing follows *)
+                  let tested = rest <> [] in
+                  let choice = if tested then choose [ st0 ] else None in
+                  let left_assigned, rest_assigned =
+                    match choice with
+                    | None -> (left_assigned, rest_assigned)
+                    | Some (side, _, _, _, _) -> (side, not side)
+                  in
+                  if
+                    choice = None
+                    && List.exists
+                         (fun ((b : block), _) ->
+                           List.exists assigns_return b.statements)
+                         bs
+                  then forgets_return := true;
                   let init =
                     let used =
                       count_uses { b with span = st.span; statements = rest }
@@ -3394,22 +3574,44 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                     @ init
                   in
                   let rest =
-                    visit { b with span = st.span; statements = rest }
+                    visit rest_assigned
+                      { b with span = st.span; statements = rest }
                   in
-                  if (fst rest).statements = [] && snd rest = Falls then
-                    (init @ [ st0 ], Mixed)
+                  if not tested then
+                    ( init @ [ st0 ],
+                      Mixed { left = left_assigned; fell = rest_assigned } )
                   else
+                    let before = apply_choice choice (init @ [ st0 ]) in
+                    let restore = restore choice st in
                     let left =
-                      ({ b with span = st.span; statements = [] }, Leaves)
+                      ( { b with span = st.span; statements = restore true },
+                        Leaves left_assigned )
                     in
-                    let exit = merge [ Leaves; snd rest ] in
+                    let exit = merge [ snd left; snd rest ] in
                     let if_left : switch_data =
-                      let branch b i : constant_expr * branch_id =
-                        ({ kind = CBool b; ty = bool_ty }, BranchId.of_int i)
+                      let flag, scrutinee, left, not_left =
+                        match choice with
+                        | None ->
+                            let flag = Lazy.force flag in
+                            ( flag,
+                              SwitchValue (Move flag),
+                              CBool true,
+                              CBool false )
+                        | Some (side, r, none, some, flag) ->
+                            let value left =
+                              CDiscriminant (r, if left = side then some else none)
+                            in
+                            ( flag,
+                              SwitchDiscriminant flag,
+                              value true,
+                              value false )
+                      in
+                      let branch kind i : constant_expr * branch_id =
+                        ({ kind; ty = flag.ty }, BranchId.of_int i)
                       in
                       {
-                        scrutinee = SwitchValue (Move (Lazy.force flag));
-                        branches = [ branch true 0; branch false 1 ];
+                        scrutinee;
+                        branches = [ branch left 0; branch not_left 1 ];
                         fallback = None;
                       }
                     in
@@ -3419,25 +3621,31 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
                        use the flag. *)
                     let init' = init_for [ rest ] in
                     let left, rest =
-                      if exit = Mixed || init' <> [] then
+                      if is_mixed exit || init' <> [] then
                         ( add st left,
-                          if exit = Mixed then add st rest else fst rest )
+                          if is_mixed exit then add st rest else fst rest )
                       else (fst left, fst rest)
                     in
                     let bs =
                       [
-                        left; { rest with statements = init' @ rest.statements };
+                        left;
+                        {
+                          rest with
+                          statements =
+                            restore false @ init' @ rest.statements;
+                        };
                       ]
                     in
-                    ( init @ [ st0; { st with kind = Switch (if_left, bs) } ],
+                    ( before @ [ { st with kind = Switch (if_left, bs) } ],
                       exit ))
           | _ -> keep ())
     in
     let inner = compute_inner b in
     let b, dead = keep_live inner b in
-    let b, exit = visit inner b in
+    let b, exit = visit inner false b in
+    let b = { b with statements = use_bool b.statements } in
     match exit with
-    | Leaves | Stops ->
+    | Leaves _ | Stops ->
         let init =
           initialize (fun id -> not (LocalId.Set.mem id inner)) label b
         in
@@ -3458,7 +3666,7 @@ let guard_label_exits (crate : crate) (span : Meta.span) (body : expr_body) :
         @ List.map
             (fun id -> { label with kind = StorageDead id })
             (LocalId.Set.elements late)
-    | Falls | Mixed -> raise Unresolved_label
+    | Falls _ | Mixed _ -> raise Unresolved_label
   in
   let rec visit_block (b : block) : block =
     { b with statements = List.concat_map visit_statement b.statements }
